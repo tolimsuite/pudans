@@ -276,7 +276,7 @@ export async function listStorageFiles(params: {
     size?: number;
     state?: "ACTIVE" | "TRASHED";
 }): Promise<ExtensionList<StorageFile>> {
-    return (
+    const result = (
         await axiosInstance.get<ExtensionList<StorageFile>>(`${API_ROOT}/storagefiles`, {
             params: {
                 page: params.page,
@@ -285,6 +285,12 @@ export async function listStorageFiles(params: {
             },
         })
     ).data;
+
+    // 删除标记会先于后台回收写入记录，列表需要立即隐藏这些文件。
+    return {
+        ...result,
+        items: result.items?.filter((file) => !file.metadata.deletionTimestamp),
+    };
 }
 
 export async function createStorageFileDownloadUrl(name: string): Promise<string> {

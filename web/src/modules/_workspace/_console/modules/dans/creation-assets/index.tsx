@@ -7,11 +7,21 @@ import { FolderIcon, RefreshIcon } from "tdesign-icons-react";
 import { Button, Tabs, Tag } from "tdesign-react";
 import type { TableProps } from "tdesign-react";
 
+import {
+    assetKindLabel,
+    assetSourceLabel,
+    subjectKindLabel,
+    subjectStatusLabel,
+    subjectVisibilityLabel,
+} from "@/modules/_workspace/_index/modules/assets/composables/_library-data";
+
 import { ConsoleTable } from "../../../components/console-table";
 import { EmptyValue } from "../../../components/empty-value";
 import { formatBytes, formatCountOrDash, formatDateTime } from "../../../composables/_format";
 import { DansPage } from "../components/page";
 import { type Asset, type Subject, getAssetFacets, listAssets, listSubjects } from "../composables/_dans";
+import { AssetDetailDrawer, type AssetWithStorage } from "./components/asset-detail-drawer";
+import { SubjectDetailDrawer, type SubjectWithAvatar } from "./components/subject-detail-drawer";
 
 const TABS = [
     { label: "资产", value: "assets" },
@@ -24,8 +34,11 @@ function facetCount(facets: { key?: string; count?: number }[] | undefined, key:
     return facets?.find((facet) => facet.key === key)?.count;
 }
 
+// 提供平台资产和主体目录及详情入口。
 export function CreationAssetsView() {
     const [tab, setTab] = useState<AssetTab>("assets");
+    const [selectedAsset, setSelectedAsset] = useState<AssetWithStorage>();
+    const [selectedSubject, setSelectedSubject] = useState<SubjectWithAvatar>();
     const facetsQuery = useQuery({
         queryFn: getAssetFacets,
         queryKey: ["dans", "creation", "asset-facets"],
@@ -60,8 +73,8 @@ export function CreationAssetsView() {
         {
             cell: ({ row }) => (
                 <div className="flex flex-wrap gap-1">
-                    <Tag variant="light">{row.kind ?? "—"}</Tag>
-                    <Tag variant="light">{row.source ?? "—"}</Tag>
+                    <Tag variant="light">{assetKindLabel(row.kind)}</Tag>
+                    <Tag variant="light">{assetSourceLabel(row.source)}</Tag>
                 </div>
             ),
             colKey: "kind",
@@ -90,6 +103,24 @@ export function CreationAssetsView() {
             title: "状态",
         },
         { cell: ({ row }) => formatDateTime(row.createdAt), colKey: "createdAt", title: "创建时间" },
+        {
+            align: "right",
+            cell: ({ row }) => (
+                <Button
+                    onClick={(event) => {
+                        event.stopPropagation();
+                        setSelectedAsset(row);
+                    }}
+                    size="small"
+                    variant="text"
+                >
+                    详情
+                </Button>
+            ),
+            colKey: "detail",
+            title: "操作",
+            width: 88,
+        },
     ];
     const subjectColumns: TableProps<Subject>["columns"] = [
         {
@@ -104,12 +135,16 @@ export function CreationAssetsView() {
             colKey: "name",
             title: "主体",
         },
-        { cell: ({ row }) => row.kind ?? <EmptyValue />, colKey: "kind", title: "类型" },
-        { cell: ({ row }) => row.visibility ?? <EmptyValue />, colKey: "visibility", title: "可见性" },
+        { cell: ({ row }) => subjectKindLabel(row.kind), colKey: "kind", title: "类型" },
+        {
+            cell: ({ row }) => subjectVisibilityLabel(row.visibility),
+            colKey: "visibility",
+            title: "可见性",
+        },
         {
             cell: ({ row }) => (
                 <Tag theme={row.status === "active" ? "success" : "default"} variant="light">
-                    {row.status ?? "未知"}
+                    {subjectStatusLabel(row.status)}
                 </Tag>
             ),
             colKey: "status",
@@ -117,57 +152,93 @@ export function CreationAssetsView() {
         },
         { cell: ({ row }) => row.ownerId ?? <EmptyValue />, colKey: "ownerId", title: "所属账号" },
         { cell: ({ row }) => formatDateTime(row.createdAt), colKey: "createdAt", title: "创建时间" },
+        {
+            align: "right",
+            cell: ({ row }) => (
+                <Button
+                    onClick={(event) => {
+                        event.stopPropagation();
+                        setSelectedSubject(row);
+                    }}
+                    size="small"
+                    variant="text"
+                >
+                    详情
+                </Button>
+            ),
+            colKey: "detail",
+            title: "操作",
+            width: 88,
+        },
     ];
 
     return (
-        <DansPage
-            actions={
-                <Button
-                    icon={<RefreshIcon />}
-                    loading={activeQuery.isFetching || facetsQuery.isFetching}
-                    onClick={refresh}
-                    variant="outline"
-                >
-                    刷新
-                </Button>
-            }
-            description="资产目录展示平台范围类型与来源分布，资产明细和主体使用管理员范围接口返回。"
-            icon={<FolderIcon size={22} />}
-            metrics={[
-                { label: "资产总量", value: formatCountOrDash(facetsQuery.data?.total) },
-                { label: "图片资产", value: formatCountOrDash(facetCount(facetsQuery.data?.kinds, "image")) },
-                { label: "视频资产", value: formatCountOrDash(facetCount(facetsQuery.data?.kinds, "video")) },
-                { label: "主体总量", value: formatCountOrDash(subjectsQuery.data?.items?.length) },
-            ]}
-            section="创作"
-            title="资产与主体"
-        >
-            <Tabs
-                list={TABS.map((item) => ({ label: item.label, value: item.value }))}
-                onChange={(value) => setTab(String(value) as AssetTab)}
-                value={tab}
-            />
-            {tab === "assets" ? (
-                <ConsoleTable
-                    columns={assetColumns}
-                    data={assets}
-                    error={assetsQuery.error}
-                    loading={assetsQuery.isPending}
-                    onRetry={() => void assetsQuery.refetch()}
-                    rowKey="id"
-                    title="资产列表"
+        <>
+            <DansPage
+                actions={
+                    <Button
+                        icon={<RefreshIcon />}
+                        loading={activeQuery.isFetching || facetsQuery.isFetching}
+                        onClick={refresh}
+                        variant="outline"
+                    >
+                        刷新
+                    </Button>
+                }
+                description="资产目录展示平台范围类型与来源分布，资产明细和主体使用管理员范围接口返回。"
+                icon={<FolderIcon size={22} />}
+                metrics={[
+                    { label: "资产总量", value: formatCountOrDash(facetsQuery.data?.total) },
+                    { label: "图片资产", value: formatCountOrDash(facetCount(facetsQuery.data?.kinds, "image")) },
+                    { label: "视频资产", value: formatCountOrDash(facetCount(facetsQuery.data?.kinds, "video")) },
+                    { label: "主体总量", value: formatCountOrDash(subjectsQuery.data?.items?.length) },
+                ]}
+                section="创作"
+                title="资产与主体"
+            >
+                <Tabs
+                    list={TABS.map((item) => ({ label: item.label, value: item.value }))}
+                    onChange={(value) => setTab(String(value) as AssetTab)}
+                    value={tab}
                 />
-            ) : (
-                <ConsoleTable
-                    columns={subjectColumns}
-                    data={subjects}
-                    error={subjectsQuery.error}
-                    loading={subjectsQuery.isPending}
-                    onRetry={() => void subjectsQuery.refetch()}
-                    rowKey="id"
-                    title="主体列表"
+                {tab === "assets" ? (
+                    <ConsoleTable
+                        columns={assetColumns}
+                        data={assets}
+                        error={assetsQuery.error}
+                        loading={assetsQuery.isPending}
+                        onRetry={() => void assetsQuery.refetch()}
+                        rowKey="id"
+                        tableProps={{ onRowClick: ({ row }) => setSelectedAsset(row) }}
+                        title="资产列表"
+                    />
+                ) : (
+                    <ConsoleTable
+                        columns={subjectColumns}
+                        data={subjects}
+                        error={subjectsQuery.error}
+                        loading={subjectsQuery.isPending}
+                        onRetry={() => void subjectsQuery.refetch()}
+                        rowKey="id"
+                        tableProps={{ onRowClick: ({ row }) => setSelectedSubject(row) }}
+                        title="主体列表"
+                    />
+                )}
+            </DansPage>
+            {selectedAsset ? (
+                <AssetDetailDrawer
+                    asset={selectedAsset}
+                    key={selectedAsset.id}
+                    onClose={() => setSelectedAsset(undefined)}
                 />
-            )}
-        </DansPage>
+            ) : null}
+            {selectedSubject ? (
+                <SubjectDetailDrawer
+                    key={selectedSubject.id}
+                    onClose={() => setSelectedSubject(undefined)}
+                    subject={selectedSubject}
+                />
+            ) : null}
+        </>
     );
 }

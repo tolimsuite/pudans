@@ -16,6 +16,7 @@ import { usePermission } from "@/hooks/utils/use-permission";
 
 import { PageBreadcrumb } from "../../../components/page-breadcrumb";
 import { consoleErrorMessage } from "../../../composables/_errors";
+import type { ExtensionList } from "../../../composables/_extension";
 import { useConsoleSession } from "../../../composables/_session";
 import {
     type StorageFile,
@@ -141,8 +142,47 @@ export function StorageFilesView() {
         onError: (error) => prompt.error({ content: consoleErrorMessage(error) }),
         onSuccess: (_, variables) => {
             prompt.success({ content: FILE_STATE_ACTION_SUCCESS[variables.action] });
+            if (variables.action === "purge") {
+                const fileName = variables.file.metadata.name;
+                queryClient.setQueriesData<ExtensionList<StorageFile>>(
+                    { queryKey: STORAGE_FILES_LIST_QUERY_ROOT },
+                    (current) => {
+                        if (!current?.items) {
+                            return current;
+                        }
+
+                        const items = current.items.filter((item) => item.metadata.name !== fileName);
+                        if (items.length === current.items.length) {
+                            return current;
+                        }
+
+                        return {
+                            ...current,
+                            items,
+                            total: current.total === undefined ? undefined : Math.max(0, current.total - 1),
+                        };
+                    },
+                );
+                queryClient.setQueriesData<ExtensionList<StorageFile>>(
+                    { queryKey: [...STORAGE_FILES_TOTAL_QUERY_ROOT, "trashed"] },
+                    (current) => {
+                        if (current?.total === undefined) {
+                            return current;
+                        }
+
+                        return { ...current, total: Math.max(0, current.total - 1) };
+                    },
+                );
+                queryClient.removeQueries({
+                    exact: true,
+                    queryKey: [...STORAGE_FILES_DOWNLOAD_URL_QUERY_ROOT, fileName],
+                });
+            }
             void queryClient.invalidateQueries({ queryKey: STORAGE_FILES_LIST_QUERY_ROOT });
-            void queryClient.invalidateQueries({ queryKey: STORAGE_FILES_TOTAL_QUERY_ROOT });
+            void queryClient.invalidateQueries({
+                queryKey: STORAGE_FILES_TOTAL_QUERY_ROOT,
+                refetchType: variables.action === "purge" ? "none" : "active",
+            });
         },
     });
 

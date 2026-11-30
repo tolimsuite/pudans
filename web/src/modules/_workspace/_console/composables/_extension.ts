@@ -2,6 +2,8 @@
 export type ExtensionMeta = {
     annotations?: Record<string, string>;
     creationTimestamp?: string;
+    // 删除标记先于后台回收写入，列表据此隐藏待删除资源。
+    deletionTimestamp?: string;
     labels?: Record<string, string>;
     name: string;
     version?: number;

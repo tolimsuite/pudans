@@ -23,11 +23,10 @@ import { DansPage } from "../components/page";
 import {
     getAgentSessionSummary,
     getAssetFacets,
+    getDansOverview,
     listAiChannels,
-    listAiModels,
     listGenerationTasks,
     listMemoryPool,
-    listSandboxes,
 } from "../composables/_dans";
 
 const DANS_MENU_PATHS = {
@@ -45,13 +44,12 @@ const DANS_MENU_PATHS = {
 } as const;
 
 export function DansOverviewView() {
+    const overviewQuery = useQuery({ queryFn: getDansOverview, queryKey: ["dans", "overview"] });
     const channelsQuery = useQuery({ queryFn: listAiChannels, queryKey: ["dans", "ai", "channels"] });
-    const modelsQuery = useQuery({ queryFn: listAiModels, queryKey: ["dans", "ai", "models"] });
     const agentSummaryQuery = useQuery({
         queryFn: getAgentSessionSummary,
         queryKey: ["dans", "agent", "session-summary"],
     });
-    const sandboxesQuery = useQuery({ queryFn: () => listSandboxes(100), queryKey: ["dans", "agent", "sandboxes"] });
     const memoryPoolQuery = useQuery({
         queryFn: () => listMemoryPool("published", 100),
         queryKey: ["dans", "agent", "memory-pool", "published"],
@@ -65,19 +63,18 @@ export function DansOverviewView() {
         queryKey: ["dans", "creation", "asset-facets"],
     });
     const failedQueries = [
+        overviewQuery,
         channelsQuery,
-        modelsQuery,
         agentSummaryQuery,
-        sandboxesQuery,
         memoryPoolQuery,
         generationTasksQuery,
         assetFacetsQuery,
     ].filter((query) => query.isError);
     const metrics = [
         { label: "AI 渠道", value: formatCountOrDash(channelsQuery.data?.length) },
-        { label: "逻辑模型", value: formatCountOrDash(modelsQuery.data?.length) },
+        { label: "逻辑模型", value: formatCountOrDash(overviewQuery.data?.adaptedModels) },
         { label: "会话总数", value: formatCountOrDash(agentSummaryQuery.data?.total) },
-        { label: "沙箱实例", value: formatCountOrDash(sandboxesQuery.data?.items?.length) },
+        { label: "沙箱实例", value: formatCountOrDash(overviewQuery.data?.sandboxes?.total) },
         { label: "已发布记忆", value: formatCountOrDash(memoryPoolQuery.data?.length) },
         { label: "生成任务", value: formatCountOrDash(generationTasksQuery.data?.items?.length) },
         { label: "资产总量", value: formatCountOrDash(assetFacetsQuery.data?.total) },

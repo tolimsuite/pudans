@@ -4,7 +4,7 @@ import { useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { HistoryIcon, RefreshIcon } from "tdesign-icons-react";
-import { Button, Select, Tabs, Tag } from "tdesign-react";
+import { Button, Select, Tabs, Tag, Tooltip } from "tdesign-react";
 import type { TableProps } from "tdesign-react";
 
 import { ConsoleTable } from "../../../components/console-table";
@@ -19,6 +19,20 @@ import {
     listMemoryPool,
     listMemoryVectorSpaces,
 } from "../composables/_dans";
+import { MemoryDetailDrawer } from "./components/memory-detail-drawer";
+import {
+    MEMORY_POOL_STATUS_OPTIONS,
+    memoryJobStatusMeta,
+    memoryJobTypeLabel,
+    memoryLayerLabel,
+    memoryMetricLabel,
+    memorySafetyMeta,
+    memoryScopeLabel,
+    memoryStatusMeta,
+    memoryStorageTypeLabel,
+    memoryTypeLabel,
+    memoryVectorStatusMeta,
+} from "./composables/_memory-display";
 
 const TABS = [
     { label: "记忆池", value: "pool" },
@@ -26,19 +40,13 @@ const TABS = [
     { label: "向量空间", value: "vectors" },
 ] as const;
 
-const STATUS_OPTIONS = [
-    { label: "候选待审核", value: "candidate" },
-    { label: "已审核", value: "approved" },
-    { label: "已发布", value: "published" },
-    { label: "已拒绝", value: "rejected" },
-    { label: "已替代", value: "superseded" },
-] as const;
-
 type MemoryTab = (typeof TABS)[number]["value"];
 
+// 记忆与理解统一展示记忆池、提取任务和向量空间。
 export function AgentMemoryView() {
     const [tab, setTab] = useState<MemoryTab>("pool");
     const [poolStatus, setPoolStatus] = useState("published");
+    const [selectedMemory, setSelectedMemory] = useState<MemoryPoolItem>();
     const poolQuery = useQuery({
         queryFn: () => listMemoryPool(poolStatus, 100),
         queryKey: ["dans", "agent", "memory-pool", poolStatus],
@@ -76,8 +84,12 @@ export function AgentMemoryView() {
         {
             cell: ({ row }) => (
                 <div className="flex flex-wrap gap-1">
-                    <Tag variant="light">{row.layer ?? "—"}</Tag>
-                    <Tag variant="light">{row.memoryType ?? "—"}</Tag>
+                    <Tooltip content={row.layer ?? "未知"} placement="top-left">
+                        <Tag variant="light">{row.layer ? memoryLayerLabel(row.layer) : "—"}</Tag>
+                    </Tooltip>
+                    <Tooltip content={row.memoryType ?? "未知"} placement="top-left">
+                        <Tag variant="light">{row.memoryType ? memoryTypeLabel(row.memoryType) : "—"}</Tag>
+                    </Tooltip>
                 </div>
             ),
             colKey: "layer",
@@ -89,37 +101,76 @@ export function AgentMemoryView() {
             title: "来源账号 / 工作区",
         },
         {
-            cell: ({ row }) => (
-                <Tag
-                    theme={row.safetyClass === "general" ? "success" : row.safetyClass ? "danger" : "default"}
-                    variant="light"
-                >
-                    {row.safetyClass ?? "未知"}
-                </Tag>
-            ),
+            cell: ({ row }) => {
+                const safetyMeta = memorySafetyMeta(row.safetyClass);
+
+                return (
+                    <Tooltip content={row.safetyClass ?? "未知"} placement="top-left">
+                        <Tag theme={safetyMeta.theme} variant="light">
+                            {safetyMeta.label}
+                        </Tag>
+                    </Tooltip>
+                );
+            },
             colKey: "safetyClass",
             title: "安全等级",
         },
         {
-            cell: ({ row }) => (
-                <Tag theme={row.status === "published" ? "success" : "primary"} variant="light">
-                    {row.status ?? "未知"}
-                </Tag>
-            ),
+            cell: ({ row }) => {
+                const statusMeta = memoryStatusMeta(row.status);
+
+                return (
+                    <Tooltip content={row.status ?? "未知"} placement="top-left">
+                        <Tag theme={statusMeta.theme} variant="light">
+                            {statusMeta.label}
+                        </Tag>
+                    </Tooltip>
+                );
+            },
             colKey: "status",
             title: "状态",
         },
         { cell: ({ row }) => formatDateTime(row.reviewedAt), colKey: "reviewedAt", title: "审核时间" },
         { cell: ({ row }) => formatDateTime(row.updatedAt), colKey: "updatedAt", title: "更新时间" },
+        {
+            align: "right",
+            cell: ({ row }) => (
+                <Button
+                    onClick={(event) => {
+                        event.stopPropagation();
+                        setSelectedMemory(row);
+                    }}
+                    size="small"
+                    variant="text"
+                >
+                    查看
+                </Button>
+            ),
+            colKey: "detail",
+            title: "操作",
+            width: 88,
+        },
     ];
     const jobColumns: TableProps<MemoryJob>["columns"] = [
         {
             cell: ({ row }) => (
                 <div className="flex min-w-0 flex-col gap-1">
-                    <span className="font-medium">{row.jobType ?? <EmptyValue />}</span>
-                    <span className="truncate font-mono text-xs text-[var(--td-text-color-secondary)]">
-                        {row.scopeType ?? "—"}
-                    </span>
+                    {row.jobType ? (
+                        <Tooltip content={row.jobType} placement="top-left">
+                            <span className="font-medium">{memoryJobTypeLabel(row.jobType)}</span>
+                        </Tooltip>
+                    ) : (
+                        <EmptyValue />
+                    )}
+                    {row.scopeType ? (
+                        <Tooltip content={row.scopeType} placement="top-left">
+                            <span className="truncate text-xs text-[var(--td-text-color-secondary)]">
+                                {memoryScopeLabel(row.scopeType)}
+                            </span>
+                        </Tooltip>
+                    ) : (
+                        <span className="text-xs text-[var(--td-text-color-secondary)]">—</span>
+                    )}
                 </div>
             ),
             colKey: "jobType",
@@ -131,14 +182,17 @@ export function AgentMemoryView() {
             title: "已处理 / 总数",
         },
         {
-            cell: ({ row }) => (
-                <Tag
-                    theme={row.status === "failed" ? "danger" : row.status === "succeeded" ? "success" : "primary"}
-                    variant="light"
-                >
-                    {row.status ?? "未知"}
-                </Tag>
-            ),
+            cell: ({ row }) => {
+                const statusMeta = memoryJobStatusMeta(row.status);
+
+                return (
+                    <Tooltip content={row.status ?? "未知"} placement="top-left">
+                        <Tag theme={statusMeta.theme} variant="light">
+                            {statusMeta.label}
+                        </Tag>
+                    </Tooltip>
+                );
+            },
             colKey: "status",
             title: "状态",
         },
@@ -157,17 +211,34 @@ export function AgentMemoryView() {
             title: "向量空间",
         },
         {
-            cell: ({ row }) => `${row.dimension ?? "—"} / ${row.metric ?? "—"}`,
+            cell: ({ row }) => `${row.dimension ?? "—"} / ${row.metric ? memoryMetricLabel(row.metric) : "—"}`,
             colKey: "dimension",
             title: "维度 / 度量",
         },
-        { cell: ({ row }) => row.storageType ?? <EmptyValue />, colKey: "storageType", title: "存储类型" },
         {
-            cell: ({ row }) => (
-                <Tag theme={row.status === "ready" ? "success" : "primary"} variant="light">
-                    {row.status ?? "未知"}
-                </Tag>
-            ),
+            cell: ({ row }) =>
+                row.storageType ? (
+                    <Tooltip content={row.storageType} placement="top-left">
+                        <span>{memoryStorageTypeLabel(row.storageType)}</span>
+                    </Tooltip>
+                ) : (
+                    <EmptyValue />
+                ),
+            colKey: "storageType",
+            title: "存储类型",
+        },
+        {
+            cell: ({ row }) => {
+                const statusMeta = memoryVectorStatusMeta(row.status);
+
+                return (
+                    <Tooltip content={row.status ?? "未知"} placement="top-left">
+                        <Tag theme={statusMeta.theme} variant="light">
+                            {statusMeta.label}
+                        </Tag>
+                    </Tooltip>
+                );
+            },
             colKey: "status",
             title: "状态",
         },
@@ -182,7 +253,7 @@ export function AgentMemoryView() {
                         <Select
                             className="w-[160px]"
                             onChange={(value) => setPoolStatus(String(value))}
-                            options={STATUS_OPTIONS.map((item) => ({ label: item.label, value: item.value }))}
+                            options={MEMORY_POOL_STATUS_OPTIONS.map((item) => ({ ...item }))}
                             value={poolStatus}
                         />
                     ) : null}
@@ -237,6 +308,14 @@ export function AgentMemoryView() {
                     title="向量空间"
                 />
             )}
+            {selectedMemory ? (
+                <MemoryDetailDrawer
+                    key={selectedMemory.id}
+                    memory={selectedMemory}
+                    onClose={() => setSelectedMemory(undefined)}
+                    poolStatus={poolStatus}
+                />
+            ) : null}
         </DansPage>
     );
 }

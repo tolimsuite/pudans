@@ -1,5 +1,7 @@
 "use client";
 
+import { isValidElement } from "react";
+
 import { Descriptions, Space, Tag } from "tdesign-react";
 
 import { CopyableIdentifier } from "./copyable-identifier";
@@ -28,6 +30,7 @@ const LABELS: Record<string, string> = {
     cooldownUntil: "冷却截止",
     currentRecording: "当前录制",
     description: "描述",
+    deliveryType: "投递类型",
     display: "显示",
     displayName: "显示名称",
     durationMillis: "时长（毫秒）",
@@ -135,6 +138,7 @@ function labelOf(key: string): string {
     return LABELS[key] ?? key;
 }
 
+// 嵌套对象递归展开，数组中的对象逐项渲染，避免把整段 JSON 塞进单元格。
 function renderValue(key: string, value: unknown, emptyText: string, maskKeys?: string[]): React.ReactNode {
     if (value === null || value === undefined || value === "") {
         return emptyText;
@@ -142,6 +146,10 @@ function renderValue(key: string, value: unknown, emptyText: string, maskKeys?: 
 
     if (typeof value === "boolean") {
         return value ? "是" : "否";
+    }
+
+    if (isValidElement(value)) {
+        return value;
     }
 
     if (typeof value === "string" && maskKeys?.includes(key)) {

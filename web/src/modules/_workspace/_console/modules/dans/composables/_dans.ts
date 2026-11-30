@@ -85,13 +85,32 @@ export type CatalogEntryUpdateInput = CatalogEntryUpdateRequest;
 
 export type AgentSession = {
     createdAt?: string;
+    defaultModelId?: string;
     id: string;
     lastMessageAt?: string;
     ownerId?: string;
+    profile?: string;
     status?: string;
     title?: string;
     updatedAt?: string;
     workspaceId?: string;
+};
+
+export type AgentMessage = {
+    assetIds?: string[];
+    content?: Record<string, unknown>;
+    createdAt?: string;
+    id: string;
+    role?: string;
+    runId?: string;
+    sessionId?: string;
+    toolCalls?: Record<string, unknown>[];
+    usage?: Record<string, unknown>;
+};
+
+export type AgentMessagePage = {
+    items?: AgentMessage[];
+    nextCursor?: string;
 };
 
 export type AgentSessionSummary = {
@@ -101,18 +120,80 @@ export type AgentSessionSummary = {
 };
 
 export type Sandbox = {
+    agentSessionId?: string;
     createdAt?: string;
     errorCode?: string;
     errorMessage?: string;
     expiresAt?: string;
     id: string;
+    lastHeartbeatAt?: string;
     ownerId?: string;
     provider?: string;
     region?: string;
+    runId?: string;
     startedAt?: string;
     status?: string;
+    stoppedAt?: string;
     template?: string;
     workspaceId?: string;
+    workspaceRoot?: string;
+};
+
+export type SandboxCreateInput = {
+    agentSessionId?: string;
+    provider?: string;
+    region?: string;
+    runId?: string;
+    template?: string;
+    ttlSeconds?: number;
+};
+
+export type SandboxExecInput = {
+    command: string;
+    riskLevel?: string;
+    timeoutSeconds?: number;
+    workdir?: string;
+};
+
+export type SandboxExecResult = {
+    exitCode?: number;
+    finishedAt?: string;
+    operationId?: string;
+    outputTruncated?: boolean;
+    startedAt?: string;
+    status?: string;
+    stderr?: string;
+    stdout?: string;
+};
+
+export type SandboxOperation = {
+    approvalId?: string;
+    command?: string;
+    errorCode?: string;
+    errorMessage?: string;
+    exitCode?: number;
+    finishedAt?: string;
+    id: string;
+    operationType?: string;
+    outputTruncated?: boolean;
+    sandboxId?: string;
+    startedAt?: string;
+    status?: string;
+    stderr?: string;
+    stderrRef?: string;
+    stdout?: string;
+    stdoutRef?: string;
+    timeoutSeconds?: number;
+};
+// 为 DANS 概览提供“适配模型数 + 沙箱状态汇总”的数据结构
+export type SandboxStatusSummary = {
+    statuses?: Record<string, number>;
+    total?: number;
+};
+
+export type DansOverview = {
+    adaptedModels?: number;
+    sandboxes?: SandboxStatusSummary;
 };
 
 export type MemoryPoolItem = {
@@ -122,7 +203,9 @@ export type MemoryPoolItem = {
     id: string;
     layer?: string;
     memoryType?: string;
+    nextReviewAt?: string;
     reviewedAt?: string;
+    reviewerId?: string;
     safetyClass?: string;
     sourceOwnerCount?: number;
     sourceWorkspaceCount?: number;
@@ -131,14 +214,20 @@ export type MemoryPoolItem = {
     supportCount?: number;
     title?: string;
     updatedAt?: string;
+    validFrom?: string;
+    validTo?: string;
 };
 
 export type MemoryJob = {
     createdAt?: string;
     errorCode?: string;
+    failedItems?: number;
+    finishedAt?: string;
+    id: string;
     jobType?: string;
     processedItems?: number;
     scopeType?: string;
+    startedAt?: string;
     status?: string;
     totalItems?: number;
 };
@@ -165,9 +254,54 @@ export type GenerationTask = {
     modelId?: string;
     operation?: string;
     prompt?: string;
+    providerRequestSent?: boolean;
     resultAssetIds?: string[];
     startedAt?: string;
     status?: string;
+};
+
+export type GenerationTaskAttempt = {
+    attemptNo?: number;
+    channelId?: string;
+    errorCode?: string;
+    errorMessage?: string;
+    finishedAt?: string;
+    id: string;
+    modelId?: string;
+    providerRequestId?: string;
+    providerTaskId?: string;
+    startedAt?: string;
+    status?: string;
+    taskId?: string;
+};
+
+export type GenerationTaskStatus = {
+    attempts?: GenerationTaskAttempt[];
+    inputAssetIds?: string[];
+    parentAssetId?: string;
+    parentTaskId?: string;
+    runId?: string;
+    sessionId?: string;
+    settings?: Record<string, unknown>;
+    task: GenerationTask;
+};
+
+export type GenerationTaskArchivedFile = {
+    contentType?: string;
+    fileId?: string;
+    mediaType?: string;
+    originalName?: string;
+    size?: number;
+};
+
+export type GenerationTaskResult = {
+    finishedAt?: string;
+    message?: string;
+    registrationState?: string;
+    resultAssetIds?: string[];
+    status?: string;
+    storageFiles?: GenerationTaskArchivedFile[];
+    taskId?: string;
 };
 
 type AssetFacet = {
@@ -185,14 +319,20 @@ export type Asset = {
     contentType?: string;
     createdAt?: string;
     description?: string;
+    durationMs?: number;
+    generationTaskId?: string;
     height?: number;
     id: string;
     kind?: string;
+    metadata?: Record<string, unknown>;
     name?: string;
     ownerId?: string;
+    parentAssetId?: string;
+    prompt?: string;
     size?: number;
     source?: string;
     status?: string;
+    tags?: string[];
     width?: number;
     workspaceId?: string;
 };
@@ -209,6 +349,82 @@ export type Subject = {
     workspaceId?: string;
 };
 
+export type ActivitySubmission = {
+    activityId?: string;
+    createdAt?: string;
+    id: string;
+    ownerId?: string;
+    reviewNote?: string;
+    reviewedAt?: string;
+    status?: string;
+    submittedAt?: string;
+    updatedAt?: string;
+    workId?: string;
+    workspaceId?: string;
+};
+
+export type ActivitySubmissionPage = {
+    items?: ActivitySubmission[];
+    limit?: number;
+    nextCursor?: string;
+};
+
+export type ActivityUpsertInput = {
+    categoryKey?: string;
+    coverAssetId?: string;
+    description?: string;
+    endsAt?: string;
+    official?: boolean;
+    rules?: string;
+    startsAt?: string;
+    templateId?: string;
+    title?: string;
+};
+
+export type VoiceProfile = {
+    consentReference?: string;
+    createdAt?: string;
+    designPrompt?: string;
+    id: string;
+    kind?: string;
+    metadata?: Record<string, unknown>;
+    name?: string;
+    ownerId?: string;
+    provider?: string;
+    providerModelId?: string;
+    providerVoiceId?: string;
+    sourceAssetId?: string;
+    status?: string;
+    updatedAt?: string;
+    verifiedAt?: string;
+    visibility?: string;
+    workspaceId?: string;
+};
+
+export type VoiceProfilePage = {
+    emptyState?: string;
+    generatedAt?: string;
+    items?: VoiceProfile[];
+    limit?: number;
+    nextCursor?: string;
+};
+
+export type VoiceProfileCreateInput = {
+    consentReference?: string;
+    designPrompt?: string;
+    kind?: string;
+    metadata?: Record<string, unknown>;
+    name?: string;
+    sourceAssetId?: string;
+};
+
+export type VoiceProfileUpdateInput = {
+    consentReference?: string;
+    designPrompt?: string;
+    metadata?: Record<string, unknown>;
+    name?: string;
+};
+
 export type Work = {
     createdAt?: string;
     favoriteCount?: number;
@@ -223,28 +439,43 @@ export type Work = {
 };
 
 export type Template = {
+    categoryKey?: string;
+    coverAssetId?: string;
     createdAt?: string;
     description?: string;
     id: string;
     mediaType?: string;
+    metadata?: Record<string, unknown>;
     name?: string;
     ownerId?: string;
+    parameterSchema?: Record<string, unknown>;
+    prompt?: string;
     publishedAt?: string;
+    settings?: Record<string, unknown>;
     status?: string;
+    tags?: string[];
     title?: string;
+    updatedAt?: string;
     visibility?: string;
     workspaceId?: string;
 };
 
 export type Activity = {
+    categoryKey?: string;
+    coverAssetId?: string;
     createdAt?: string;
     description?: string;
     endsAt?: string;
     id: string;
+    official?: boolean;
     ownerId?: string;
+    prizes?: string;
+    rules?: string;
     startsAt?: string;
     status?: string;
+    templateId?: string;
     title?: string;
+    updatedAt?: string;
     visibility?: string;
     workspaceId?: string;
 };
@@ -468,6 +699,18 @@ export async function getAgentSessionSummary(): Promise<AgentSessionSummary> {
     return (await axiosInstance.get<AgentSessionSummary>(`${API_ROOT}/agentsessions/-/all-summary`)).data;
 }
 
+export async function getAgentSession(id: string): Promise<AgentSession> {
+    return (await axiosInstance.get<AgentSession>(`${API_ROOT}/agentsessions/${id}/view`)).data;
+}
+
+export async function listAgentMessages(id: string): Promise<AgentMessagePage> {
+    return (await axiosInstance.get<AgentMessagePage>(`${API_ROOT}/agentsessions/${id}/messages`)).data;
+}
+
+export async function getDansOverview(): Promise<DansOverview> {
+    return (await axiosInstance.get<DansOverview>(`${API_ROOT}/dans/-/overview`)).data;
+}
+
 export async function listAgentSessions(limit = 100): Promise<PageResponse<AgentSession>> {
     return getPage<AgentSession>("/agentsessions/-/all", { limit });
 }
@@ -476,8 +719,64 @@ export async function listSandboxes(limit = 100): Promise<PageResponse<Sandbox>>
     return getPage<Sandbox>("/sandboxes/-/all", { limit });
 }
 
+export async function getSandbox(id: string): Promise<Sandbox> {
+    return (await axiosInstance.get<Sandbox>(`${API_ROOT}/sandboxes/${id}/view`)).data;
+}
+
+export async function createSandbox(input: SandboxCreateInput): Promise<Sandbox> {
+    return (await axiosInstance.post<Sandbox>(`${API_ROOT}/sandboxes/-/create`, input)).data;
+}
+
+export async function execSandbox(id: string, input: SandboxExecInput): Promise<SandboxExecResult> {
+    return (await axiosInstance.post<SandboxExecResult>(`${API_ROOT}/sandboxes/${id}/-/exec`, input)).data;
+}
+
+export async function stopSandbox(id: string): Promise<Sandbox> {
+    return (await axiosInstance.post<Sandbox>(`${API_ROOT}/sandboxes/${id}/-/stop`)).data;
+}
+
+export async function resumeSandbox(id: string): Promise<Sandbox> {
+    return (await axiosInstance.post<Sandbox>(`${API_ROOT}/sandboxes/${id}/-/resume`)).data;
+}
+
+export async function deleteSandbox(id: string): Promise<void> {
+    await axiosInstance.delete(`${API_ROOT}/sandboxes/${id}`);
+}
+
+export async function listSandboxOperations(id: string, limit = 100): Promise<SandboxOperation[]> {
+    return (
+        (
+            await axiosInstance.get<PageResponse<SandboxOperation>>(`${API_ROOT}/sandboxes/${id}/operations`, {
+                params: { limit },
+            })
+        ).data.items ?? []
+    );
+}
+
 export async function listMemoryPool(status = "published", limit = 100): Promise<MemoryPoolItem[]> {
     return (await getPage<MemoryPoolItem>("/memories/-/pool", { limit, status })).items ?? [];
+}
+
+export async function getMemoryPoolItem(id: string): Promise<MemoryPoolItem> {
+    return (await axiosInstance.get<MemoryPoolItem>(`${API_ROOT}/memories/${id}/view`)).data;
+}
+
+export type MemoryReviewInput = {
+    generalizedContent?: string;
+    reason?: string;
+    summary?: string;
+};
+
+export async function approveMemory(id: string, input: MemoryReviewInput = {}): Promise<MemoryPoolItem> {
+    return (await axiosInstance.post<MemoryPoolItem>(`${API_ROOT}/memories/${id}/-/approve`, input)).data;
+}
+
+export async function rejectMemory(id: string, input: MemoryReviewInput = {}): Promise<MemoryPoolItem> {
+    return (await axiosInstance.post<MemoryPoolItem>(`${API_ROOT}/memories/${id}/-/reject`, input)).data;
+}
+
+export async function publishMemory(id: string): Promise<MemoryPoolItem> {
+    return (await axiosInstance.post<MemoryPoolItem>(`${API_ROOT}/memories/${id}/-/publish`)).data;
 }
 
 export async function listMemoryJobs(limit = 100): Promise<MemoryJob[]> {
@@ -492,6 +791,14 @@ export async function listGenerationTasks(limit = 100): Promise<PageResponse<Gen
     return getPage<GenerationTask>("/generationtasks/-/all", { limit });
 }
 
+export async function getGenerationTaskStatus(id: string): Promise<GenerationTaskStatus> {
+    return (await axiosInstance.get<GenerationTaskStatus>(`${API_ROOT}/generationtasks/${id}/status`)).data;
+}
+
+export async function getGenerationTaskResult(id: string): Promise<GenerationTaskResult> {
+    return (await axiosInstance.get<GenerationTaskResult>(`${API_ROOT}/generationtasks/${id}/result`)).data;
+}
+
 export async function getAssetFacets(): Promise<AssetFacets> {
     return (await axiosInstance.get<AssetFacets>(`${API_ROOT}/assets/-/all-facets`)).data;
 }
@@ -500,26 +807,120 @@ export async function listAssets(limit = 100): Promise<PageResponse<Asset>> {
     return getPage<Asset>("/assets/-/all", { limit });
 }
 
+export async function getAsset(id: string): Promise<Asset> {
+    return (await axiosInstance.get<Asset>(`${API_ROOT}/assets/${id}/view`)).data;
+}
+
 export async function listSubjects(limit = 100): Promise<PageResponse<Subject>> {
     return getPage<Subject>("/subjects/-/all", { limit });
 }
 
-export async function listExploreWorks(limit = 100): Promise<PageResponse<Work>> {
-    return getPage<Work>("/works/-/all", { limit });
+export async function getSubject(id: string): Promise<Subject> {
+    return (await axiosInstance.get<Subject>(`${API_ROOT}/subjects/${id}/view`)).data;
 }
 
-export async function listTemplates(limit = 100): Promise<PageResponse<Template>> {
-    return getPage<Template>("/templates/-/all", { limit });
+export async function listExploreWorks(limit = 100, category?: string | null): Promise<PageResponse<Work>> {
+    return getPage<Work>("/works/-/all", { category: category ?? undefined, limit });
+}
+
+export async function listTemplates(limit = 100, category?: string | null): Promise<PageResponse<Template>> {
+    return getPage<Template>("/templates/-/all", { category: category ?? undefined, limit });
 }
 
 export async function listActivities(limit = 100): Promise<PageResponse<Activity>> {
     return getPage<Activity>("/activities/-/all", { limit });
 }
 
+export async function getActivity(id: string): Promise<Activity> {
+    return (await axiosInstance.get<Activity>(`${API_ROOT}/activities/${id}/view`)).data;
+}
+
+export async function createActivity(input: ActivityUpsertInput): Promise<Activity> {
+    return (await axiosInstance.post<Activity>(`${API_ROOT}/activities/-/create`, input)).data;
+}
+
+export async function listActivitySubmissions(
+    activityId: string,
+    status?: string,
+    limit = 100,
+): Promise<ActivitySubmission[]> {
+    return (
+        (
+            await axiosInstance.get<ActivitySubmissionPage>(`${API_ROOT}/activities/${activityId}/submission-queue`, {
+                params: { limit, status },
+            })
+        ).data.items ?? []
+    );
+}
+
+export async function reviewActivitySubmission(
+    activityId: string,
+    submissionId: string,
+    action: "approve" | "reject",
+    reviewNote?: string,
+): Promise<ActivitySubmission> {
+    return (
+        await axiosInstance.post<ActivitySubmission>(
+            `${API_ROOT}/activities/${activityId}/submission-queue/${submissionId}/${action}`,
+            { reviewNote },
+        )
+    ).data;
+}
+
 export type ContentKind = "activities" | "templates" | "works";
 
-export type ContentReviewAction = "approve" | "publish" | "reject" | "unpublish";
+export type ContentReviewAction = "approve" | "archive" | "publish" | "reject" | "unpublish";
 
 export async function changeContentStatus(kind: ContentKind, id: string, action: ContentReviewAction): Promise<void> {
     await axiosInstance.post(`${API_ROOT}/${kind}/${id}/${action}`);
+}
+
+// 管理端音色列表包含归档和停用记录，供巡检与恢复使用。
+export async function listAllVoices(limit = 100): Promise<VoiceProfilePage> {
+    return (await axiosInstance.get<VoiceProfilePage>(`${API_ROOT}/voices/-/all`, { params: { limit } })).data;
+}
+
+// 我的音色单独查询，避免前端二次过滤与后端口径不一致。
+export async function listMyVoices(limit = 100): Promise<VoiceProfilePage> {
+    return (await axiosInstance.get<VoiceProfilePage>(`${API_ROOT}/voices/-/mine`, { params: { limit } })).data;
+}
+
+// 公开音色只含已发布可用记录，供创作页试听选择。
+export async function listPublicVoices(limit = 100): Promise<VoiceProfilePage> {
+    return (await axiosInstance.get<VoiceProfilePage>(`${API_ROOT}/voices/-/public`, { params: { limit } })).data;
+}
+
+export async function getVoice(id: string): Promise<VoiceProfile> {
+    return (await axiosInstance.get<VoiceProfile>(`${API_ROOT}/voices/${id}/view`)).data;
+}
+
+export async function createVoice(input: VoiceProfileCreateInput): Promise<VoiceProfile> {
+    return (await axiosInstance.post<VoiceProfile>(`${API_ROOT}/voices/-/create`, input)).data;
+}
+
+export async function updateVoice(id: string, input: VoiceProfileUpdateInput): Promise<VoiceProfile> {
+    return (await axiosInstance.put<VoiceProfile>(`${API_ROOT}/voices/${id}`, input)).data;
+}
+
+// 管理端编辑可越过 owner 限制，但仍受归档状态约束。
+export async function updateManagedVoice(id: string, input: VoiceProfileUpdateInput): Promise<VoiceProfile> {
+    return (await axiosInstance.put<VoiceProfile>(`${API_ROOT}/voices/${id}/manage`, input)).data;
+}
+
+export async function publishVoice(id: string): Promise<VoiceProfile> {
+    return (await axiosInstance.post<VoiceProfile>(`${API_ROOT}/voices/${id}/publish`)).data;
+}
+
+export async function archiveVoice(id: string): Promise<VoiceProfile> {
+    return (await axiosInstance.post<VoiceProfile>(`${API_ROOT}/voices/${id}/archive`)).data;
+}
+
+// 管理端归档用于违规下架，与用户自助归档分开审计。
+export async function archiveManagedVoice(id: string): Promise<VoiceProfile> {
+    return (await axiosInstance.post<VoiceProfile>(`${API_ROOT}/voices/${id}/manage/archive`)).data;
+}
+
+// 停用只关闭试听和选择入口，不删除音色数据。
+export async function disableVoice(id: string): Promise<VoiceProfile> {
+    return (await axiosInstance.post<VoiceProfile>(`${API_ROOT}/voices/${id}/disable`)).data;
 }

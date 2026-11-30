@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 
-import { Typography } from "tdesign-react";
+import { Empty, Typography } from "tdesign-react";
 import type { PaginationProps, TableProps } from "tdesign-react";
 
 import { useDesignTokens } from "@/components/ui";
@@ -10,7 +10,7 @@ import { useMobile } from "@/hooks/ui/use-mobile";
 
 import { ConsoleTable } from "../../../../components/console-table";
 import { CopyableIdentifier } from "../../../../components/copyable-identifier";
-import { formatBytes, formatDateTime } from "../../../../composables/_format";
+import { formatBytes, formatDateTime, maskIdentifier } from "../../../../composables/_format";
 import type { StorageFile } from "../../../../composables/_storage";
 import type { StorageFilesTab } from "../composables/_storage-files";
 import { storageFileName } from "../composables/_storage-files";
@@ -24,6 +24,8 @@ type StorageFilesTableProps = {
     renderActions: (file: StorageFile) => ReactNode;
     tab: StorageFilesTab;
 };
+
+const STORAGE_FILE_NAME_MAX_LENGTH = 64;
 
 export function StorageFilesTable({
     error,
@@ -39,18 +41,14 @@ export function StorageFilesTable({
     const columns: TableProps<StorageFile>["columns"] = [
         {
             cell: ({ row }) => {
-                const displayName = storageFileName(row);
+                const fileName = storageFileName(row);
+                const displayName =
+                    fileName.length > STORAGE_FILE_NAME_MAX_LENGTH ? maskIdentifier(fileName) : fileName;
 
                 return (
-                    <div className={`flex min-w-0 flex-col gap-0.5 ${isMobile ? "max-w-[160px]" : "max-w-[260px]"}`}>
-                        <Typography.Text ellipsis={{ row: 1, tooltipProps: { content: displayName } }} strong>
-                            {displayName}
-                        </Typography.Text>
-                        <CopyableIdentifier
-                            className="text-[11px]"
-                            display={<span className="min-w-0 truncate">{row.metadata.name}</span>}
-                            value={row.metadata.name}
-                        />
+                    <div className="flex min-w-0 flex-col gap-0.5">
+                        <Typography.Text className="text-sm font-normal break-all">{displayName}</Typography.Text>
+                        <CopyableIdentifier className="text-[11px]" mask value={row.metadata.name} />
                     </div>
                 );
             },
@@ -131,7 +129,7 @@ export function StorageFilesTable({
             onRetry={onRetry}
             pagination={pagination}
             rowKey="metadata.name"
-            tableProps={{ hover: true }}
+            tableProps={{ empty: <Empty title="暂无数据" />, hover: true }}
         />
     );
 }

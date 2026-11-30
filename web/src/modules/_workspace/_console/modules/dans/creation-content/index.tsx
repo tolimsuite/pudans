@@ -3,7 +3,7 @@
 import { useState } from "react";
 
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { FileIcon, MoreIcon, RefreshIcon } from "tdesign-icons-react";
+import { AddIcon, FileIcon, MoreIcon, RefreshIcon } from "tdesign-icons-react";
 import { Button, Dropdown, Tabs, Tag } from "tdesign-react";
 import type { TableProps } from "tdesign-react";
 
@@ -25,6 +25,8 @@ import {
     listExploreWorks,
     listTemplates,
 } from "../composables/_dans";
+import { ActivityCreateDialog } from "./components/activity-create-dialog";
+import { ActivitySubmissionDrawer } from "./components/activity-submission-drawer";
 
 const TABS = [
     { label: "作品", value: "works" },
@@ -66,8 +68,11 @@ function contentActions(status?: string): { content: string; value: ContentRevie
     ];
 }
 
+// 集中管理平台作品、模板和活动的内容运营。
 export function CreationContentView() {
     const [tab, setTab] = useState<ContentTab>("works");
+    const [createOpen, setCreateOpen] = useState(false);
+    const [selectedActivity, setSelectedActivity] = useState<Activity>();
     const prompt = useMessagePrompt();
     const worksQuery = useQuery({
         queryFn: () => listExploreWorks(100),
@@ -229,72 +234,111 @@ export function CreationContentView() {
         { cell: ({ row }) => formatDateTime(row.createdAt), colKey: "createdAt", title: "创建时间" },
         {
             cell: ({ row }) => (
-                <ContentActions
-                    action={(action) => contentAction.mutate({ action, id: row.id, kind: "activities" })}
-                    disabled={actionPending(row.id)}
-                    status={row.status}
-                />
+                <div className="flex items-center justify-end gap-1">
+                    <Button
+                        onClick={(event) => {
+                            event.stopPropagation();
+                            setSelectedActivity(row);
+                        }}
+                        size="small"
+                        variant="text"
+                    >
+                        投稿队列
+                    </Button>
+                    <ContentActions
+                        action={(action) => contentAction.mutate({ action, id: row.id, kind: "activities" })}
+                        disabled={actionPending(row.id)}
+                        status={row.status}
+                    />
+                </div>
             ),
             colKey: "actions",
             title: "操作",
-            width: 72,
+            width: 180,
         },
     ];
 
     return (
-        <DansPage
-            actions={
-                <Button icon={<RefreshIcon />} loading={activeQuery.isFetching} onClick={refresh} variant="outline">
-                    刷新
-                </Button>
-            }
-            description="内容运营展示平台作品、模板和创作活动，并支持审核与上下架。"
-            icon={<FileIcon size={22} />}
-            metrics={[
-                { label: "作品总数", value: formatCountOrDash(worksQuery.data?.items?.length) },
-                { label: "模板总数", value: formatCountOrDash(templatesQuery.data?.items?.length) },
-                { label: "活动总数", value: formatCountOrDash(activitiesQuery.data?.items?.length) },
-            ]}
-            section="创作"
-            title="内容运营"
-        >
-            <Tabs
-                list={TABS.map((item) => ({ label: item.label, value: item.value }))}
-                onChange={(value) => setTab(String(value) as ContentTab)}
-                value={tab}
-            />
-            {tab === "works" ? (
-                <ConsoleTable
-                    columns={workColumns}
-                    data={works}
-                    error={worksQuery.error}
-                    loading={worksQuery.isPending}
-                    onRetry={() => void worksQuery.refetch()}
-                    rowKey="id"
-                    title="作品列表"
+        <>
+            <DansPage
+                actions={
+                    <div className="flex flex-wrap items-center gap-2">
+                        {tab === "activities" ? (
+                            <Button icon={<AddIcon />} onClick={() => setCreateOpen(true)} theme="primary">
+                                新建活动
+                            </Button>
+                        ) : null}
+                        <Button
+                            icon={<RefreshIcon />}
+                            loading={activeQuery.isFetching}
+                            onClick={refresh}
+                            variant="outline"
+                        >
+                            刷新
+                        </Button>
+                    </div>
+                }
+                description="内容运营展示平台作品、模板和创作活动，并支持审核与上下架。"
+                icon={<FileIcon size={22} />}
+                metrics={[
+                    { label: "作品总数", value: formatCountOrDash(worksQuery.data?.items?.length) },
+                    { label: "模板总数", value: formatCountOrDash(templatesQuery.data?.items?.length) },
+                    { label: "活动总数", value: formatCountOrDash(activitiesQuery.data?.items?.length) },
+                ]}
+                section="创作"
+                title="内容运营"
+            >
+                <Tabs
+                    list={TABS.map((item) => ({ label: item.label, value: item.value }))}
+                    onChange={(value) => setTab(String(value) as ContentTab)}
+                    value={tab}
                 />
-            ) : tab === "templates" ? (
-                <ConsoleTable
-                    columns={templateColumns}
-                    data={templates}
-                    error={templatesQuery.error}
-                    loading={templatesQuery.isPending}
-                    onRetry={() => void templatesQuery.refetch()}
-                    rowKey="id"
-                    title="模板列表"
+                {tab === "works" ? (
+                    <ConsoleTable
+                        columns={workColumns}
+                        data={works}
+                        error={worksQuery.error}
+                        loading={worksQuery.isPending}
+                        onRetry={() => void worksQuery.refetch()}
+                        rowKey="id"
+                        title="作品列表"
+                    />
+                ) : tab === "templates" ? (
+                    <ConsoleTable
+                        columns={templateColumns}
+                        data={templates}
+                        error={templatesQuery.error}
+                        loading={templatesQuery.isPending}
+                        onRetry={() => void templatesQuery.refetch()}
+                        rowKey="id"
+                        title="模板列表"
+                    />
+                ) : (
+                    <ConsoleTable
+                        columns={activityColumns}
+                        data={activities}
+                        error={activitiesQuery.error}
+                        loading={activitiesQuery.isPending}
+                        onRetry={() => void activitiesQuery.refetch()}
+                        rowKey="id"
+                        title="活动列表"
+                    />
+                )}
+            </DansPage>
+            {createOpen ? (
+                <ActivityCreateDialog
+                    onClose={() => setCreateOpen(false)}
+                    onSaved={() => void activitiesQuery.refetch()}
                 />
-            ) : (
-                <ConsoleTable
-                    columns={activityColumns}
-                    data={activities}
-                    error={activitiesQuery.error}
-                    loading={activitiesQuery.isPending}
-                    onRetry={() => void activitiesQuery.refetch()}
-                    rowKey="id"
-                    title="活动列表"
+            ) : null}
+            {selectedActivity ? (
+                <ActivitySubmissionDrawer
+                    activity={selectedActivity}
+                    key={selectedActivity.id}
+                    onClose={() => setSelectedActivity(undefined)}
                 />
-            )}
-        </DansPage>
+            ) : null}
+        </>
     );
 }
 
