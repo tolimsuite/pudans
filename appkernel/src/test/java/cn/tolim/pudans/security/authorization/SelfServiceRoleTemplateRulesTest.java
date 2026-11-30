@@ -83,6 +83,7 @@ class SelfServiceRoleTemplateRulesTest {
         var roleName = "role-template-use-index-content";
         assertAllowed(CREATION_CONTENT_TEMPLATE, roleName, HttpMethod.GET, API_PREFIX + "/catalogs/-/explore");
         assertAllowed(CREATION_CONTENT_TEMPLATE, roleName, HttpMethod.GET, API_PREFIX + "/explore/-/feed");
+        assertAllowed(CREATION_CONTENT_TEMPLATE, roleName, HttpMethod.GET, API_PREFIX + "/explore/-/mine");
         assertAllowed(CREATION_CONTENT_TEMPLATE, roleName, HttpMethod.GET, API_PREFIX + "/works/work-a/view");
         assertAllowed(CREATION_CONTENT_TEMPLATE, roleName, HttpMethod.GET, API_PREFIX + "/works/work-a/play");
         assertAllowed(CREATION_CONTENT_TEMPLATE, roleName, HttpMethod.POST, API_PREFIX + "/works/work-a/-/like");
@@ -90,6 +91,11 @@ class SelfServiceRoleTemplateRulesTest {
         assertAllowed(CREATION_CONTENT_TEMPLATE, roleName, HttpMethod.GET, API_PREFIX + "/templates/-/feed");
         assertAllowed(CREATION_CONTENT_TEMPLATE, roleName, HttpMethod.GET, API_PREFIX + "/templates/template-a/view");
         assertAllowed(CREATION_CONTENT_TEMPLATE, roleName, HttpMethod.GET, API_PREFIX + "/activities/-/feed");
+        assertAllowed(
+                CREATION_CONTENT_TEMPLATE,
+                roleName,
+                HttpMethod.GET,
+                API_PREFIX + "/activities/activity-a/works");
         assertAllowed(
                 CREATION_CONTENT_TEMPLATE,
                 roleName,
@@ -115,6 +121,56 @@ class SelfServiceRoleTemplateRulesTest {
         assertAllowed(AGENT_TEMPLATE, roleName, HttpMethod.GET, API_PREFIX + "/agentruns/run-a/status");
         assertAllowed(AGENT_TEMPLATE, roleName, HttpMethod.GET, API_PREFIX + "/agentruns/run-a/events");
         assertDenied(AGENT_TEMPLATE, roleName, HttpMethod.POST, API_PREFIX + "/agentruns/-/start");
+    }
+
+    @Test
+    void manageAgentSessionsAllowsCreatingSessionsProjectsAndTemplates() throws Exception {
+        var roleName = "role-template-manage-agent-sessions";
+        assertAllowed(AGENT_TEMPLATE, roleName, HttpMethod.POST, API_PREFIX + "/agentsessions/-/create");
+        assertAllowed(AGENT_TEMPLATE, roleName, HttpMethod.POST, API_PREFIX + "/agentprojects/-/create");
+        assertAllowed(AGENT_TEMPLATE, roleName, HttpMethod.POST, API_PREFIX + "/agenttemplates/-/create");
+        assertDenied(
+                AGENT_TEMPLATE,
+                "role-template-view-agent-sessions",
+                HttpMethod.POST,
+                API_PREFIX + "/agentsessions/-/create");
+    }
+
+    @Test
+    void agentProjectAndTemplateRolesCoverEveryRegisteredRoute() throws Exception {
+        var viewRole = "role-template-view-agent-sessions";
+        var manageRole = "role-template-manage-agent-sessions";
+
+        assertAllowed(AGENT_TEMPLATE, viewRole, HttpMethod.GET, API_PREFIX + "/agentprojects/-/mine");
+        assertAllowed(AGENT_TEMPLATE, viewRole, HttpMethod.GET, API_PREFIX + "/agentprojects/project-a/view");
+        assertAllowed(AGENT_TEMPLATE, viewRole, HttpMethod.GET, API_PREFIX + "/agenttemplates/-/mine");
+        assertAllowed(AGENT_TEMPLATE, viewRole, HttpMethod.GET, API_PREFIX + "/agenttemplates/template-a/view");
+        assertDenied(AGENT_TEMPLATE, viewRole, HttpMethod.POST, API_PREFIX + "/agentprojects/-/create");
+        assertDenied(AGENT_TEMPLATE, viewRole, HttpMethod.PUT, API_PREFIX + "/agenttemplates/template-a/update");
+
+        assertAllowed(AGENT_TEMPLATE, manageRole, HttpMethod.POST, API_PREFIX + "/agentprojects/-/create");
+        assertAllowed(AGENT_TEMPLATE, manageRole, HttpMethod.PUT, API_PREFIX + "/agenttemplates/template-a/update");
+        assertAllowed(AGENT_TEMPLATE, manageRole, HttpMethod.POST, API_PREFIX + "/agenttemplates/template-a/archive");
+        assertAllowed(AGENT_TEMPLATE, manageRole, HttpMethod.POST, API_PREFIX + "/agenttemplates/template-a/reuse");
+    }
+
+    @Test
+    void agentRolesDoNotAuthorizeUnregisteredCollectionRoutes() throws Exception {
+        assertDenied(
+                AGENT_TEMPLATE,
+                "role-template-view-agent-sessions",
+                HttpMethod.GET,
+                API_PREFIX + "/agentprojects");
+        assertDenied(
+                AGENT_TEMPLATE,
+                "role-template-view-agent-sessions",
+                HttpMethod.GET,
+                API_PREFIX + "/agenttemplates");
+        assertDenied(
+                AGENT_TEMPLATE,
+                "role-template-manage-agent-sessions",
+                HttpMethod.POST,
+                API_PREFIX + "/agentprojects");
     }
 
     private static void assertAllowed(String template, String roleName, HttpMethod method, String path)

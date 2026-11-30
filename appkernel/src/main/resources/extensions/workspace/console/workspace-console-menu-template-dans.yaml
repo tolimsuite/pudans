@@ -33,7 +33,13 @@ metadata:
         "role-template-view-all-creation-assets",
         "role-template-use-index-content"
       ]
-rules: []
+rules:
+  - apiGroups:
+      - "api.pudans.tolim.cn"
+    resources:
+      - "dans/overview"
+    verbs:
+      - "get"
 ---
 apiVersion: pudans.tolim.cn/v1alpha1
 kind: Role
@@ -316,7 +322,7 @@ metadata:
     rbac.authorization.pudans.tolim.cn/ui-parent-icon: "lucide:video"
     rbac.authorization.pudans.tolim.cn/ui-order: "300"
     rbac.authorization.pudans.tolim.cn/ui-permissions: '["creation-tasks:view"]'
-    rbac.authorization.pudans.tolim.cn/dependencies: '[ "role-template-force-cancel-generation-tasks" ]'
+    rbac.authorization.pudans.tolim.cn/dependencies: '[ "role-template-view-all-generation-tasks" ]'
 rules: []
 ---
 apiVersion: pudans.tolim.cn/v1alpha1
@@ -368,12 +374,31 @@ metadata:
     rbac.authorization.pudans.tolim.cn/ui-parent-icon: "lucide:video"
     rbac.authorization.pudans.tolim.cn/ui-order: "320"
     rbac.authorization.pudans.tolim.cn/ui-permissions: '["creation-content:view"]'
-    rbac.authorization.pudans.tolim.cn/dependencies: |
-      [
-        "role-template-view-all-creation-content",
-        "role-template-approve-creation-content",
-        "role-template-reject-creation-content",
-        "role-template-publish-creation-content",
-        "role-template-unpublish-creation-content"
-      ]
+    rbac.authorization.pudans.tolim.cn/dependencies: '[ "role-template-view-all-creation-content" ]'
+rules: []
+---
+apiVersion: pudans.tolim.cn/v1alpha1
+kind: Role
+metadata:
+  name: role-template-view-dans-voice-library
+  labels:
+    pudans.tolim.cn/role-template: "true"
+  annotations:
+    rbac.authorization.pudans.tolim.cn/module: "DANS Creation"
+    rbac.authorization.pudans.tolim.cn/display-name: "音色库管理"
+    rbac.authorization.pudans.tolim.cn/ui-type: "menu"
+    rbac.authorization.pudans.tolim.cn/ui-action: "view"
+    rbac.authorization.pudans.tolim.cn/ui-menu: "console.voice-library"
+    rbac.authorization.pudans.tolim.cn/ui-component: "voice-library"
+    rbac.authorization.pudans.tolim.cn/ui-workspace: "console"
+    rbac.authorization.pudans.tolim.cn/ui-label: "音色库"
+    rbac.authorization.pudans.tolim.cn/ui-description: "管理平台系统音色、公开可见范围和停用状态。"
+    rbac.authorization.pudans.tolim.cn/ui-icon: "lucide:audio-lines"
+    rbac.authorization.pudans.tolim.cn/ui-group: "DANS 管控"
+    rbac.authorization.pudans.tolim.cn/ui-group-key: "dans"
+    rbac.authorization.pudans.tolim.cn/ui-parent: "创作"
+    rbac.authorization.pudans.tolim.cn/ui-parent-icon: "lucide:video"
+    rbac.authorization.pudans.tolim.cn/ui-order: "330"
+    rbac.authorization.pudans.tolim.cn/ui-permissions: '["voice-library:view"]'
+    rbac.authorization.pudans.tolim.cn/dependencies: '[ "role-template-view-all-voices" ]'
 rules: []

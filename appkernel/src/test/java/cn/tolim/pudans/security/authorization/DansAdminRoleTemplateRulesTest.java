@@ -24,6 +24,9 @@ class DansAdminRoleTemplateRulesTest {
 
     private static final String BUTTON_TEMPLATE = "role-button-template-dans.yaml";
 
+    private static final String MENU_TEMPLATE =
+            "extensions/workspace/console/workspace-console-menu-template-dans.yaml";
+
     @Test
     void aiRolesAllowPlatformChannelAndDefaultModelListing() throws Exception {
         assertAllowed("role-template-view-all-ai-channels", HttpMethod.GET, API_PREFIX + "/aichannels/-/all");
@@ -84,6 +87,93 @@ class DansAdminRoleTemplateRulesTest {
                 "role-template-approve-creation-content",
                 HttpMethod.POST,
                 API_PREFIX + "/works/work-a/reject");
+    }
+
+    @Test
+    void contentButtonRolesCoverOperationsAndActivityManagement() throws Exception {
+        assertAllowed(
+                BUTTON_TEMPLATE,
+                "role-template-archive-creation-content",
+                HttpMethod.POST,
+                API_PREFIX + "/activities/activity-a/archive");
+        assertAllowed(
+                BUTTON_TEMPLATE,
+                "role-template-move-creation-content-category",
+                HttpMethod.PUT,
+                API_PREFIX + "/templates/template-a/category");
+        assertAllowed(
+                BUTTON_TEMPLATE,
+                "role-template-manage-creation-activities",
+                HttpMethod.POST,
+                API_PREFIX + "/activities/-/create");
+        assertAllowed(
+                BUTTON_TEMPLATE,
+                "role-template-manage-creation-activities",
+                HttpMethod.PUT,
+                API_PREFIX + "/activities/activity-a");
+        assertAllowed(
+                BUTTON_TEMPLATE,
+                "role-template-review-activity-submissions",
+                HttpMethod.GET,
+                API_PREFIX + "/activities/activity-a/submission-queue");
+        assertAllowed(
+                BUTTON_TEMPLATE,
+                "role-template-review-activity-submissions",
+                HttpMethod.POST,
+                API_PREFIX + "/activities/activity-a/submission-queue/submission-a/approve");
+        assertAllowed(
+                BUTTON_TEMPLATE,
+                "role-template-delete-creation-work",
+                HttpMethod.DELETE,
+                API_PREFIX + "/works/work-a");
+        assertDenied(
+                BUTTON_TEMPLATE,
+                "role-template-review-activity-submissions",
+                HttpMethod.DELETE,
+                API_PREFIX + "/works/work-a");
+    }
+
+    @Test
+    void contentCategoryRolesManageExploreCategoriesOnly() throws Exception {
+        assertAllowed(
+                BUTTON_TEMPLATE,
+                "role-template-manage-creation-content-categories",
+                HttpMethod.GET,
+                API_PREFIX + "/contentcategories");
+        assertAllowed(
+                BUTTON_TEMPLATE,
+                "role-template-manage-creation-content-categories",
+                HttpMethod.POST,
+                API_PREFIX + "/contentcategories");
+        assertAllowed(
+                BUTTON_TEMPLATE,
+                "role-template-manage-creation-content-categories",
+                HttpMethod.PATCH,
+                API_PREFIX + "/contentcategories/category-a");
+        assertAllowed(
+                BUTTON_TEMPLATE,
+                "role-template-manage-creation-content-categories",
+                HttpMethod.DELETE,
+                API_PREFIX + "/contentcategories/category-a");
+        assertAllowed(
+                "role-template-view-all-creation-content",
+                HttpMethod.GET,
+                API_PREFIX + "/contentcategories");
+        assertDenied(
+                BUTTON_TEMPLATE,
+                "role-template-approve-creation-content",
+                HttpMethod.GET,
+                API_PREFIX + "/contentcategories");
+        assertDenied(
+                BUTTON_TEMPLATE,
+                "role-template-manage-creation-content-categories",
+                HttpMethod.POST,
+                API_PREFIX + "/catalogentries");
+        assertDenied(
+                "role-api-template-creation-content.yaml",
+                "role-template-use-index-content",
+                HttpMethod.GET,
+                API_PREFIX + "/contentcategories");
     }
 
     @Test
@@ -182,6 +272,26 @@ class DansAdminRoleTemplateRulesTest {
                 HttpMethod.POST,
                 API_PREFIX + "/activities/activity-a/unpublish");
         assertDenied(
+                "role-api-template-creation-content.yaml",
+                "role-template-use-index-content",
+                HttpMethod.GET,
+                API_PREFIX + "/activities/activity-a/submission-queue");
+        assertDenied(
+                "role-api-template-creation-content.yaml",
+                "role-template-use-index-content",
+                HttpMethod.POST,
+                API_PREFIX + "/activities/-/create");
+        assertDenied(
+                "role-api-template-creation-content.yaml",
+                "role-template-use-index-content",
+                HttpMethod.PUT,
+                API_PREFIX + "/activities/activity-a");
+        assertDenied(
+                "role-api-template-creation-content.yaml",
+                "role-template-use-index-content",
+                HttpMethod.DELETE,
+                API_PREFIX + "/works/work-a");
+        assertDenied(
                 AGENT_TEMPLATE,
                 "role-template-view-agent-sessions",
                 HttpMethod.GET,
@@ -201,6 +311,168 @@ class DansAdminRoleTemplateRulesTest {
                 "role-template-manage-generation-tasks",
                 HttpMethod.POST,
                 API_PREFIX + "/generationtasks/task-a/force-cancel");
+    }
+
+    @Test
+    void regularCreatorsCanDraftAndSubmitTemplates() throws Exception {
+        assertAllowed(
+                "role-api-template-creation-content.yaml",
+                "role-template-use-index-content",
+                HttpMethod.POST,
+                API_PREFIX + "/templates/-/draft");
+        assertAllowed(
+                "role-api-template-creation-content.yaml",
+                "role-template-use-index-content",
+                HttpMethod.POST,
+                API_PREFIX + "/templates/template-a/submit");
+    }
+
+    @Test
+    void voiceRolesSeparatePersonalUseFromPlatformAdministration() throws Exception {
+        assertAllowed(
+                "role-api-template-creation-content.yaml",
+                "role-template-use-index-content",
+                HttpMethod.GET,
+                API_PREFIX + "/voices/-/mine");
+        assertAllowed(
+                "role-api-template-creation-content.yaml",
+                "role-template-use-index-content",
+                HttpMethod.GET,
+                API_PREFIX + "/voices/-/public");
+        assertAllowed(
+                "role-api-template-creation-content.yaml",
+                "role-template-use-index-content",
+                HttpMethod.GET,
+                API_PREFIX + "/voices/voice-a/view");
+        assertAllowed(
+                "role-api-template-creation-content.yaml",
+                "role-template-use-index-content",
+                HttpMethod.POST,
+                API_PREFIX + "/voices/-/create");
+        assertAllowed(
+                "role-api-template-creation-content.yaml",
+                "role-template-use-index-content",
+                HttpMethod.PUT,
+                API_PREFIX + "/voices/voice-a");
+        assertAllowed(
+                "role-api-template-creation-content.yaml",
+                "role-template-use-index-content",
+                HttpMethod.POST,
+                API_PREFIX + "/voices/voice-a/archive");
+        assertDenied(
+                "role-api-template-creation-content.yaml",
+                "role-template-use-index-content",
+                HttpMethod.PUT,
+                API_PREFIX + "/voices/voice-a/manage");
+        assertDenied(
+                "role-api-template-creation-content.yaml",
+                "role-template-use-index-content",
+                HttpMethod.POST,
+                API_PREFIX + "/voices/voice-a/manage/archive");
+        assertDenied(
+                "role-api-template-creation-content.yaml",
+                "role-template-use-index-content",
+                HttpMethod.GET,
+                API_PREFIX + "/voices/-/all");
+        assertDenied(
+                "role-api-template-creation-content.yaml",
+                "role-template-use-index-content",
+                HttpMethod.POST,
+                API_PREFIX + "/voices/-/create-system");
+        assertDenied(
+                "role-api-template-creation-content.yaml",
+                "role-template-use-index-content",
+                HttpMethod.POST,
+                API_PREFIX + "/voices/voice-a/publish");
+        assertDenied(
+                "role-api-template-creation-content.yaml",
+                "role-template-use-index-content",
+                HttpMethod.POST,
+                API_PREFIX + "/voices/voice-a/disable");
+
+        assertAllowed(
+                "role-template-view-all-voices",
+                HttpMethod.GET,
+                API_PREFIX + "/voices/-/all");
+        assertAllowed(
+                "role-template-view-all-voices",
+                HttpMethod.GET,
+                API_PREFIX + "/voices/voice-a/view");
+        assertDenied(
+                "role-template-view-all-voices",
+                HttpMethod.POST,
+                API_PREFIX + "/voices/-/create-system");
+
+        assertAllowed(
+                BUTTON_TEMPLATE,
+                "role-template-manage-voices",
+                HttpMethod.POST,
+                API_PREFIX + "/voices/-/create-system");
+        assertAllowed(
+                BUTTON_TEMPLATE,
+                "role-template-manage-voices",
+                HttpMethod.PUT,
+                API_PREFIX + "/voices/voice-a");
+        assertAllowed(
+                BUTTON_TEMPLATE,
+                "role-template-manage-voices",
+                HttpMethod.POST,
+                API_PREFIX + "/voices/voice-a/archive");
+        assertAllowed(
+                BUTTON_TEMPLATE,
+                "role-template-manage-voices",
+                HttpMethod.PUT,
+                API_PREFIX + "/voices/voice-a/manage");
+        assertAllowed(
+                BUTTON_TEMPLATE,
+                "role-template-manage-voices",
+                HttpMethod.POST,
+                API_PREFIX + "/voices/voice-a/manage/archive");
+        assertAllowed(
+                BUTTON_TEMPLATE,
+                "role-template-manage-voices",
+                HttpMethod.POST,
+                API_PREFIX + "/voices/voice-a/publish");
+        assertAllowed(
+                BUTTON_TEMPLATE,
+                "role-template-manage-voices",
+                HttpMethod.POST,
+                API_PREFIX + "/voices/voice-a/disable");
+    }
+
+    @Test
+    void dansMenusSeparateReadAccessFromAdministrativeButtons() throws Exception {
+        assertThat(dependencies(MENU_TEMPLATE, "role-template-view-dans-creation-tasks"))
+                .containsExactly("role-template-view-all-generation-tasks");
+        assertThat(dependencies(MENU_TEMPLATE, "role-template-view-dans-creation-content"))
+                .containsExactly("role-template-view-all-creation-content");
+        assertThat(dependencies(MENU_TEMPLATE, "role-template-view-dans-voice-library"))
+                .containsExactly("role-template-view-all-voices");
+    }
+
+    @Test
+    void dansOverviewMenuAllowsOnlyTheOverviewReadEndpoint() throws Exception {
+        assertThat(evaluateAt(
+                        MENU_TEMPLATE,
+                        "role-template-view-dans-overview",
+                        HttpMethod.GET,
+                        API_PREFIX + "/dans/-/overview"))
+                .as("expected allow for the DANS overview read endpoint")
+                .isTrue();
+        assertThat(evaluateAt(
+                        MENU_TEMPLATE,
+                        "role-template-view-dans-overview",
+                        HttpMethod.POST,
+                        API_PREFIX + "/dans/-/overview"))
+                .as("expected deny for creating the DANS overview")
+                .isFalse();
+        assertThat(evaluateAt(
+                        MENU_TEMPLATE,
+                        "role-template-view-dans-overview",
+                        HttpMethod.GET,
+                        API_PREFIX + "/assets/-/all"))
+                .as("expected deny for unrelated administrative resources")
+                .isFalse();
     }
 
     private static void assertAllowed(String roleName, HttpMethod method, String path)
@@ -227,29 +499,37 @@ class DansAdminRoleTemplateRulesTest {
                 .isFalse();
     }
 
-    @SuppressWarnings("unchecked")
     private static boolean evaluate(
             String template, String roleName, HttpMethod method, String path) throws Exception {
+        return evaluateAt(templateResource(template), roleName, method, path);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static boolean evaluateAt(
+            String resource, String roleName, HttpMethod method, String path) throws Exception {
         var requestInfo =
                 RequestInfoFactory.INSTANCE.newRequestInfo(
                         MockServerHttpRequest.method(method, path).build());
         var visitor = new AuthorizingVisitor(new AttributesRecord(requestInfo));
-        var role = role(template, roleName);
+        var role = roleAt(resource, roleName);
         var rules = (List<Map<String, Object>>) role.get("rules");
         if (rules == null) {
             return false;
         }
         for (var rule : rules) {
-            visitor.visit(template, policyRule(rule), null);
+            visitor.visit(resource, policyRule(rule), null);
         }
         return visitor.isAllowed();
     }
 
-    @SuppressWarnings("unchecked")
-    private static Map<String, Object> role(String template, String roleName) throws Exception {
+    private static String templateResource(String template) {
         var directory = template.startsWith("role-button-") ? "button" : "api";
-        try (InputStream input =
-                new ClassPathResource("extensions/role/" + directory + "/" + template).getInputStream()) {
+        return "extensions/role/" + directory + "/" + template;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> roleAt(String resource, String roleName) throws Exception {
+        try (InputStream input = new ClassPathResource(resource).getInputStream()) {
             for (var document : new Yaml().loadAll(input)) {
                 if (document instanceof Map<?, ?> role) {
                     var metadata = (Map<String, Object>) role.get("metadata");
@@ -260,6 +540,13 @@ class DansAdminRoleTemplateRulesTest {
             }
         }
         throw new AssertionError("role template not found: " + roleName);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<String> dependencies(String resource, String roleName) throws Exception {
+        var metadata = (Map<String, Object>) roleAt(resource, roleName).get("metadata");
+        var annotations = (Map<String, Object>) metadata.get("annotations");
+        return (List<String>) new Yaml().load((String) annotations.get(Role.ROLE_DEPENDENCIES_ANNO));
     }
 
     private static Role.PolicyRule policyRule(Map<String, Object> rule) {

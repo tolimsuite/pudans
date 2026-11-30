@@ -11,6 +11,7 @@ rules:
   - apiGroups:
       - "api.pudans.tolim.cn"
     resources:
+      - "catalogs/capabilities"
       - "catalogs/models"
       - "catalogs/creation"
       - "catalogs/chat"
