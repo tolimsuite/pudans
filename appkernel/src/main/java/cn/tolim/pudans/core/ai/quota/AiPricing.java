@@ -11,8 +11,11 @@ import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalTime;
 import java.time.ZoneId;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -47,6 +50,56 @@ public class AiPricing {
         return rules.findEffectiveModel(modelId, effectiveAt)
                 .switchIfEmpty(Mono.error(priceMissing()))
                 .map(rule -> quoteUnits(rule, resolvedUnits, effectiveAt));
+    }
+
+    // 媒体任务只能使用规则声明的计量单位，避免单位错配计费。
+    public Mono<UnitPriceQuote> quoteMedia(
+            UUID modelId, Map<String, BigDecimal> unitsByUnit, Instant at) {
+        if (modelId == null) {
+            return Mono.error(new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "ai-price-model-required",
+                    "媒体计价必须选择模型。"));
+        }
+        if (unitsByUnit == null || unitsByUnit.isEmpty()) {
+            return Mono.error(new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "ai-price-unit-required",
+                    "媒体计价单位不能为空。"));
+        }
+        return Mono.defer(() -> {
+            var resolvedUnits = new LinkedHashMap<String, BigDecimal>();
+            unitsByUnit.forEach((unit, units) -> {
+                if (!StringUtils.hasText(unit)) {
+                    throw new ApiException(
+                            HttpStatus.BAD_REQUEST,
+                            "ai-price-unit-required",
+                            "媒体计价单位不能为空。");
+                }
+                resolvedUnits.put(unit.trim(), positiveUnits(units));
+            });
+            var effectiveAt = at == null ? Instant.now(clock) : at;
+            return rules.findEffectiveModel(modelId, effectiveAt)
+                    .switchIfEmpty(Mono.error(priceMissing()))
+                    .map(rule -> {
+                        if (!"unit_credit".equals(rule.pricingMode())) {
+                            throw modeMismatch("unit_credit");
+                        }
+                        var units = resolvedUnits.get(rule.unit());
+                        if (units == null) {
+                            throw mediaUnitUnavailable(resolvedUnits.keySet(), rule.unit());
+                        }
+                        var quote = quoteUnits(rule, units, effectiveAt);
+                        return new UnitPriceQuote(
+                                quote.pricingRuleId(),
+                                quote.pricingMode(),
+                                rule.unit(),
+                                units,
+                                quote.credits(),
+                                quote.multiplier(),
+                                quote.peak());
+                    });
+        });
     }
 
     public Mono<PriceQuote> quoteMcp(String toolKey, int calls, Instant at) {
@@ -201,6 +254,18 @@ public class AiPricing {
         return resolved;
     }
 
+    // 媒体计量单位必须大于零，否则报价会失去实际意义。
+    private static BigDecimal positiveUnits(BigDecimal value) {
+        var resolved = value == null ? BigDecimal.ZERO : value;
+        if (resolved.signum() <= 0) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "ai-price-units-invalid",
+                    "媒体计价单位数量必须大于 0。");
+        }
+        return resolved;
+    }
+
     static ApiException priceMissing() {
         return new ApiException(
                 HttpStatus.SERVICE_UNAVAILABLE,
@@ -215,6 +280,13 @@ public class AiPricing {
                 "价格规则计价方式必须为 " + expected + "。");
     }
 
+    private static ApiException mediaUnitUnavailable(Set<String> supported, String actual) {
+        return new ApiException(
+                HttpStatus.CONFLICT,
+                "ai-price-rule-unit-mismatch",
+                "价格规则单位 " + actual + " 不在媒体任务的计量范围 " + supported + " 内。");
+    }
+
     void setClock(Clock clock) {
         this.clock = clock;
     }
@@ -227,6 +299,15 @@ public class AiPricing {
     public record PriceQuote(
             UUID pricingRuleId,
             String pricingMode,
+            BigDecimal credits,
+            BigDecimal multiplier,
+            boolean peak) {}
+
+    public record UnitPriceQuote(
+            UUID pricingRuleId,
+            String pricingMode,
+            String unit,
+            BigDecimal units,
             BigDecimal credits,
             BigDecimal multiplier,
             boolean peak) {}

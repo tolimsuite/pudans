@@ -19,14 +19,18 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Collection;
+import java.util.Objects;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 @Service
+@Slf4j
 @RequiredArgsConstructor
 public class AiQuotas {
 
@@ -35,6 +39,8 @@ public class AiQuotas {
     private static final Duration FIVE_HOURS = Duration.ofHours(5);
 
     private static final Duration WEEKLY = Duration.ofDays(7);
+
+    private static final int MAX_RECLAIM_BATCH = 1000;
 
     private static final ZoneId DISPLAY_ZONE = PudansTime.BEIJING;
 
@@ -65,6 +71,7 @@ public class AiQuotas {
                 .switchIfEmpty(Mono.just(unconfigured()));
     }
 
+    // 预扣先查幂等键，再按当前主体解析套餐，避免重复扣减。
     public Mono<AiQuotaReservation> reserve(
             RequestIdentity identity,
             Collection<String> roles,
@@ -82,14 +89,22 @@ public class AiQuotas {
                     "配额预扣幂等键不能为空。");
             return reservations
                     .findByIdempotencyKey(idempotencyKey)
+                    .flatMap(existing ->
+                            validateExistingReservation(identity, roles, request, existing))
                     .switchIfEmpty(Mono.defer(() -> assignments
                             .findForIdentity(identity.ownerId(), identity.workspaceId(), roles)
                             .switchIfEmpty(Mono.error(notConfigured()))
                             .flatMap(resolved ->
-                                    reserveNew(identity, resolved, request, idempotencyKey))));
+                                    reserveNew(
+                                            identity,
+                                            roles,
+                                            resolved,
+                                            request,
+                                            idempotencyKey))));
         });
     }
 
+    // 结算以预扣额度为上限，异常用量不会放大实际扣费。
     public Mono<AiQuotaReservation> settle(
             UUID reservationId,
             BigDecimal actualCredits,
@@ -109,17 +124,37 @@ public class AiQuotas {
                                     "ai-quota-reservation-released",
                                     "已释放的配额预扣不能结算。"));
                         }
+                        var cappedCredits = capped(credits, existing.reservedCredits());
+                        var cappedToolCalls = capped(toolCalls, existing.reservedToolCalls());
+                        var cappedMcpCalls = capped(mcpCalls, existing.reservedMcpCalls());
+                        if (cappedCredits.compareTo(credits) < 0
+                                || cappedToolCalls < toolCalls
+                                || cappedMcpCalls < mcpCalls) {
+                            log.warn(
+                                    "配额结算超过预扣，已按预扣上限结算：reservation={}",
+                                    reservationId);
+                        }
                         var settled = AiSupport.SETTLED.equals(existing.status())
                                 ? Mono.just(existing)
                                 : reservations.settle(
                                         reservationId,
-                                        credits,
-                                        toolCalls,
-                                        mcpCalls,
+                                        cappedCredits,
+                                        cappedToolCalls,
+                                        cappedMcpCalls,
                                         Instant.now(clock));
-                        return settled.flatMap(result -> windows
-                                .settle(scope(result), result.id())
-                                .thenReturn(result));
+                        return settled
+                                .switchIfEmpty(Mono.error(reservationNotFound()))
+                                .flatMap(result -> {
+                                    if (!AiSupport.SETTLED.equals(result.status())) {
+                                        return Mono.error(new ApiException(
+                                                HttpStatus.CONFLICT,
+                                                "ai-quota-reservation-released",
+                                                "配额预扣已被释放，不能结算。"));
+                                    }
+                                    return windows
+                                            .settle(scope(result), result.id())
+                                            .thenReturn(result);
+                                });
                     })
                     .onErrorMap(
                             error -> !(error instanceof ApiException),
@@ -127,31 +162,96 @@ public class AiQuotas {
         });
     }
 
+    // 生成任务没有精确用量，成功时按预扣额度结算。
+    public Mono<AiQuotaReservation> settleReserved(UUID reservationId) {
+        return reservations
+                .findById(reservationId)
+                .switchIfEmpty(Mono.error(reservationNotFound()))
+                .flatMap(existing -> AiSupport.SETTLED.equals(existing.status())
+                        ? windows.settle(scope(existing), existing.id()).thenReturn(existing)
+                        : settle(
+                                reservationId,
+                                existing.reservedCredits(),
+                                nonNegative(
+                                        existing.reservedToolCalls() == null
+                                                ? 0
+                                                : existing.reservedToolCalls(),
+                                        "工具调用次数不能为负数。"),
+                                nonNegative(
+                                        existing.reservedMcpCalls() == null
+                                                ? 0
+                                                : existing.reservedMcpCalls(),
+                                        "MCP 调用次数不能为负数。")))
+                .onErrorMap(
+                        error -> !(error instanceof ApiException),
+                        this::quotaUnavailable);
+    }
+
+    // 释放只回收未结算预占，已结算记录保持幂等返回。
     public Mono<AiQuotaReservation> release(UUID reservationId) {
         return reservations
                 .findById(reservationId)
                 .switchIfEmpty(Mono.error(reservationNotFound()))
                 .flatMap(existing -> {
+                    if (AiSupport.SETTLED.equals(existing.status())) {
+                        return Mono.just(existing);
+                    }
                     var released = AiSupport.RESERVED.equals(existing.status())
                             ? reservations.release(reservationId)
                             : Mono.just(existing);
-                    return released.flatMap(result -> windows
-                            .release(scope(result), result.id())
-                            .thenReturn(result));
+                    return released
+                            .switchIfEmpty(Mono.error(reservationNotFound()))
+                            .flatMap(result -> {
+                                if (!AiSupport.RELEASED.equals(result.status())) {
+                                    return Mono.just(result);
+                                }
+                                return windows
+                                        .release(scope(result), result.id())
+                                        .thenReturn(result);
+                            });
                 })
                 .onErrorMap(
                         error -> !(error instanceof ApiException),
                         this::quotaUnavailable);
     }
 
+    // 回收过期孤儿预占，Redis 热窗口清理失败只记录告警，数据库状态保持已释放。
+    public Flux<AiQuotaReservation> reclaimExpired(int limit) {
+        var boundedLimit = Math.max(1, Math.min(limit, MAX_RECLAIM_BATCH));
+        return reservations
+                .releaseExpiredOrphans(Instant.now(clock), boundedLimit)
+                .concatMap(released -> windows
+                        .release(scope(released), released.id())
+                        .onErrorResume(error -> {
+                            log.warn(
+                                    "过期配额预占已释放但热窗口清理失败：reservation={}",
+                                    released.id(),
+                                    error);
+                            return Mono.empty();
+                        })
+                        .thenReturn(released))
+                .onErrorMap(
+                        error -> !(error instanceof ApiException),
+                        this::quotaUnavailable);
+    }
+
+    // 首次预扣先校验套餐窗口与沙箱预算，再原子写入热窗口。
     private Mono<AiQuotaReservation> reserveNew(
             RequestIdentity identity,
+            Collection<String> roles,
             AiQuotaAssignments.ResolvedQuota resolved,
             ReservationRequest request,
             String idempotencyKey) {
         var plan = resolved.plan();
         if (!AiSupport.ACTIVE.equals(plan.status()) || !validWindows(plan)) {
             return Mono.error(notConfigured());
+        }
+        var generationRun = request.taskId() != null && request.runId() != null;
+        var generationBudget = generationRun
+                ? properties.getSandboxGenerationBudgetCredits()
+                : null;
+        if (generationRun && (generationBudget == null || generationBudget.signum() <= 0)) {
+            return Mono.error(generationBudgetNotConfigured());
         }
         var now = Instant.now(clock);
         var weeklyStart = weeklyPeriodStart(resolved.assignment().weeklyAnchorAt(), now);
@@ -210,17 +310,96 @@ public class AiQuotas {
                                         HttpStatus.TOO_MANY_REQUESTS,
                                         "ai-quota-insufficient",
                                         "剩余配额不足。"))))
-                .flatMap(ignored -> reservations
-                        .insert(reservation)
-                        .onErrorResume(error -> windows
-                                .release(scope, reservation.id())
-                                .then(reservations.findByIdempotencyKey(idempotencyKey))
-                                .flatMap(existing -> existing == null
-                                        ? Mono.error(error)
-                                        : Mono.just(existing))))
+                .flatMap(ignored -> insertReservation(
+                        scope,
+                        reservation,
+                        generationBudget,
+                        idempotencyKey,
+                        identity,
+                        roles,
+                        request))
                 .onErrorMap(
                         error -> !(error instanceof ApiException),
                         this::quotaUnavailable);
+    }
+
+    // 落库失败时释放热窗口预留，避免额度被无记录占用。
+    private Mono<AiQuotaReservation> insertReservation(
+            AiQuotaWindowStore.Scope scope,
+            AiQuotaReservation reservation,
+            BigDecimal generationBudget,
+            String idempotencyKey,
+            RequestIdentity identity,
+            Collection<String> roles,
+            ReservationRequest request) {
+        var inserted = generationBudget == null
+                ? reservations.insert(reservation)
+                : reservations.insertWithinGenerationBudget(reservation, generationBudget);
+        return inserted
+                .onErrorResume(error -> windows
+                        .release(scope, reservation.id())
+                        .then(reservations.findByIdempotencyKey(idempotencyKey))
+                        .flatMap(existing -> existing == null
+                                ? Mono.error(error)
+                                : validateExistingReservation(
+                                        identity, roles, request, existing)))
+                .switchIfEmpty(Mono.defer(() -> rejectGenerationBudget(
+                        scope, reservation.id(), idempotencyKey, identity, roles, request)));
+    }
+
+    // 生成预算不足时释放预扣，幂等命中则复用已有记录。
+    private Mono<AiQuotaReservation> rejectGenerationBudget(
+            AiQuotaWindowStore.Scope scope,
+            UUID reservationId,
+            String idempotencyKey,
+            RequestIdentity identity,
+            Collection<String> roles,
+            ReservationRequest request) {
+        return windows
+                .release(scope, reservationId)
+                .then(reservations.findByIdempotencyKey(idempotencyKey))
+                .flatMap(existing -> validateExistingReservation(identity, roles, request, existing))
+                .switchIfEmpty(Mono.error(generationBudgetExceeded()));
+    }
+
+    // 幂等命中只接受参数一致且仍在有效期内的预留。
+    private Mono<AiQuotaReservation> validateExistingReservation(
+            RequestIdentity identity,
+            Collection<String> roles,
+            ReservationRequest request,
+            AiQuotaReservation existing) {
+        if (!AiSupport.RESERVED.equals(existing.status())
+                || existing.expiresAt() == null
+                || !existing.expiresAt().isAfter(Instant.now(clock))) {
+            return Mono.error(reservationInactive());
+        }
+        return assignments
+                .findForIdentity(identity.ownerId(), identity.workspaceId(), roles)
+                .switchIfEmpty(Mono.error(notConfigured()))
+                .flatMap(resolved -> {
+                    var assignment = resolved.assignment();
+                    var sameSubject = Objects.equals(existing.subjectType(), assignment.subjectType())
+                            && Objects.equals(existing.subjectId(), assignment.subjectId());
+                    var sameWork = Objects.equals(existing.runId(), request.runId())
+                            && Objects.equals(existing.taskId(), request.taskId());
+                    var reservedToolCalls =
+                            existing.reservedToolCalls() == null ? 0 : existing.reservedToolCalls();
+                    var reservedMcpCalls =
+                            existing.reservedMcpCalls() == null ? 0 : existing.reservedMcpCalls();
+                    var sameDemand = existing.reservedCredits() != null
+                            && existing.reservedCredits()
+                                    .compareTo(nonNegative(request.credits()))
+                                    == 0
+                            && reservedToolCalls
+                                    == nonNegative(
+                                            request.toolCalls(), "工具调用次数不能为负数。")
+                            && reservedMcpCalls
+                                    == nonNegative(
+                                            request.mcpCalls(), "MCP 调用次数不能为负数。");
+                    return sameSubject && sameWork && sameDemand
+                            ? Mono.just(existing)
+                            : Mono.error(idempotencyConflict());
+                });
     }
 
     private Mono<AiQuotaSnapshot> snapshot(AiQuotaAssignments.ResolvedQuota resolved) {
@@ -399,6 +578,18 @@ public class AiQuotas {
         return value;
     }
 
+    // 实际用量不得超过预扣，避免供应商异常导致高扣费。
+    private static BigDecimal capped(BigDecimal actual, BigDecimal reserved) {
+        var limit = reserved == null ? BigDecimal.ZERO : reserved;
+        return actual.compareTo(limit) > 0 ? limit : actual;
+    }
+
+    // 结算用量不得超过预留上限，防止超额扣减。
+    private static int capped(int actual, Integer reserved) {
+        var limit = reserved == null ? 0 : reserved;
+        return Math.min(actual, limit);
+    }
+
     private static AiQuotaSnapshot unconfigured() {
         return new AiQuotaSnapshot(
                 new AiQuotaSnapshot.AiQuotaBucket(
@@ -423,6 +614,34 @@ public class AiQuotas {
                 HttpStatus.NOT_FOUND,
                 "ai-quota-reservation-not-found",
                 "配额预扣记录不存在。");
+    }
+
+    private static ApiException idempotencyConflict() {
+        return new ApiException(
+                HttpStatus.CONFLICT,
+                "ai-quota-idempotency-conflict",
+                "幂等键已被其他配额请求使用。");
+    }
+
+    private static ApiException reservationInactive() {
+        return new ApiException(
+                HttpStatus.CONFLICT,
+                "quota-reservation-inactive",
+                "配额预扣已结束或已过期。");
+    }
+
+    private static ApiException generationBudgetExceeded() {
+        return new ApiException(
+                HttpStatus.TOO_MANY_REQUESTS,
+                "sandbox-generation-budget-exceeded",
+                "本次沙箱运行的生成预算不足。");
+    }
+
+    private static ApiException generationBudgetNotConfigured() {
+        return new ApiException(
+                HttpStatus.SERVICE_UNAVAILABLE,
+                "sandbox-generation-budget-not-configured",
+                "沙箱生成预算尚未配置。");
     }
 
     private ApiException quotaUnavailable(Throwable error) {

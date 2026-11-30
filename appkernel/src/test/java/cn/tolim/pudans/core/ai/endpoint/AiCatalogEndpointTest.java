@@ -1,14 +1,19 @@
 package cn.tolim.pudans.core.ai.endpoint;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import cn.tolim.pudans.contract.ai.dto.AiCreationCatalog;
+import cn.tolim.pudans.contract.ai.dto.AiModelCapability;
 import cn.tolim.pudans.contract.ai.dto.AiToolDescriptor;
+import cn.tolim.pudans.contract.creation.GenerationTask;
 import cn.tolim.pudans.core.ai.catalog.AiCatalogs;
 import cn.tolim.pudans.infra.utils.ReactiveRequestIdentity;
 import cn.tolim.pudans.infra.utils.RequestIdentity;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -51,6 +56,70 @@ class AiCatalogEndpointTest {
     }
 
     @Test
+    void returnsOneActiveModelCapability() {
+        when(identity.resolve(any())).thenReturn(Mono.just(new RequestIdentity("alice", "workspace-a")));
+        when(catalogs.capability("h3-max"))
+                .thenReturn(Mono.just(new AiModelCapability(
+                        UUID.randomUUID(),
+                        "minimax/MiniMax-H3-Max",
+                        "MiniMax H3 Max",
+                        null,
+                        "minimax",
+                        "AVAILABLE",
+                        true,
+                        "provider-catalog",
+                        null,
+                        List.of("video"),
+                        List.of("text"),
+                        false,
+                        false,
+                        List.of(new AiModelCapability.MediaCapability(
+                                "video",
+                                List.of("text"),
+                                List.of(Map.of("key", "duration", "type", "integer")),
+                                Map.of("duration", 4),
+                                Map.of(),
+                                false,
+                                false,
+                                4,
+                                15,
+                                List.of(),
+                                null,
+                                null)),
+                        "unit_credit",
+                        "video_second")));
+
+        client.get()
+                .uri("/catalogs/-/capabilities?model=h3-max")
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .jsonPath("$.modelId")
+                .isEqualTo("minimax/MiniMax-H3-Max")
+                .jsonPath("$.media[0].durationMin")
+                .isEqualTo(4)
+                .jsonPath("$.pricingUnit")
+                .isEqualTo("video_second");
+    }
+
+    @Test
+    void rejectsMissingOrBlankCapabilityModelWithoutReadingCatalogs() {
+        client.get()
+                .uri("/catalogs/-/capabilities")
+                .exchange()
+                .expectStatus()
+                .isBadRequest();
+        client.get()
+                .uri("/catalogs/-/capabilities?model=")
+                .exchange()
+                .expectStatus()
+                .isBadRequest();
+
+        verifyNoInteractions(catalogs, identity);
+    }
+
+    @Test
     void listsRegisteredAiTools() {
         when(identity.resolve(any())).thenReturn(Mono.just(new RequestIdentity("alice", "workspace-a")));
         when(catalogs.tools())
@@ -72,16 +141,63 @@ class AiCatalogEndpointTest {
     @Test
     void returnsAnEmptyCreationCatalogWithoutConfiguredEntries() {
         when(identity.resolve(any())).thenReturn(Mono.just(new RequestIdentity("alice", "workspace-a")));
-        when(catalogs.creation())
+        when(catalogs.creation(GenerationTask.Operation.TEXT))
                 .thenReturn(Mono.just(new AiCreationCatalog(List.of())));
 
         client.get()
-                .uri("/catalogs/-/creation")
+                .uri("/catalogs/-/creation?mode=text")
                 .exchange()
                 .expectStatus()
                 .isOk()
                 .expectBody()
                 .jsonPath("$.mediaModes.length()")
                 .isEqualTo(0);
+    }
+
+    @Test
+    void rejectsAMissingCreationModeWithoutReturningModels() {
+        client.get()
+                .uri("/catalogs/-/creation")
+                .exchange()
+                .expectStatus()
+                .isBadRequest();
+
+        verifyNoInteractions(catalogs, identity);
+    }
+
+    @Test
+    void rejectsABlankCreationModeWithoutReturningModels() {
+        client.get()
+                .uri("/catalogs/-/creation?mode=")
+                .exchange()
+                .expectStatus()
+                .isBadRequest();
+
+        verifyNoInteractions(catalogs, identity);
+    }
+
+    @Test
+    void filtersCreationModelsByModeQueryParameter() {
+        when(identity.resolve(any())).thenReturn(Mono.just(new RequestIdentity("alice", "workspace-a")));
+        when(catalogs.creation(GenerationTask.Operation.EDIT))
+                .thenReturn(Mono.just(new AiCreationCatalog(List.of())));
+
+        client.get()
+                .uri("/catalogs/-/creation?mode=edit")
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .jsonPath("$.mediaModes.length()")
+                .isEqualTo(0);
+    }
+
+    @Test
+    void rejectsUnknownCreationMode() {
+        client.get()
+                .uri("/catalogs/-/creation?mode=unknown")
+                .exchange()
+                .expectStatus()
+                .isBadRequest();
     }
 }

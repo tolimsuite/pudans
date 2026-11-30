@@ -10,10 +10,12 @@ import static org.mockito.Mockito.when;
 import cn.tolim.pudans.contract.ai.AiChannelModel;
 import cn.tolim.pudans.contract.ai.AiModel;
 import cn.tolim.pudans.contract.ai.dto.AiChannelModelCreateRequest;
+import cn.tolim.pudans.contract.ai.dto.AiChannelModelUpdateRequest;
 import cn.tolim.pudans.contract.ai.dto.AiDiscoveredModel;
 import cn.tolim.pudans.contract.ai.dto.AiModelCreateRequest;
 import cn.tolim.pudans.contract.ai.dto.AiModelDiscovery;
 import cn.tolim.pudans.contract.ai.dto.AiModelImportRequest;
+import cn.tolim.pudans.contract.ai.dto.AiModelUpdateRequest;
 import cn.tolim.pudans.core.ai.AiChannelModels;
 import cn.tolim.pudans.core.ai.AiModels;
 import cn.tolim.pudans.infra.r2dbc.ai.AiChannelModelRepository;
@@ -24,6 +26,8 @@ import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -120,9 +124,156 @@ class AiModelImportsTest {
                 .verifyComplete();
     }
 
+    @Test
+    void importsUnavailableModelAsDisabledAndLeavesItsNewRouteDisabled() {
+        var channelId = UUID.randomUUID();
+        var saved = model(channelId, "disabled");
+        var route = route(channelId, saved);
+        when(discoveries.discover("workspace-a", channelId))
+                .thenReturn(Mono.just(discovery(channelId, "unavailable")));
+        when(modelRepository.findAll()).thenReturn(Flux.empty());
+        when(channelModelRepository.findByChannelId(channelId)).thenReturn(Flux.empty());
+        when(models.create(any(AiModelCreateRequest.class))).thenReturn(Mono.just(saved));
+        when(channelModels.create(any(AiChannelModelCreateRequest.class))).thenReturn(Mono.just(route));
+        doAnswer(invocation -> invocation.getArgument(0))
+                .when(transactions)
+                .transactional(org.mockito.ArgumentMatchers.<Mono<Object>>any());
+
+        var imports = new AiModelImports(
+                discoveries, models, channelModels, modelRepository, channelModelRepository, transactions);
+
+        StepVerifier.create(imports.importModels(
+                        "workspace-a",
+                        channelId,
+                        new AiModelImportRequest(List.of("custom-model"))))
+                .assertNext(result -> assertThat(result.created()).isEqualTo(1))
+                .verifyComplete();
+
+        var modelRequest = ArgumentCaptor.forClass(AiModelCreateRequest.class);
+        verify(models).create(modelRequest.capture());
+        assertThat(modelRequest.getValue().status()).isEqualTo("disabled");
+
+        var routeRequest = ArgumentCaptor.forClass(AiChannelModelCreateRequest.class);
+        verify(channelModels).create(routeRequest.capture());
+        assertThat(routeRequest.getValue().enabled()).isFalse();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"deepseek-v4-pro, placeholder", "MiniMax-Hailuo-2.3, retired"})
+    void importsUnadaptedModelsAsDisabledAndLeavesTheirNewRouteDisabled(
+            String modelKey, String catalogStatus) {
+        var channelId = UUID.randomUUID();
+        var saved = model(channelId, "disabled");
+        var route = route(channelId, saved);
+        when(discoveries.discover("workspace-a", channelId))
+                .thenReturn(Mono.just(discovery(channelId, modelKey, catalogStatus)));
+        when(modelRepository.findAll()).thenReturn(Flux.empty());
+        when(channelModelRepository.findByChannelId(channelId)).thenReturn(Flux.empty());
+        when(models.create(any(AiModelCreateRequest.class))).thenReturn(Mono.just(saved));
+        when(channelModels.create(any(AiChannelModelCreateRequest.class))).thenReturn(Mono.just(route));
+        doAnswer(invocation -> invocation.getArgument(0))
+                .when(transactions)
+                .transactional(org.mockito.ArgumentMatchers.<Mono<Object>>any());
+
+        var imports = new AiModelImports(
+                discoveries, models, channelModels, modelRepository, channelModelRepository, transactions);
+
+        StepVerifier.create(imports.importModels(
+                        "workspace-a",
+                        channelId,
+                        new AiModelImportRequest(List.of(modelKey))))
+                .assertNext(result -> assertThat(result.created()).isEqualTo(1))
+                .verifyComplete();
+
+        var modelRequest = ArgumentCaptor.forClass(AiModelCreateRequest.class);
+        verify(models).create(modelRequest.capture());
+        assertThat(modelRequest.getValue().status()).isEqualTo("disabled");
+
+        var routeRequest = ArgumentCaptor.forClass(AiChannelModelCreateRequest.class);
+        verify(channelModels).create(routeRequest.capture());
+        assertThat(routeRequest.getValue().enabled()).isFalse();
+    }
+
+    @Test
+    void disablesAnExistingRouteWhenTheImportedModelBecomesUnavailable() {
+        var channelId = UUID.randomUUID();
+        var existingModel = model(channelId);
+        var existingRoute = route(channelId, existingModel);
+        var saved = modelWithId(existingModel.id(), "disabled");
+        when(discoveries.discover("workspace-a", channelId))
+                .thenReturn(Mono.just(discovery(channelId, "custom-model", "placeholder")));
+        when(modelRepository.findAll()).thenReturn(Flux.just(existingModel));
+        when(channelModelRepository.findByChannelId(channelId)).thenReturn(Flux.just(existingRoute));
+        when(models.update(eq(existingModel.id()), any(AiModelUpdateRequest.class)))
+                .thenReturn(Mono.just(saved));
+        when(channelModels.update(eq(existingRoute.id()), any(AiChannelModelUpdateRequest.class)))
+                .thenReturn(Mono.just(existingRoute));
+        doAnswer(invocation -> invocation.getArgument(0))
+                .when(transactions)
+                .transactional(org.mockito.ArgumentMatchers.<Mono<Object>>any());
+
+        var imports = new AiModelImports(
+                discoveries, models, channelModels, modelRepository, channelModelRepository, transactions);
+
+        StepVerifier.create(imports.importModels(
+                        "workspace-a",
+                        channelId,
+                        new AiModelImportRequest(List.of("custom-model"))))
+                .assertNext(result -> assertThat(result.updated()).isEqualTo(1))
+                .verifyComplete();
+
+        var routeRequest = ArgumentCaptor.forClass(AiChannelModelUpdateRequest.class);
+        verify(channelModels).update(eq(existingRoute.id()), routeRequest.capture());
+        assertThat(routeRequest.getValue().enabled()).isFalse();
+    }
+
+    @Test
+    void keepsAnExistingDisabledRouteDisabledWhenTheModelIsImportedAgain() {
+        var channelId = UUID.randomUUID();
+        var existingModel = modelWithId(UUID.randomUUID(), "disabled");
+        var existingRoute = route(channelId, existingModel, false);
+        when(discoveries.discover("workspace-a", channelId)).thenReturn(Mono.just(discovery(channelId)));
+        when(modelRepository.findAll()).thenReturn(Flux.just(existingModel));
+        when(channelModelRepository.findByChannelId(channelId)).thenReturn(Flux.just(existingRoute));
+        when(models.update(eq(existingModel.id()), any(AiModelUpdateRequest.class)))
+                .thenReturn(Mono.just(existingModel));
+        when(channelModels.update(eq(existingRoute.id()), any(AiChannelModelUpdateRequest.class)))
+                .thenReturn(Mono.just(existingRoute));
+        doAnswer(invocation -> invocation.getArgument(0))
+                .when(transactions)
+                .transactional(org.mockito.ArgumentMatchers.<Mono<Object>>any());
+
+        var imports = new AiModelImports(
+                discoveries, models, channelModels, modelRepository, channelModelRepository, transactions);
+
+        StepVerifier.create(imports.importModels(
+                        "workspace-a",
+                        channelId,
+                        new AiModelImportRequest(List.of("custom-model"))))
+                .assertNext(result -> assertThat(result.updated()).isEqualTo(1))
+                .verifyComplete();
+
+        var modelRequest = ArgumentCaptor.forClass(AiModelUpdateRequest.class);
+        verify(models).update(eq(existingModel.id()), modelRequest.capture());
+        assertThat(modelRequest.getValue().status()).isEqualTo("disabled");
+
+        var routeRequest = ArgumentCaptor.forClass(AiChannelModelUpdateRequest.class);
+        verify(channelModels).update(eq(existingRoute.id()), routeRequest.capture());
+        assertThat(routeRequest.getValue().enabled()).isFalse();
+    }
+
     private static AiModelDiscovery discovery(UUID channelId) {
+        return discovery(channelId, null);
+    }
+
+    private static AiModelDiscovery discovery(UUID channelId, String catalogStatus) {
+        return discovery(channelId, "custom-model", catalogStatus);
+    }
+
+    private static AiModelDiscovery discovery(
+            UUID channelId, String modelKey, String catalogStatus) {
         var model = new AiDiscoveredModel(
-                "custom-model",
+                modelKey,
                 "Custom Model",
                 "Custom snapshot",
                 "chat",
@@ -134,9 +285,9 @@ class AiModelImportsTest {
                 List.of("streaming", "tools", "reasoning", "structured_output"),
                 Map.of("input", List.of("text"), "output", List.of("text")),
                 Map.of("protocol", "chat-completions"),
-                Map.of("provider", "custom", "model", "custom-model"),
+                Map.of("provider", "custom", "model", modelKey),
                 "provider",
-                null,
+                catalogStatus,
                 null);
         return new AiModelDiscovery(
                 channelId,
@@ -152,8 +303,16 @@ class AiModelImportsTest {
     }
 
     private static AiModel model(UUID channelId) {
+        return model(channelId, "active");
+    }
+
+    private static AiModel model(UUID channelId, String status) {
+        return modelWithId(UUID.randomUUID(), status);
+    }
+
+    private static AiModel modelWithId(UUID id, String status) {
         return new AiModel(
-                UUID.randomUUID(),
+                id,
                 "custom/custom-model",
                 "Custom Model",
                 null,
@@ -161,12 +320,16 @@ class AiModelImportsTest {
                 1_048_576,
                 393_216,
                 Map.of("protocol", "chat-completions"),
-                "active",
+                status,
                 Instant.now(),
                 Instant.now());
     }
 
     private static AiChannelModel route(UUID channelId, AiModel model) {
+        return route(channelId, model, true);
+    }
+
+    private static AiChannelModel route(UUID channelId, AiModel model, boolean enabled) {
         return new AiChannelModel(
                 UUID.randomUUID(),
                 channelId,
@@ -174,7 +337,7 @@ class AiModelImportsTest {
                 "custom-model",
                 100,
                 100,
-                true,
+                enabled,
                 Map.of(),
                 Map.of("upstreamModelKey", "custom-model"),
                 Instant.now(),

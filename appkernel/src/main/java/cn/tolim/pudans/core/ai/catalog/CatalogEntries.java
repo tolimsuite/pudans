@@ -46,6 +46,10 @@ public class CatalogEntries {
                         "目录项不存在。")));
     }
 
+    public Mono<CatalogEntry> find(UUID id) {
+        return entries.findById(id);
+    }
+
     public Mono<CatalogEntry> create(CatalogEntryCreateRequest request) {
         if (request == null) {
             return Mono.error(bodyRequired());

@@ -14,11 +14,48 @@ public record AiProviderModel(
         List<String> inputModalities,
         List<String> outputModalities,
         List<String> features,
+        Map<String, Object> parameterSchema,
         Map<String, Object> catalog) {
 
     public AiProviderModel(
             String modelId, String displayName, AiModelType modelType, String source) {
-        this(modelId, displayName, modelType, source, null, null, List.of(), List.of(), List.of(), Map.of());
+        this(
+                modelId,
+                displayName,
+                modelType,
+                source,
+                null,
+                null,
+                List.of(),
+                List.of(),
+                List.of(),
+                Map.of(),
+                Map.of());
+    }
+
+    public AiProviderModel(
+            String modelId,
+            String displayName,
+            AiModelType modelType,
+            String source,
+            Integer contextWindow,
+            Integer maxOutputTokens,
+            List<String> inputModalities,
+            List<String> outputModalities,
+            List<String> features,
+            Map<String, Object> catalog) {
+        this(
+                modelId,
+                displayName,
+                modelType,
+                source,
+                contextWindow,
+                maxOutputTokens,
+                inputModalities,
+                outputModalities,
+                features,
+                Map.of(),
+                catalog);
     }
 
     public AiProviderModel {
@@ -34,6 +71,7 @@ public record AiProviderModel(
         inputModalities = inputModalities == null ? List.of() : List.copyOf(inputModalities);
         outputModalities = outputModalities == null ? List.of() : List.copyOf(outputModalities);
         features = features == null ? List.of() : List.copyOf(features);
+        parameterSchema = parameterSchema == null ? Map.of() : Map.copyOf(parameterSchema);
         catalog = catalog == null ? Map.of() : Map.copyOf(catalog);
     }
 }

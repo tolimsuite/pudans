@@ -9,23 +9,34 @@ import cn.tolim.pudans.contract.ai.dto.AiChatCatalog;
 import cn.tolim.pudans.contract.ai.dto.AiCreationCatalog;
 import cn.tolim.pudans.contract.ai.dto.AiExploreCatalog;
 import cn.tolim.pudans.contract.ai.dto.AiMemoryCatalog;
+import cn.tolim.pudans.contract.ai.dto.AiModelCapability;
 import cn.tolim.pudans.contract.ai.dto.AiModelCatalogItem;
 import cn.tolim.pudans.contract.ai.dto.AiProviderCapabilityCode;
 import cn.tolim.pudans.contract.ai.dto.AiSandboxCatalog;
 import cn.tolim.pudans.contract.ai.dto.AiSkillDescriptor;
 import cn.tolim.pudans.contract.ai.dto.AiToolDescriptor;
 import cn.tolim.pudans.contract.ai.dto.AiUnderstandingCatalog;
+import cn.tolim.pudans.contract.creation.GenerationTask;
+import cn.tolim.pudans.core.ai.AiSupport;
+import cn.tolim.pudans.core.creation.provider.GenerationParameterSchema;
+import cn.tolim.pudans.infra.exception.ApiException;
 import cn.tolim.pudans.infra.r2dbc.ai.AiModelRepository;
+import cn.tolim.pudans.infra.r2dbc.ai.AiPriceRuleRepository;
 import cn.tolim.pudans.infra.r2dbc.ai.catalog.CatalogEntryRepository;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -43,21 +54,68 @@ public class AiCatalogs {
 
     private final AiModelRepository models;
 
+    private final AiPriceRuleRepository priceRules;
+
     private final ObjectProvider<AiCapabilityRegistry> capabilityRegistry;
 
     private Clock clock = Clock.systemUTC();
 
+    // 只暴露未标记下线的模型，避免前台选到不可用条目。
     public Flux<AiModelCatalogItem> models() {
-        return models.findAvailable().map(AiCatalogs::modelItem);
+        return models.findAvailable().filter(AiCatalogs::catalogAvailable).map(AiCatalogs::modelItem);
     }
 
-    public Mono<AiCreationCatalog> creation() {
+    // 单模型能力直接来自可用模型、参数矩阵和当前价格规则，未知或歧义引用失败关闭。
+    public Mono<AiModelCapability> capability(String reference) {
+        var normalized = normalized(reference);
+        if (normalized.isEmpty()) {
+            return Mono.error(new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "ai-model-reference-required",
+                    "必须指定模型标识。"));
+        }
+        var now = Instant.now(clock);
+        return models.findAvailable()
+                .filter(AiCatalogs::catalogAvailable)
+                .collectList()
+                .flatMap(available -> {
+                    var matches = available.stream()
+                            .filter(model -> aliases(model).contains(normalized))
+                            .toList();
+                    if (matches.isEmpty()) {
+                        return Mono.error(new ApiException(
+                                HttpStatus.NOT_FOUND,
+                                "ai-model-not-found",
+                                "模型不存在或当前不可用。"));
+                    }
+                    if (matches.size() > 1) {
+                        return Mono.error(new ApiException(
+                                HttpStatus.CONFLICT,
+                                "ai-model-reference-ambiguous",
+                                "模型标识匹配到多个可用模型，请使用完整逻辑名称。"));
+                    }
+                    var model = matches.getFirst();
+                    return priceRules
+                            .findEffectiveModel(model.id(), now)
+                            .map(rule -> capability(model, rule.pricingMode(), rule.unit()))
+                            .defaultIfEmpty(capability(model, null, null));
+                });
+    }
+
+    // 模式参数只返回显式声明该模式的模型，未声明能力一律不出现在可选列表。
+    public Mono<AiCreationCatalog> creation(GenerationTask.Operation mode) {
+        if (mode == null) {
+            return Mono.error(new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "generation-mode-required",
+                    "必须指定生成模式。"));
+        }
         var now = Instant.now(clock);
         return Mono.zip(
                         items(CatalogKind.CREATION_MEDIA_MODE, now).collectList(),
                         items(CatalogKind.CREATION_OPERATION, now).collectList(),
                         items(CatalogKind.CREATION_PARAMETER_OPTION, now).collectList(),
-                        models.findAvailable().collectList())
+                        models.findAvailable().filter(AiCatalogs::catalogAvailable).collectList())
                 .map(tuple -> {
                     var mediaModes = tuple.getT1();
                     var operations = tuple.getT2();
@@ -65,10 +123,15 @@ public class AiCatalogs {
                     var available = tuple.getT4();
                     var result = new ArrayList<AiCreationCatalog.AiCreationMediaMode>();
                     var configuredKeys = new HashSet<String>();
-                    for (var mode : mediaModes) {
-                        configuredKeys.add(mode.key());
+                    for (var catalogMode : mediaModes) {
+                        configuredKeys.add(catalogMode.key());
                         result.add(creationMode(
-                                mode.key(), mode.label(), operations, parameterOptions, available));
+                                catalogMode.key(),
+                                catalogMode.label(),
+                                operations,
+                                parameterOptions,
+                                available,
+                                mode));
                     }
                     for (var capability : CREATION_MEDIA_CAPABILITIES) {
                         if (configuredKeys.contains(capability.code())
@@ -80,18 +143,20 @@ public class AiCatalogs {
                                 capability.label(),
                                 operations,
                                 parameterOptions,
-                                available));
+                                available,
+                                mode));
                     }
                     return new AiCreationCatalog(List.copyOf(result));
                 });
     }
 
+    // 模型详情页一次取全回答模式、推理等级、可用模型与工具，减少多次往返。
     public Mono<AiChatCatalog> chat() {
         var now = Instant.now(clock);
         return Mono.zip(
                         items(CatalogKind.CHAT_ANSWER_MODE, now).collectList(),
                         items(CatalogKind.CHAT_REASONING_LEVEL, now).collectList(),
-                        models.findAvailable().collectList(),
+                        models.findAvailable().filter(AiCatalogs::catalogAvailable).collectList(),
                         tools().collectList())
                 .map(tuple -> new AiChatCatalog(
                         tuple.getT1(),
@@ -185,23 +250,229 @@ public class AiCatalogs {
                 model.maxOutputTokens(),
                 model.parameterSchema());
     }
-
-    private static AiCreationCatalog.AiCreationModel creationModel(AiModel model) {
+    // 单模型能力要带参数矩阵和尺寸限制，供创作页动态渲染表单。
+    private static AiCreationCatalog.AiCreationModel creationModel(AiModel model, String mediaType) {
+        var metadata = AiSupport.catalogMetadata(model.capabilities());
         return new AiCreationCatalog.AiCreationModel(
                 model.id(),
                 model.logicalName(),
                 model.displayName(),
-                parameterDefinitions(model.parameterSchema()),
-                mapValue(model.parameterSchema(), "limits"),
-                model.parameterSchema());
+                parameterDefinitions(model.parameterSchema(), mediaType),
+                limits(model.parameterSchema(), mediaType),
+                model.parameterSchema(),
+                supportedModes(model, mediaType),
+                metadata.provider(),
+                mediaTypes(model),
+                metadata.adaptationStatus(),
+                metadata.enabled(),
+                metadata.source(),
+                metadata.verifiedAt());
     }
 
+    // 能力详情按媒体类型展开，价格信息由当前有效规则补充。
+    private static AiModelCapability capability(
+            AiModel model, String pricingMode, String pricingUnit) {
+        var metadata = AiSupport.catalogMetadata(model.capabilities());
+        var media = mediaTypes(model).stream()
+                .map(type -> mediaCapability(model, type))
+                .toList();
+        return new AiModelCapability(
+                model.id(),
+                model.logicalName(),
+                model.displayName(),
+                model.description(),
+                metadata.provider(),
+                metadata.adaptationStatus(),
+                metadata.enabled(),
+                metadata.source(),
+                metadata.verifiedAt(),
+                media.stream().map(AiModelCapability.MediaCapability::mediaType).toList(),
+                media.stream()
+                        .flatMap(item -> item.supportedModes().stream())
+                        .distinct()
+                        .sorted()
+                        .toList(),
+                media.stream().anyMatch(AiModelCapability.MediaCapability::audioSupported),
+                media.stream().anyMatch(AiModelCapability.MediaCapability::frameSupported),
+                media,
+                pricingMode,
+                pricingUnit);
+    }
+
+    // 媒体能力从参数矩阵推导时长、分辨率与参考图范围。
+    private static AiModelCapability.MediaCapability mediaCapability(
+            AiModel model, String mediaType) {
+        var type = GenerationTask.MediaType.fromCode(mediaType);
+        var schema = GenerationParameterSchema.of(model.parameterSchema(), type);
+        var definitions = parameterDefinitions(model.parameterSchema(), mediaType);
+        var limits = limits(model.parameterSchema(), mediaType);
+        var defaults = schema.normalize(Map.of());
+        var parameterValues = definitions.stream()
+                .map(AiCatalogs::parameterValues)
+                .toList();
+        var modes = schema.supportedModes().stream()
+                .map(GenerationTask.Operation::getCode)
+                .sorted()
+                .toList();
+        var duration = parameterValues.stream()
+                .filter(parameter -> "duration".equals(parameter.get("key")))
+                .findFirst()
+                .orElse(Map.of());
+        var resolution = parameterValues.stream()
+                .filter(parameter -> "resolution".equals(parameter.get("key")))
+                .findFirst()
+                .orElse(Map.of());
+        var reference = limits.get("referenceCount");
+        var referenceValues = mapValue(reference);
+        if (referenceValues.isEmpty()) {
+            referenceValues = parameterValues.stream()
+                    .filter(parameter -> "referenceCount".equals(parameter.get("key")))
+                    .findFirst()
+                    .orElse(Map.of());
+        }
+        return new AiModelCapability.MediaCapability(
+                mediaType,
+                modes,
+                definitions,
+                defaults,
+                limits,
+                audioSupported(parameterValues),
+                modes.contains(GenerationTask.Operation.FRAME.getCode()),
+                integer(duration.get("min")),
+                integer(duration.get("max")),
+                strings(resolution.get("enum"), resolution.get("options")),
+                integer(referenceValues.get("min")),
+                integer(referenceValues.get("max")));
+    }
+
+    // 兼容 key 与 name 两种字段名，统一成前端使用的 key。
+    private static Map<String, Object> parameterValues(Map<String, Object> definition) {
+        var values = new LinkedHashMap<String, Object>();
+        if (definition.get("key") == null && definition.get("name") != null) {
+            values.put("key", definition.get("name"));
+        } else {
+            values.putAll(definition);
+        }
+        return Map.copyOf(values);
+    }
+
+    // 音频支持以布尔类型参数为准，避免把文本音频配置误判为能力。
+    private static boolean audioSupported(List<Map<String, Object>> parameters) {
+        return parameters.stream()
+                .anyMatch(parameter -> "audio".equals(parameter.get("key"))
+                        && "boolean".equals(parameter.get("type")));
+    }
+
+    // 只接受数字类型，其余类型返回 null 而非默认零。
+    private static Integer integer(Object value) {
+        return value instanceof Number number ? number.intValue() : null;
+    }
+
+    // 合并 enum 与 options 两个来源，去空白后保持顺序。
+    private static List<String> strings(Object first, Object second) {
+        var values = new ArrayList<String>();
+        addStrings(values, first);
+        addStrings(values, second);
+        return List.copyOf(values);
+    }
+
+    // 字符串列表与逗号分隔文本都能归一成列表。
+    private static void addStrings(List<String> target, Object value) {
+        if (value instanceof List<?> items) {
+            for (var item : items) {
+                if (item != null && !item.toString().isBlank()) {
+                    target.add(item.toString().trim());
+                }
+            }
+        } else if (value instanceof String text && !text.isBlank()) {
+            for (var item : text.split(",")) {
+                if (!item.isBlank()) {
+                    target.add(item.trim());
+                }
+            }
+        }
+    }
+
+    // 别名覆盖标识、逻辑名与供应商模型键，便于按短名匹配。
+    private static Set<String> aliases(AiModel model) {
+        var aliases = new LinkedHashSet<String>();
+        addAlias(aliases, model.id().toString());
+        addAlias(aliases, model.logicalName());
+        addAlias(aliases, model.displayName());
+        if (model.logicalName() != null) {
+            var separator = model.logicalName().indexOf('/');
+            if (separator >= 0 && separator + 1 < model.logicalName().length()) {
+                addAlias(aliases, model.logicalName().substring(separator + 1));
+            }
+        }
+        var metadata = AiSupport.catalogMetadata(model.capabilities());
+        if (model.capabilities() != null) {
+            for (var details : model.capabilities().values()) {
+                if (!(details instanceof Map<?, ?> values)
+                        || !(values.get("catalog") instanceof Map<?, ?> catalog)) {
+                    continue;
+                }
+                addAlias(aliases, catalog.get("model"));
+                var provider = AiSupport.optionalText(catalog.get("provider"));
+                if (provider == null) {
+                    provider = metadata.provider();
+                }
+                var modelKey = AiSupport.optionalText(catalog.get("model"));
+                if (provider != null && modelKey != null) {
+                    var normalizedProvider = normalized(provider);
+                    var normalizedModel = normalized(modelKey);
+                    if (normalizedModel.startsWith(normalizedProvider)) {
+                        addAlias(aliases, modelKey.substring(provider.length()));
+                    }
+                }
+            }
+        }
+        return Set.copyOf(aliases);
+    }
+
+    // 别名统一标准化后去重，空值不进入集合。
+    private static void addAlias(Set<String> aliases, Object value) {
+        var normalized = normalized(value);
+        if (!normalized.isEmpty()) {
+            aliases.add(normalized);
+        }
+    }
+
+    // 匹配前去掉大小写与非字母数字，容忍展示名差异。
+    private static String normalized(Object value) {
+        if (value == null) {
+            return "";
+        }
+        return value.toString().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
+    }
+
+    // 只有未设置状态元数据的模型才可出现在目录。
+    private static boolean catalogAvailable(AiModel model) {
+        return AiSupport.catalogMetadata(model.capabilities()).status() == null;
+    }
+
+    // 媒体类型按固定枚举顺序输出，保持前端选项稳定。
+    private static List<String> mediaTypes(AiModel model) {
+        if (model.capabilities() == null) {
+            return List.of();
+        }
+        var types = new ArrayList<String>();
+        for (var mediaType : GenerationTask.MediaType.values()) {
+            if (model.capabilities().containsKey(mediaType.getCode())) {
+                types.add(mediaType.getCode());
+            }
+        }
+        return List.copyOf(types);
+    }
+
+    // 模式过滤同时作用于操作、参数与模型，避免出现不可用组合。
     private static AiCreationCatalog.AiCreationMediaMode creationMode(
             String key,
             String label,
             List<AiCatalogItem> operations,
             List<AiCatalogItem> parameterOptions,
-            List<AiModel> available) {
+            List<AiModel> available,
+            GenerationTask.Operation mode) {
         var modeOperations = operations.stream()
                 .filter(item -> key.equals(item.parentKey()))
                 .toList();
@@ -210,33 +481,68 @@ public class AiCatalogs {
                 .toList();
         var modeModels = available.stream()
                 .filter(model -> supports(model, key))
-                .map(AiCatalogs::creationModel)
+                .map(model -> creationModel(model, key))
+                .filter(model -> !model.supportedModes().isEmpty())
+                .filter(model -> mode == null || model.supportedModes().contains(mode.getCode()))
                 .toList();
         return new AiCreationCatalog.AiCreationMediaMode(
                 key, label, modeOperations, modeOptions, modeModels);
+    }
+
+    // 未知媒体类型返回空模式，避免抛异常破坏整个目录。
+    private static List<String> supportedModes(AiModel model, String mediaType) {
+        if (mediaType == null) {
+            return List.of();
+        }
+        GenerationTask.MediaType type;
+        try {
+            type = GenerationTask.MediaType.fromCode(mediaType);
+        } catch (IllegalArgumentException ignored) {
+            return List.of();
+        }
+        return GenerationParameterSchema.of(model.parameterSchema(), type).supportedModes().stream()
+                .map(GenerationTask.Operation::getCode)
+                .sorted()
+                .toList();
     }
 
     private static boolean supports(AiModel model, String capability) {
         return model.capabilities() != null && model.capabilities().containsKey(capability);
     }
 
-    private static List<Map<String, Object>> parameterDefinitions(Map<String, Object> schema) {
+    // 全局参数与媒体专属参数合并，同名定义以媒体配置覆盖。
+    private static List<Map<String, Object>> parameterDefinitions(
+            Map<String, Object> schema, String mediaType) {
+        var definitions = new LinkedHashMap<String, Map<String, Object>>();
+        collectDefinitions(definitions, schema);
+        collectDefinitions(definitions, mediaSchema(schema, mediaType));
+        return List.copyOf(definitions.values());
+    }
+
+    // 保留全部无名参数，用序号占位避免被合并丢失。
+    private static void collectDefinitions(
+            Map<String, Map<String, Object>> target, Map<String, Object> schema) {
+        for (var definition : rawParameterDefinitions(schema)) {
+            var key = definition.get("key");
+            if (key == null) {
+                key = definition.get("name");
+            }
+            var name = key == null ? null : key.toString().trim();
+            target.put(name == null || name.isEmpty() ? "#" + target.size() : name, definition);
+        }
+    }
+
+    // 兼容 params、parameters 与 properties 三种 schema 写法。
+    private static List<Map<String, Object>> rawParameterDefinitions(Map<String, Object> schema) {
         if (schema == null || schema.isEmpty()) {
             return List.of();
         }
-        var direct = listValue(schema, "params");
-        if (!direct.isEmpty()) {
-            return direct;
-        }
-        var parameters = listValue(schema, "parameters");
-        if (!parameters.isEmpty()) {
-            return parameters;
-        }
-        var properties = mapValue(schema, "properties");
-        if (properties.isEmpty()) {
-            return List.of();
-        }
         var result = new ArrayList<Map<String, Object>>();
+        result.addAll(listValue(schema, "params"));
+        result.addAll(listValue(schema, "parameters"));
+        addParameterMap(result, mapValue(schema, "params"));
+        addParameterMap(result, mapValue(schema, "parameters"));
+        var properties = mapValue(schema, "properties");
         for (var entry : properties.entrySet()) {
             var definition = new LinkedHashMap<String, Object>();
             definition.put("key", entry.getKey());
@@ -246,6 +552,36 @@ public class AiCatalogs {
             result.add(Map.copyOf(definition));
         }
         return List.copyOf(result);
+    }
+
+    // 对象形式的参数定义展开成统一列表。
+    private static void addParameterMap(
+            List<Map<String, Object>> target, Map<String, Object> parameters) {
+        for (var entry : parameters.entrySet()) {
+            var definition = new LinkedHashMap<String, Object>();
+            definition.put("key", entry.getKey());
+            if (entry.getValue() instanceof Map<?, ?> values) {
+                values.forEach((key, value) -> definition.put(String.valueOf(key), value));
+            }
+            target.add(Map.copyOf(definition));
+        }
+    }
+
+    // 全局限制与媒体限制叠加，媒体配置优先。
+    private static Map<String, Object> limits(Map<String, Object> schema, String mediaType) {
+        var values = new LinkedHashMap<String, Object>();
+        values.putAll(mapValue(schema, "limits"));
+        values.putAll(mapValue(mediaSchema(schema, mediaType), "limits"));
+        return Map.copyOf(values);
+    }
+
+    // 缺少媒体配置时返回空 schema，调用方无需判空。
+    private static Map<String, Object> mediaSchema(Map<String, Object> schema, String mediaType) {
+        if (schema == null || mediaType == null
+                || !(schema.get("mediaTypes") instanceof Map<?, ?> mediaTypes)) {
+            return Map.of();
+        }
+        return mapValue(mediaTypes.get(mediaType));
     }
 
     private static List<Map<String, Object>> listValue(Map<String, Object> schema, String key) {
@@ -264,8 +600,17 @@ public class AiCatalogs {
         return List.copyOf(result);
     }
 
+    // schema 缺失时返回空映射，简化调用方分支。
     private static Map<String, Object> mapValue(Map<String, Object> schema, String key) {
-        if (schema == null || !(schema.get(key) instanceof Map<?, ?> values)) {
+        if (schema == null) {
+            return Map.of();
+        }
+        return mapValue(schema.get(key));
+    }
+
+    // 非映射值一律视为空，避免类型转换异常。
+    private static Map<String, Object> mapValue(Object value) {
+        if (!(value instanceof Map<?, ?> values)) {
             return Map.of();
         }
         var result = new LinkedHashMap<String, Object>();

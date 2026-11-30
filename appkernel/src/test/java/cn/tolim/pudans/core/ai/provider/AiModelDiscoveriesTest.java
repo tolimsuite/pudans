@@ -179,6 +179,110 @@ class AiModelDiscoveriesTest {
                 .verifyComplete();
     }
 
+    @Test
+    void preservesProviderDeclaredParameterSchema() {
+        var channel = channel("custom");
+        var schema = Map.<String, Object>of(
+                "mediaTypes",
+                Map.of(
+                        "video",
+                        Map.of(
+                                "supportedModes",
+                                List.of("text", "frame"),
+                                "parameters",
+                                Map.of("duration", Map.of("min", 4, "max", 15)))));
+        var provider = new StubProvider(
+                "custom",
+                List.of(new AiProviderModel(
+                        "video-a",
+                        "Video A",
+                        AiModelType.VIDEO,
+                        "provider",
+                        null,
+                        null,
+                        List.of("text"),
+                        List.of("video"),
+                        List.of("video-generation"),
+                        schema,
+                        Map.of("description", "video"))));
+        when(channels.findByWorkspaceAndId(WORKSPACE, channel.getId()))
+                .thenReturn(Mono.just(channel));
+        when(secrets.resolve(channel)).thenReturn(Mono.just(Map.of("apiKey", "secret")));
+        when(providers.require("custom")).thenReturn(provider);
+        when(models.findAll()).thenReturn(Flux.empty());
+
+        var discoveries = new AiModelDiscoveries(channels, secrets, providers, models);
+
+        StepVerifier.create(discoveries.discover(WORKSPACE, channel.getId()))
+                .assertNext(result -> assertThat(result.models().getFirst().parameterSchema())
+                        .isEqualTo(schema))
+                .verifyComplete();
+    }
+
+    @Test
+    void marksPlaceholderModelsFromCatalogMetadata() {
+        var channel = channel("custom");
+        var provider = new StubProvider(
+                "custom",
+                List.of(new AiProviderModel(
+                        "model-pro",
+                        "Model Pro",
+                        AiModelType.CHAT,
+                        "provider",
+                        null,
+                        null,
+                        List.of(),
+                        List.of(),
+                        List.of(),
+                        Map.of(
+                                "adaptationStatus", "PLACEHOLDER",
+                                "enabled", false))));
+        when(channels.findByWorkspaceAndId(WORKSPACE, channel.getId()))
+                .thenReturn(Mono.just(channel));
+        when(secrets.resolve(channel)).thenReturn(Mono.just(Map.of("apiKey", "secret")));
+        when(providers.require("custom")).thenReturn(provider);
+        when(models.findAll()).thenReturn(Flux.empty());
+
+        var discoveries = new AiModelDiscoveries(channels, secrets, providers, models);
+
+        StepVerifier.create(discoveries.discover(WORKSPACE, channel.getId()))
+                .assertNext(result -> assertThat(result.models().getFirst().catalogStatus())
+                        .isEqualTo("placeholder"))
+                .verifyComplete();
+    }
+
+    @Test
+    void marksUnavailableModelAsUnselectableWhenCatalogClaimsItIsEnabled() {
+        var channel = channel("custom");
+        var provider = new StubProvider(
+                "custom",
+                List.of(new AiProviderModel(
+                        "model-unavailable",
+                        "Model Unavailable",
+                        AiModelType.CHAT,
+                        "provider",
+                        null,
+                        null,
+                        List.of(),
+                        List.of(),
+                        List.of(),
+                        Map.of(
+                                "adaptationStatus", "UNAVAILABLE",
+                                "enabled", true))));
+        when(channels.findByWorkspaceAndId(WORKSPACE, channel.getId()))
+                .thenReturn(Mono.just(channel));
+        when(secrets.resolve(channel)).thenReturn(Mono.just(Map.of("apiKey", "secret")));
+        when(providers.require("custom")).thenReturn(provider);
+        when(models.findAll()).thenReturn(Flux.empty());
+
+        var discoveries = new AiModelDiscoveries(channels, secrets, providers, models);
+
+        StepVerifier.create(discoveries.discover(WORKSPACE, channel.getId()))
+                .assertNext(result -> assertThat(result.models().getFirst().catalogStatus())
+                        .isEqualTo("unavailable"))
+                .verifyComplete();
+    }
+
     private static AiChannelEntity channel(String provider) {
         var channel = new AiChannelEntity();
         channel.setId(UUID.randomUUID());

@@ -164,6 +164,18 @@ public class AiChannelModelRepository {
         return exists("SELECT EXISTS (SELECT 1 FROM ai_channel_models WHERE model_id = :id)", modelId);
     }
 
+    // 统计已适配的全部逻辑模型，不区分渠道状态与启用标记。
+    public Mono<Long> countDistinctModelIds() {
+        return databaseClient
+                .sql("""
+                        SELECT COUNT(DISTINCT model_id) AS total
+                          FROM ai_channel_models
+                        """)
+                .map((row, metadata) -> row.get(0, Long.class))
+                .one()
+                .defaultIfEmpty(0L);
+    }
+
     private Mono<Boolean> exists(String sql, UUID id) {
         return databaseClient
                 .sql(sql)

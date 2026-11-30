@@ -87,6 +87,7 @@ public class AiModelImports {
         });
     }
 
+    // 类型不支持或元数据越界的模型跳过，避免写入不可用路由。
     private Mono<Counts> importOne(
             UUID channelId,
             String providerId,
@@ -103,6 +104,7 @@ public class AiModelImports {
         }
         var capabilities = capabilities(type, discovered);
         var existing = modelsByLogicalName.get(logicalName);
+        var status = importStatus(discovered, existing);
         var model = existing == null
                 ? models.create(new AiModelCreateRequest(
                         logicalName,
@@ -112,7 +114,7 @@ public class AiModelImports {
                         discovered.contextWindow(),
                         discovered.maxOutputTokens(),
                         discovered.parameterSchema(),
-                        AiSupport.ACTIVE))
+                        status))
                 : models.update(
                         existing.id(),
                         new AiModelUpdateRequest(
@@ -123,18 +125,29 @@ public class AiModelImports {
                                 discovered.contextWindow(),
                                 discovered.maxOutputTokens(),
                                 discovered.parameterSchema(),
-                                existing.status()));
+                                status));
         return model.flatMap(saved -> upsertRoute(
                         channelId, discovered.upstreamModelKey(), saved, routesByModelId.get(saved.id()))
                 .thenReturn(existing == null ? new Counts(1, 0, 0) : new Counts(0, 1, 0)));
     }
 
+    // 目录标记异常时强制停用，其余沿用已有状态避免覆盖人工配置。
+    private static String importStatus(AiDiscoveredModel discovered, AiModel existing) {
+        var catalogStatus = discovered.catalogStatus();
+        if (catalogStatus != null && !catalogStatus.isBlank()) {
+            return AiSupport.DISABLED;
+        }
+        return existing == null ? AiSupport.ACTIVE : existing.status();
+    }
+
+    // 路由已存在时保留优先级与权重，只同步模型与启用状态。
     private Mono<AiChannelModel> upsertRoute(
             UUID channelId,
             String upstreamModelKey,
             AiModel model,
             AiChannelModel existing) {
         var metadata = routeMetadata(upstreamModelKey, model);
+        var modelEnabled = AiSupport.ACTIVE.equals(model.status());
         if (existing == null) {
             return channelModels.create(new AiChannelModelCreateRequest(
                     channelId,
@@ -142,7 +155,7 @@ public class AiModelImports {
                     upstreamModelKey,
                     100,
                     100,
-                    true,
+                    modelEnabled,
                     Map.of(),
                     metadata));
         }
@@ -154,7 +167,7 @@ public class AiModelImports {
                         upstreamModelKey,
                         existing.priority(),
                         existing.weight(),
-                        existing.enabled(),
+                        existing.enabled() && modelEnabled,
                         existing.parameterOverrides(),
                         metadata));
     }

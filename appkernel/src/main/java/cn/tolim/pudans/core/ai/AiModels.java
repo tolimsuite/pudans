@@ -3,6 +3,7 @@ package cn.tolim.pudans.core.ai;
 import cn.tolim.pudans.contract.ai.AiModel;
 import cn.tolim.pudans.contract.ai.dto.AiModelCreateRequest;
 import cn.tolim.pudans.contract.ai.dto.AiModelUpdateRequest;
+import cn.tolim.pudans.core.creation.provider.GenerationParameterSchema;
 import cn.tolim.pudans.infra.exception.ApiException;
 import cn.tolim.pudans.infra.r2dbc.ai.AiChannelModelRepository;
 import cn.tolim.pudans.infra.r2dbc.ai.AiDefaultModelRepository;
@@ -65,7 +66,7 @@ public class AiModels {
                     capabilities(request.capabilities()),
                     positiveOrNull(request.contextWindow(), "ai-model-context-window-invalid"),
                     positiveOrNull(request.maxOutputTokens(), "ai-model-output-tokens-invalid"),
-                    request.parameterSchema() == null ? Map.of() : Map.copyOf(request.parameterSchema()),
+                    parameterSchema(request.parameterSchema()),
                     AiSupport.normalizeStatus(request.status(), AiSupport.ACTIVE),
                     now,
                     now);
@@ -98,7 +99,7 @@ public class AiModels {
                             : positiveOrNull(request.maxOutputTokens(), "ai-model-output-tokens-invalid"),
                     request.parameterSchema() == null
                             ? existing.parameterSchema()
-                            : Map.copyOf(request.parameterSchema()),
+                            : parameterSchema(request.parameterSchema()),
                     request.status() == null
                             ? existing.status()
                             : AiSupport.normalizeStatus(request.status(), AiSupport.ACTIVE),
@@ -142,6 +143,14 @@ public class AiModels {
         capabilities.forEach((key, value) ->
                 normalized.put(AiSupport.normalizeCapability(key), value));
         return Map.copyOf(normalized);
+    }
+
+    private static Map<String, Object> parameterSchema(Map<String, Object> schema) {
+        if (schema == null || schema.isEmpty()) {
+            return Map.of();
+        }
+        GenerationParameterSchema.validateDefinition(schema);
+        return Map.copyOf(schema);
     }
 
     private static Integer positiveOrNull(Integer value, String code) {
