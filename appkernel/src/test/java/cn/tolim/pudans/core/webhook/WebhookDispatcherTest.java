@@ -68,7 +68,10 @@ class WebhookDispatcherTest {
     }
 
     private void start(String url) {
-        var hook = webhook(url);
+        start(webhook(url));
+    }
+
+    private void start(Webhook hook) {
         when(client.listAll(eq(Webhook.class), any(ListOptions.class), any()))
                 .thenReturn(Flux.just(hook));
         when(client.fetch(eq(Webhook.class), eq("hook-1"))).thenReturn(Mono.just(hook));
@@ -133,6 +136,22 @@ class WebhookDispatcherTest {
                 .contains("不可路由");
     }
 
+    // 飞书类型必须先校验机器人地址，不能回退到通用回调。
+    @Test
+    void feishuTargetWithGenericUrlIsRejected() {
+        var hook = webhook("https://example.com/hook");
+        hook.getSpec().setDeliveryType(Webhook.DELIVERY_TYPE_FEISHU);
+        start(hook);
+
+        emitEvent();
+
+        var captor = ArgumentCaptor.forClass(AuditRecord.class);
+        verify(auditLog, timeout(5_000)).record(captor.capture());
+        assertThat(captor.getValue().getResult()).isEqualTo("FAILURE");
+        assertThat((String) captor.getValue().getContext().get("message"))
+                .contains("open.feishu.cn");
+    }
+
     @Test
     void failedDeliveryPersistsStatusAndFailureCountOnTheWebhook() {
         start("http://127.0.0.1:9999/hook");
@@ -146,4 +165,5 @@ class WebhookDispatcherTest {
         assertThat(updated.getSpec().getLastDeliveredAt()).isNotNull();
         assertThat(updated.getSpec().getFailureCount()).isEqualTo(1);
     }
+
 }

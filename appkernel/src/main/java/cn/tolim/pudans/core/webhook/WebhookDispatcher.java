@@ -23,6 +23,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.beans.factory.InitializingBean;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.reactive.ReactorClientHttpConnector;
 import org.springframework.stereotype.Component;
@@ -122,9 +123,29 @@ public class WebhookDispatcher implements InitializingBean, DisposableBean {
 
     // 提取响应状态码，非响应错误归零。
     private static int statusOf(Throwable error) {
+        if (error instanceof FeishuBotWebhook.ResponseException) {
+            return HttpStatus.OK.value();
+        }
         return error instanceof WebClientResponseException response
                 ? response.getStatusCode().value()
                 : 0;
+    }
+
+    // 复用 Webhook 的超时配置并限制到安全区间。
+    private static Duration timeoutOf(Webhook.Spec spec) {
+        return Duration.ofMillis(
+                Math.clamp(spec.getTimeoutMillis(), MIN_TIMEOUT_MILLIS, MAX_TIMEOUT_MILLIS));
+    }
+
+    // 复用 Webhook 的重试配置并限制到安全区间。
+    private static io.github.resilience4j.retry.Retry retryPolicy(Webhook webhook, Webhook.Spec spec) {
+        return io.github.resilience4j.retry.Retry.of(
+                "webhook-" + webhook.getMetadata().getName(),
+                RetryConfig.custom()
+                        .maxAttempts(Math.clamp(spec.getMaxAttempts(), MIN_ATTEMPTS, MAX_ATTEMPTS))
+                        .waitDuration(RETRY_INTERVAL)
+                        .retryOnException(WebhookDispatcher::retryable)
+                        .build());
     }
 
     // 截断过长的 URL 等字段以适配审计存储。
@@ -192,11 +213,21 @@ public class WebhookDispatcher implements InitializingBean, DisposableBean {
         var attempts = new AtomicInteger();
         return Mono.defer(() -> {
                     var spec = webhook.getSpec();
+                    var deliveryType = webhook.deliveryType();
+                    if (Webhook.DELIVERY_TYPE_FEISHU.equals(deliveryType)) {
+                        var botUrl = FeishuBotWebhook.botUrl(spec.getUrl());
+                        outboundRequestValidator.validate(botUrl);
+                        var body = FeishuBotWebhook.payload(
+                                event,
+                                secret(spec),
+                                String.valueOf(Instant.now().getEpochSecond()));
+                        return sendFeishu(webhook, event, spec, botUrl, body, attempts, startedAt);
+                    }
                     var timestamp = String.valueOf(System.currentTimeMillis());
                     var body = payload(event);
                     outboundRequestValidator.validate(spec.getUrl());
                     var signature = sign(secret(spec), timestamp, body);
-                    return send(webhook, event, spec, timestamp, body, signature, attempts, startedAt);
+                    return sendGeneric(webhook, event, spec, timestamp, body, signature, attempts, startedAt);
                 })
                 .doOnError(error -> record(
                         webhook,
@@ -210,7 +241,7 @@ public class WebhookDispatcher implements InitializingBean, DisposableBean {
     }
 
     // 按配置重试发送请求，并统计尝试次数。
-    private Mono<org.springframework.http.ResponseEntity<Void>> send(
+    private Mono<Void> sendGeneric(
             Webhook webhook,
             WebhookEvent event,
             Webhook.Spec spec,
@@ -219,13 +250,7 @@ public class WebhookDispatcher implements InitializingBean, DisposableBean {
             String signature,
             AtomicInteger attempts,
             long startedAt) {
-        var retry = io.github.resilience4j.retry.Retry.of(
-                "webhook-" + webhook.getMetadata().getName(),
-                RetryConfig.custom()
-                        .maxAttempts(Math.clamp(spec.getMaxAttempts(), MIN_ATTEMPTS, MAX_ATTEMPTS))
-                        .waitDuration(RETRY_INTERVAL)
-                        .retryOnException(WebhookDispatcher::retryable)
-                        .build());
+        var retry = retryPolicy(webhook, spec);
         return Mono.defer(() -> {
                     attempts.incrementAndGet();
                     return webClient
@@ -246,8 +271,7 @@ public class WebhookDispatcher implements InitializingBean, DisposableBean {
                             .bodyValue(body)
                             .retrieve()
                             .toBodilessEntity()
-                            .timeout(Duration.ofMillis(
-                                    Math.clamp(spec.getTimeoutMillis(), MIN_TIMEOUT_MILLIS, MAX_TIMEOUT_MILLIS)));
+                            .timeout(timeoutOf(spec));
                 })
                 .transformDeferred(RetryOperator.of(retry))
                 .doOnNext(response -> record(
@@ -256,7 +280,42 @@ public class WebhookDispatcher implements InitializingBean, DisposableBean {
                         response.getStatusCode().value(),
                         attempts.get(),
                         System.currentTimeMillis() - startedAt,
-                        null));
+                        null))
+                .then();
+    }
+
+    // 按飞书群机器人协议发送文本消息，不携带通用签名头和自定义请求头。
+    private Mono<Void> sendFeishu(
+            Webhook webhook,
+            WebhookEvent event,
+            Webhook.Spec spec,
+            String botUrl,
+            String body,
+            AtomicInteger attempts,
+            long startedAt) {
+        var retry = retryPolicy(webhook, spec);
+        return Mono.defer(() -> {
+                    attempts.incrementAndGet();
+                    return webClient
+                            .post()
+                            .uri(botUrl)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .bodyValue(body)
+                            .retrieve()
+                            .bodyToMono(String.class)
+                            .defaultIfEmpty("")
+                            .timeout(timeoutOf(spec))
+                            .doOnNext(FeishuBotWebhook::requireSuccess);
+                })
+                .transformDeferred(RetryOperator.of(retry))
+                .doOnNext(ignored -> record(
+                        webhook,
+                        event,
+                        HttpStatus.OK.value(),
+                        attempts.get(),
+                        System.currentTimeMillis() - startedAt,
+                        null))
+                .then();
     }
 
     // 记录投递审计并更新 Webhook 的投递状态。

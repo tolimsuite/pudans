@@ -2,10 +2,12 @@ package cn.tolim.pudans.core.storage.driver.obs;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -20,11 +22,14 @@ import cn.tolim.pudans.core.storage.driver.MultipartStorageDriver.StorageMultipa
 import cn.tolim.pudans.core.storage.driver.MultipartStorageDriver.UploadedPart;
 import cn.tolim.pudans.core.storage.driver.StorageCapability;
 import com.obs.services.ObsClient;
+import com.obs.services.model.CompleteMultipartUploadRequest;
 import com.obs.services.model.InitiateMultipartUploadRequest;
 import com.obs.services.model.InitiateMultipartUploadResult;
 import com.obs.services.model.ListPartsRequest;
 import com.obs.services.model.ListPartsResult;
 import com.obs.services.model.Multipart;
+import com.obs.services.model.ObjectMetadata;
+import com.obs.services.model.PartEtag;
 import com.obs.services.model.SetBucketCorsRequest;
 
 @ExtendWith(MockitoExtension.class)
@@ -93,6 +98,30 @@ class ObsStorageDriverTest {
                 .block();
 
         assertThat(parts).extracting(UploadedPart::partNumber).containsExactly(1, 1001);
+    }
+
+    @Test
+    void completesMultipartWithSortablePartList() {
+        var metadata = new ObjectMetadata();
+        metadata.setContentLength(10L);
+        metadata.setEtag("etag");
+        when(client.getObjectMetadata("bucket", "key")).thenReturn(metadata);
+        doAnswer(invocation -> {
+                    var request = invocation.getArgument(0, CompleteMultipartUploadRequest.class);
+                    request.getPartEtag().sort(Comparator.comparingInt(PartEtag::getPartNumber));
+                    return null;
+                })
+                .when(client)
+                .completeMultipartUpload(any(CompleteMultipartUploadRequest.class));
+
+        var object = driver
+                .completeMultipart(
+                        new NativeMultipartUpload("upload-1", "key", 8L * 1024L * 1024L),
+                        List.of(new UploadedPart(2, "e2", 5), new UploadedPart(1, "e1", 5)))
+                .block();
+
+        assertThat(object).isNotNull();
+        assertThat(object.size()).isEqualTo(10);
     }
 
     @Test

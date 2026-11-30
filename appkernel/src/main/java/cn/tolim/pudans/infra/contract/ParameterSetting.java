@@ -537,6 +537,15 @@ public class ParameterSetting {
     public static class Storage {
         public static final String GROUP = "storage";
 
+        @Schema(description = "默认存储策略名称；为空时使用标记为默认的就绪策略。")
+        @Pattern(regexp = ValidationUtils.NAME_REGEX)
+        @Size(max = 63)
+        private String defaultStoragePolicy;
+
+        @Schema(description = "服务端工作目录，只读。", accessMode = Schema.AccessMode.READ_ONLY)
+        @Size(max = 1024)
+        private String workDir;
+
         @Schema(description = "回收站保留天数；0 表示不自动清理。")
         @Min(0)
         @Max(3650)

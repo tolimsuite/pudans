@@ -3,10 +3,12 @@ package cn.tolim.pudans.core.storage.driver.cos;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -22,9 +24,13 @@ import cn.tolim.pudans.core.storage.driver.MultipartStorageDriver.UploadedPart;
 import cn.tolim.pudans.core.storage.driver.StorageCapability;
 import com.qcloud.cos.COSClient;
 import com.qcloud.cos.model.BucketCrossOriginConfiguration;
+import com.qcloud.cos.model.CompleteMultipartUploadRequest;
+import com.qcloud.cos.model.CompleteMultipartUploadResult;
 import com.qcloud.cos.model.InitiateMultipartUploadRequest;
 import com.qcloud.cos.model.InitiateMultipartUploadResult;
 import com.qcloud.cos.model.ListPartsRequest;
+import com.qcloud.cos.model.ObjectMetadata;
+import com.qcloud.cos.model.PartETag;
 import com.qcloud.cos.model.PartListing;
 import com.qcloud.cos.model.PartSummary;
 
@@ -103,6 +109,30 @@ class CosStorageDriverTest {
                 .block();
 
         assertThat(parts).extracting(UploadedPart::partNumber).containsExactly(1, 1001);
+    }
+
+    @Test
+    void completesMultipartWithSortablePartList() {
+        var metadata = new ObjectMetadata();
+        metadata.setContentLength(10);
+        metadata.setETag("etag");
+        when(client.getObjectMetadata("bucket", "key")).thenReturn(metadata);
+        doAnswer(invocation -> {
+                    var request = invocation.getArgument(0, CompleteMultipartUploadRequest.class);
+                    request.getPartETags().sort(Comparator.comparingInt(PartETag::getPartNumber));
+                    return new CompleteMultipartUploadResult();
+                })
+                .when(client)
+                .completeMultipartUpload(any(CompleteMultipartUploadRequest.class));
+
+        var object = driver
+                .completeMultipart(
+                        new NativeMultipartUpload("upload-1", "key", 8L * 1024L * 1024L),
+                        List.of(new UploadedPart(2, "e2", 5), new UploadedPart(1, "e1", 5)))
+                .block();
+
+        assertThat(object).isNotNull();
+        assertThat(object.size()).isEqualTo(10);
     }
 
     @Test

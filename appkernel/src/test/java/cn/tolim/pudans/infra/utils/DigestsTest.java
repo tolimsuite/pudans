@@ -20,6 +20,13 @@ class DigestsTest {
                 .isEqualTo("f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8");
     }
 
+    // 校验飞书签名要求的 Base64 HMAC-SHA256 向量。
+    @Test
+    void signsTextWithHmacSha256Base64() {
+        assertThat(Digests.hmacSha256Base64("1599360473\ntest-secret", ""))
+                .isEqualTo("wSds2BzzFIIGf/WrhUO+NI1q/9j+FRJd3JNHKAq0NZY=");
+    }
+
     // 空密钥必须退化为普通 SHA-256，兼容旧令牌。
     @Test
     void fallsBackToSha256WithoutKey() {

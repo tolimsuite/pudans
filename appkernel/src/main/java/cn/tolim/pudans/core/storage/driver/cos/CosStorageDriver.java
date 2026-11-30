@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Date;
 import java.util.List;
@@ -255,9 +256,9 @@ public class CosStorageDriver implements StorageDriver, MultipartStorageDriver, 
     @Override
     public Mono<StorageObject> completeMultipart(NativeMultipartUpload upload, List<UploadedPart> parts) {
         return Mono.fromCallable(() -> {
-                    var tags = parts.stream()
-                            .map(part -> new PartETag(part.partNumber(), part.etag()))
-                            .toList();
+                    // COS SDK 会就地排序分片列表，必须传入可变集合。
+                    var tags = new ArrayList<PartETag>(parts.size());
+                    parts.forEach(part -> tags.add(new PartETag(part.partNumber(), part.etag())));
                     client.completeMultipartUpload(new CompleteMultipartUploadRequest(
                             bucket(), upload.key(), upload.uploadId(), tags));
                     return statBlocking(upload.key());
