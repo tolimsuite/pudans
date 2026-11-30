@@ -89,7 +89,8 @@ class BuiltinRoleDefinitionsTest {
                         "agent-memory",
                         "creation-tasks",
                         "creation-assets",
-                        "creation-content");
+                        "creation-content",
+                        "voice-library");
         assertThat(dansMenus).allSatisfy(role -> {
             var annotations = MetadataUtil.nullSafeAnnotations(role);
             assertThat(annotations.get(Role.UI_WORKSPACE_ANNO)).isEqualTo("console");
@@ -124,7 +125,41 @@ class BuiltinRoleDefinitionsTest {
                         "role-template-approve-creation-content",
                         "role-template-reject-creation-content",
                         "role-template-publish-creation-content",
-                        "role-template-unpublish-creation-content");
+                        "role-template-unpublish-creation-content",
+                        "role-template-archive-creation-content",
+                        "role-template-move-creation-content-category",
+                        "role-template-manage-creation-content-categories",
+                        "role-template-manage-creation-activities",
+                        "role-template-review-activity-submissions",
+                        "role-template-delete-creation-work",
+                        "role-template-view-all-voices",
+                        "role-template-manage-voices",
+                        "role-template-view-dans-voice-library");
+    }
+
+    @Test
+    void dansViewMenusDoNotGrantAdministrativeWriteCapabilities() {
+        assertThat(dependencyClosure("role-template-view-dans-creation-tasks"))
+                .contains("role-template-view-all-generation-tasks")
+                .doesNotContain("role-template-force-cancel-generation-tasks");
+
+        assertThat(dependencyClosure("role-template-view-dans-creation-content"))
+                .contains("role-template-view-all-creation-content")
+                .doesNotContain(
+                        "role-template-approve-creation-content",
+                        "role-template-reject-creation-content",
+                        "role-template-publish-creation-content",
+                        "role-template-unpublish-creation-content",
+                        "role-template-archive-creation-content",
+                        "role-template-move-creation-content-category",
+                        "role-template-manage-creation-content-categories",
+                        "role-template-manage-creation-activities",
+                        "role-template-review-activity-submissions",
+                        "role-template-delete-creation-work");
+
+        assertThat(dependencyClosure("role-template-view-dans-voice-library"))
+                .contains("role-template-view-all-voices")
+                .doesNotContain("role-template-manage-voices");
     }
 
     @Test
@@ -133,6 +168,28 @@ class BuiltinRoleDefinitionsTest {
 
         assertThat(closure).contains("authenticated");
         assertThat(closure).doesNotContainAnyElementsOf(workspaceMenuTemplates("console"));
+    }
+
+    @Test
+    void normalRoleGrantsIndexWorkspaceCapabilities() {
+        assertThat(dependencyClosure(BuiltinEntities.NORMAL_ROLE))
+                .contains("role-template-use-index-content", "role-template-use-index-assets");
+    }
+
+    @Test
+    void normalRoleGrantsOwnGenerationCapabilities() {
+        assertThat(dependencyClosure(BuiltinEntities.NORMAL_ROLE))
+                .contains("role-template-manage-generation-tasks");
+    }
+
+    @Test
+    void normalRoleGrantsAiWorkspaceCapabilities() {
+        assertThat(dependencyClosure(BuiltinEntities.NORMAL_ROLE))
+                .contains(
+                        "role-template-index-ai",
+                        "role-template-manage-agent-sessions",
+                        "role-template-manage-agent-sandboxes",
+                        "role-template-manage-personal-memories");
     }
 
     @Test

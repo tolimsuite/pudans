@@ -40,23 +40,42 @@ rules:
     resources:
       - "catalogs/explore"
       - "explore/feed"
+      - "explore/mine"
       - "works/view"
       - "works/play"
       - "works/related"
       - "templates/feed"
+      - "templates/mine"
       - "templates/view"
       - "activities/feed"
       - "activities/view"
+      - "activities/works"
       - "activities/submissions"
       - "subjects/mine"
       - "subjects/view"
+      - "voices/mine"
+      - "voices/public"
+      - "voices/view"
     verbs:
       - "get"
   - apiGroups:
       - "api.pudans.tolim.cn"
     resources:
       - "works/-"
+      - "templates/draft"
+      - "templates/submit"
+      - "subjects/create"
+      - "subjects/archive"
       - "activities/submissions"
       - "creators/-"
+      - "voices/create"
+      - "voices/archive"
     verbs:
       - "create"
+  - apiGroups:
+      - "api.pudans.tolim.cn"
+    resources:
+      - "subjects"
+      - "voices"
+    verbs:
+      - "update"

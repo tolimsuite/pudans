@@ -65,6 +65,13 @@ class DefaultRuleResolverTest {
     }
 
     @Test
+    void normalRoleAllowsIndexExploreAndAssetEndpoints() {
+        assertAllowed(normalRoleRequest("explore", "-", "feed", null, "get"));
+        assertAllowed(normalRoleRequest("assets", "-", "items", null, "get"));
+        assertAllowed(normalRoleRequest("assets", "-", "register", null, "create"));
+    }
+
+    @Test
     void aRoleWithoutRulesCannotUseTheNewEndpoints() {
         var role = new Role();
         var metadata = new Metadata();

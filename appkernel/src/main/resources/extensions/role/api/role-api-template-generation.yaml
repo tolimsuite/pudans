@@ -37,6 +37,7 @@ rules:
   - apiGroups:
       - "api.pudans.tolim.cn"
     resources:
+      - "generationtasks/quote"
       - "generationtasks/start"
       - "generationtasks/cancel"
       - "generationtasks/-"

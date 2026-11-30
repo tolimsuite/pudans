@@ -29,6 +29,10 @@ class SandboxRoleTemplateRulesTest {
         assertAllowed(VIEW_ROLE, HttpMethod.GET, API_PREFIX + "/sandboxes/sandbox-a");
         assertAllowed(VIEW_ROLE, HttpMethod.GET, API_PREFIX + "/sandboxes/sandbox-a/view");
         assertAllowed(VIEW_ROLE, HttpMethod.GET, API_PREFIX + "/sandboxes/sandbox-a/events");
+        assertAllowed(VIEW_ROLE, HttpMethod.GET, API_PREFIX + "/sandboxes/sandbox-a/operations");
+        assertAllowed(
+                VIEW_ROLE, HttpMethod.GET, API_PREFIX + "/sandboxes/sandbox-a/operations/operation-a");
+        assertAllowed(VIEW_ROLE, HttpMethod.GET, API_PREFIX + "/sandboxes/sandbox-a/-/download");
     }
 
     @Test
@@ -54,6 +58,15 @@ class SandboxRoleTemplateRulesTest {
     void manageRoleDeniesUnsupportedMutation() throws Exception {
         assertDenied(MANAGE_ROLE, HttpMethod.PATCH, API_PREFIX + "/sandboxes/sandbox-a");
         assertDenied(MANAGE_ROLE, HttpMethod.PUT, API_PREFIX + "/sandboxes/sandbox-a/-/exec");
+    }
+
+    @Test
+    void rolesWithoutSandboxRulesCannotListOperationsOrDownloadFiles() throws Exception {
+        var roleName = "role-template-view-agent-sessions";
+        assertDenied(roleName, HttpMethod.GET, API_PREFIX + "/sandboxes/sandbox-a/operations");
+        assertDenied(
+                roleName, HttpMethod.GET, API_PREFIX + "/sandboxes/sandbox-a/operations/operation-a");
+        assertDenied(roleName, HttpMethod.GET, API_PREFIX + "/sandboxes/sandbox-a/-/download");
     }
 
     @Test

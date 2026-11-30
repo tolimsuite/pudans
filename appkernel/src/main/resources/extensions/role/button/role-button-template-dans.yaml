@@ -97,3 +97,193 @@ rules:
       - "activities/unpublish"
     verbs:
       - "create"
+---
+apiVersion: pudans.tolim.cn/v1alpha1
+kind: Role
+metadata:
+  name: role-template-archive-creation-content
+  labels:
+    pudans.tolim.cn/role-template: "true"
+  annotations:
+    rbac.authorization.pudans.tolim.cn/dependencies: '[ "role-template-view-all-creation-content" ]'
+    rbac.authorization.pudans.tolim.cn/ui-type: "button"
+    rbac.authorization.pudans.tolim.cn/ui-menu: "console.creation-content"
+    rbac.authorization.pudans.tolim.cn/ui-operation: "archive"
+    rbac.authorization.pudans.tolim.cn/ui-label: "归档"
+    rbac.authorization.pudans.tolim.cn/ui-description: "归档作品、模板或活动。"
+    rbac.authorization.pudans.tolim.cn/ui-order: "50"
+    rbac.authorization.pudans.tolim.cn/ui-permissions: '["creation-content:archive"]'
+rules:
+  - apiGroups:
+      - "api.pudans.tolim.cn"
+    resources:
+      - "works/archive"
+      - "templates/archive"
+      - "activities/archive"
+    verbs:
+      - "create"
+---
+apiVersion: pudans.tolim.cn/v1alpha1
+kind: Role
+metadata:
+  name: role-template-move-creation-content-category
+  labels:
+    pudans.tolim.cn/role-template: "true"
+  annotations:
+    rbac.authorization.pudans.tolim.cn/dependencies: '[ "role-template-view-all-creation-content" ]'
+    rbac.authorization.pudans.tolim.cn/ui-type: "button"
+    rbac.authorization.pudans.tolim.cn/ui-menu: "console.creation-content"
+    rbac.authorization.pudans.tolim.cn/ui-operation: "move-category"
+    rbac.authorization.pudans.tolim.cn/ui-label: "移动分类"
+    rbac.authorization.pudans.tolim.cn/ui-description: "把作品或模板移动到启用中的探索分类。"
+    rbac.authorization.pudans.tolim.cn/ui-order: "60"
+    rbac.authorization.pudans.tolim.cn/ui-permissions: '["creation-content:move-category"]'
+rules:
+  - apiGroups:
+      - "api.pudans.tolim.cn"
+    resources:
+      - "works/category"
+      - "templates/category"
+    verbs:
+      - "update"
+---
+apiVersion: pudans.tolim.cn/v1alpha1
+kind: Role
+metadata:
+  name: role-template-manage-creation-activities
+  labels:
+    pudans.tolim.cn/role-template: "true"
+  annotations:
+    rbac.authorization.pudans.tolim.cn/dependencies: '[ "role-template-view-all-creation-content" ]'
+    rbac.authorization.pudans.tolim.cn/ui-type: "button"
+    rbac.authorization.pudans.tolim.cn/ui-menu: "console.creation-content"
+    rbac.authorization.pudans.tolim.cn/ui-operation: "manage-activities"
+    rbac.authorization.pudans.tolim.cn/ui-label: "活动管理"
+    rbac.authorization.pudans.tolim.cn/ui-description: "创建和编辑尚未上架的创作活动。"
+    rbac.authorization.pudans.tolim.cn/ui-order: "70"
+    rbac.authorization.pudans.tolim.cn/ui-permissions: '["creation-content:manage-activities"]'
+rules:
+  - apiGroups:
+      - "api.pudans.tolim.cn"
+    resources:
+      - "activities/create"
+    verbs:
+      - "create"
+  - apiGroups:
+      - "api.pudans.tolim.cn"
+    resources:
+      - "activities"
+    verbs:
+      - "update"
+---
+apiVersion: pudans.tolim.cn/v1alpha1
+kind: Role
+metadata:
+  name: role-template-review-activity-submissions
+  labels:
+    pudans.tolim.cn/role-template: "true"
+  annotations:
+    rbac.authorization.pudans.tolim.cn/dependencies: '[ "role-template-view-all-creation-content" ]'
+    rbac.authorization.pudans.tolim.cn/ui-type: "button"
+    rbac.authorization.pudans.tolim.cn/ui-menu: "console.creation-content"
+    rbac.authorization.pudans.tolim.cn/ui-operation: "review-submissions"
+    rbac.authorization.pudans.tolim.cn/ui-label: "投稿审核"
+    rbac.authorization.pudans.tolim.cn/ui-description: "查看活动投稿队列并通过或拒绝投稿。"
+    rbac.authorization.pudans.tolim.cn/ui-order: "80"
+    rbac.authorization.pudans.tolim.cn/ui-permissions: '["creation-content:review-submissions"]'
+rules:
+  - apiGroups:
+      - "api.pudans.tolim.cn"
+    resources:
+      - "activities/submission-queue"
+    verbs:
+      - "get"
+      - "create"
+---
+apiVersion: pudans.tolim.cn/v1alpha1
+kind: Role
+metadata:
+  name: role-template-delete-creation-work
+  labels:
+    pudans.tolim.cn/role-template: "true"
+  annotations:
+    rbac.authorization.pudans.tolim.cn/dependencies: '[ "role-template-view-all-creation-content" ]'
+    rbac.authorization.pudans.tolim.cn/ui-type: "button"
+    rbac.authorization.pudans.tolim.cn/ui-menu: "console.creation-content"
+    rbac.authorization.pudans.tolim.cn/ui-operation: "delete-work"
+    rbac.authorization.pudans.tolim.cn/ui-label: "删除作品"
+    rbac.authorization.pudans.tolim.cn/ui-description: "软删除作品并使其从全部读取路径消失。"
+    rbac.authorization.pudans.tolim.cn/ui-order: "90"
+    rbac.authorization.pudans.tolim.cn/ui-permissions: '["creation-content:delete-work"]'
+rules:
+  - apiGroups:
+      - "api.pudans.tolim.cn"
+    resources:
+      - "works"
+    verbs:
+      - "delete"
+---
+apiVersion: pudans.tolim.cn/v1alpha1
+kind: Role
+metadata:
+  name: role-template-manage-creation-content-categories
+  labels:
+    pudans.tolim.cn/role-template: "true"
+  annotations:
+    rbac.authorization.pudans.tolim.cn/dependencies: '[ "role-template-view-all-creation-content" ]'
+    rbac.authorization.pudans.tolim.cn/ui-type: "button"
+    rbac.authorization.pudans.tolim.cn/ui-menu: "console.creation-content"
+    rbac.authorization.pudans.tolim.cn/ui-operation: "manage-categories"
+    rbac.authorization.pudans.tolim.cn/ui-label: "分类管理"
+    rbac.authorization.pudans.tolim.cn/ui-description: "创建、编辑、停用和查看探索内容分类。"
+    rbac.authorization.pudans.tolim.cn/ui-order: "65"
+    rbac.authorization.pudans.tolim.cn/ui-permissions: '["creation-content:manage-categories"]'
+rules:
+  - apiGroups:
+      - "api.pudans.tolim.cn"
+    resources:
+      - "contentcategories"
+    verbs:
+      - "list"
+      - "create"
+      - "patch"
+      - "delete"
+---
+apiVersion: pudans.tolim.cn/v1alpha1
+kind: Role
+metadata:
+  name: role-template-manage-voices
+  labels:
+    pudans.tolim.cn/role-template: "true"
+  annotations:
+    rbac.authorization.pudans.tolim.cn/dependencies: '[ "role-template-view-all-voices" ]'
+    rbac.authorization.pudans.tolim.cn/ui-type: "button"
+    rbac.authorization.pudans.tolim.cn/ui-menu: "console.voice-library"
+    rbac.authorization.pudans.tolim.cn/ui-operation: "manage-voices"
+    rbac.authorization.pudans.tolim.cn/ui-label: "音色管理"
+    rbac.authorization.pudans.tolim.cn/ui-description: "登记系统音色、编辑、归档、发布和停用平台音色。"
+    rbac.authorization.pudans.tolim.cn/ui-order: "95"
+    rbac.authorization.pudans.tolim.cn/ui-permissions: '["creation-content:manage-voices"]'
+rules:
+  - apiGroups:
+      - "api.pudans.tolim.cn"
+    resources:
+      - "voices/create-system"
+      - "voices/publish"
+      - "voices/disable"
+      - "voices/archive"
+    verbs:
+      - "create"
+  - apiGroups:
+      - "api.pudans.tolim.cn"
+    resources:
+      - "voices"
+    verbs:
+      - "update"
+  - apiGroups:
+      - "api.pudans.tolim.cn"
+    resources:
+      - "voices/manage"
+    verbs:
+      - "update"
+      - "create"

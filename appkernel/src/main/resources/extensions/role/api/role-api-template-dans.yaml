@@ -211,3 +211,31 @@ rules:
     verbs:
       - "get"
       - "list"
+  - apiGroups:
+      - "api.pudans.tolim.cn"
+    resources:
+      - "contentcategories"
+    verbs:
+      - "list"
+---
+apiVersion: pudans.tolim.cn/v1alpha1
+kind: Role
+metadata:
+  name: role-template-view-all-voices
+  labels:
+    pudans.tolim.cn/role-template: "true"
+    pudans.tolim.cn/hidden: "true"
+  annotations:
+    rbac.authorization.pudans.tolim.cn/dependencies: |
+      [ "role-template-use-index-content" ]
+    rbac.authorization.pudans.tolim.cn/module: "DANS Creation"
+    rbac.authorization.pudans.tolim.cn/display-name: "全平台音色库查看"
+rules:
+  - apiGroups:
+      - "api.pudans.tolim.cn"
+    resources:
+      - "voices/all"
+      - "voices/view"
+    verbs:
+      - "get"
+      - "list"

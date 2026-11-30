@@ -81,8 +81,21 @@ metadata:
         "role-template-view-dans-agent-sandboxes",
         "role-template-view-dans-agent-memory",
         "role-template-view-dans-creation-tasks",
+        "role-template-force-cancel-generation-tasks",
         "role-template-view-dans-creation-assets",
         "role-template-view-dans-creation-content",
+        "role-template-approve-creation-content",
+        "role-template-reject-creation-content",
+        "role-template-publish-creation-content",
+        "role-template-unpublish-creation-content",
+        "role-template-archive-creation-content",
+        "role-template-move-creation-content-category",
+        "role-template-manage-creation-content-categories",
+        "role-template-manage-creation-activities",
+        "role-template-review-activity-submissions",
+        "role-template-delete-creation-work",
+        "role-template-view-dans-voice-library",
+        "role-template-manage-voices",
         "role-template-apply-temproles",
         "role-template-approve-temproles",
         "role-template-view-temproles",
@@ -139,7 +152,7 @@ metadata:
     rbac.authorization.pudans.tolim.cn/system-reserved: "true"
   annotations:
     rbac.authorization.pudans.tolim.cn/display-name: "普通用户"
-    rbac.authorization.pudans.tolim.cn/dependencies: '[ "authenticated" ]'
+    rbac.authorization.pudans.tolim.cn/dependencies: '[ "authenticated", "role-template-use-index-content", "role-template-use-index-assets", "role-template-manage-generation-tasks", "role-template-index-ai" ]'
     rbac.authorization.pudans.tolim.cn/ui-permissions: '["profile:manage","authentications:manage"]'
   finalizers:
     - system-protection

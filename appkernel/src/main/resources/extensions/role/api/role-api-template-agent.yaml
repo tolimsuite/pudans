@@ -17,6 +17,10 @@ rules:
       - "agentsessions/summary"
       - "agentsessions/view"
       - "agentsessions/messages"
+      - "agentprojects/mine"
+      - "agentprojects/view"
+      - "agenttemplates/mine"
+      - "agenttemplates/view"
     verbs:
       - "get"
       - "list"
@@ -47,6 +51,7 @@ rules:
       - "api.pudans.tolim.cn"
     resources:
       - "agentsessions"
+      - "agentsessions/create"
     verbs:
       - "create"
   - apiGroups:
@@ -56,6 +61,26 @@ rules:
     verbs:
       - "create"
       - "patch"
+  - apiGroups:
+      - "api.pudans.tolim.cn"
+    resources:
+      - "agentprojects/create"
+    verbs:
+      - "create"
+  - apiGroups:
+      - "api.pudans.tolim.cn"
+    resources:
+      - "agenttemplates/create"
+      - "agenttemplates/archive"
+      - "agenttemplates/reuse"
+    verbs:
+      - "create"
+  - apiGroups:
+      - "api.pudans.tolim.cn"
+    resources:
+      - "agenttemplates/update"
+    verbs:
+      - "update"
   - apiGroups:
       - "api.pudans.tolim.cn"
     resources:
@@ -89,6 +114,13 @@ rules:
       - "api.pudans.tolim.cn"
     resources:
       - "sandboxes/events"
+      - "sandboxes/operations"
+    verbs:
+      - "get"
+  - apiGroups:
+      - "api.pudans.tolim.cn"
+    resources:
+      - "sandboxes/-"
     verbs:
       - "get"
 ---

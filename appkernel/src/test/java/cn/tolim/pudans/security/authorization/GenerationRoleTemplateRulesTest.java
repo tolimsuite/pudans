@@ -27,12 +27,14 @@ class GenerationRoleTemplateRulesTest {
         assertAllowed(role, HttpMethod.GET, API_PREFIX + "/generationtasks/task-a/events");
         assertAllowed(role, HttpMethod.GET, API_PREFIX + "/generationtasks/task-a/result");
         assertDenied(role, HttpMethod.POST, API_PREFIX + "/generationtasks/-/start");
+        assertDenied(role, HttpMethod.POST, API_PREFIX + "/generationtasks/-/quote");
         assertDenied(role, HttpMethod.POST, API_PREFIX + "/generationtasks/task-a/cancel");
     }
 
     @Test
-    void manageRoleCoversStartCancelAndRetry() throws Exception {
+    void manageRoleCoversQuoteStartCancelAndRetry() throws Exception {
         var role = "role-template-manage-generation-tasks";
+        assertAllowed(role, HttpMethod.POST, API_PREFIX + "/generationtasks/-/quote");
         assertAllowed(role, HttpMethod.POST, API_PREFIX + "/generationtasks/-/start");
         assertAllowed(role, HttpMethod.POST, API_PREFIX + "/generationtasks/task-a/cancel");
         assertAllowed(role, HttpMethod.POST, API_PREFIX + "/generationtasks/task-a/-/retry");
