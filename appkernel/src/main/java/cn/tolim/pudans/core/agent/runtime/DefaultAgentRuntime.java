@@ -232,6 +232,7 @@ public class DefaultAgentRuntime implements AgentRuntime {
                 }));
     }
 
+    // 组装单次运行的可变状态，后续所有回调共享同一实例。
     private ActiveExecution active(
             AgentRunContext context,
             AgentModelRoute route,
@@ -243,7 +244,7 @@ public class DefaultAgentRuntime implements AgentRuntime {
                 context.sessionId(),
                 context.ownerId(),
                 context.workspaceId(),
-                reservation.id());
+                context.roles());
         var active = new ActiveExecution(
                 context, route, model, toolContext, reservation.id(), reservation.credits());
         active.messages.add(

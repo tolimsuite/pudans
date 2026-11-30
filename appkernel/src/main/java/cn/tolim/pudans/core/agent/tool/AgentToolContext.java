@@ -1,5 +1,6 @@
 package cn.tolim.pudans.core.agent.tool;
 
+import java.util.Set;
 import java.util.UUID;
 
 public record AgentToolContext(
@@ -7,4 +8,9 @@ public record AgentToolContext(
         UUID sessionId,
         String ownerId,
         String workspaceId,
-        UUID quotaReservationId) {}
+        Set<String> roles) {
+
+    public AgentToolContext {
+        roles = roles == null ? Set.of() : Set.copyOf(roles);
+    }
+}

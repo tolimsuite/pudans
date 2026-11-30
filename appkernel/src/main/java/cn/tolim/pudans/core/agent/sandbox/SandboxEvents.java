@@ -41,6 +41,8 @@ public class SandboxEvents {
 
     public static final String RESUMED = "sandbox.resumed";
 
+    public static final String TTL_UPDATED = "sandbox.ttl.updated";
+
     public static final String FAILED = "sandbox.failed";
 
     public static final String EXPIRED = "sandbox.expired";

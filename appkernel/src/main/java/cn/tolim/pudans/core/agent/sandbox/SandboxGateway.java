@@ -26,6 +26,11 @@ public interface SandboxGateway {
 
     Mono<Void> destroy(UUID sandboxId, String providerState);
 
+    // 读取供应商实时运行数，不支持实时查询时返回空。
+    default Mono<Long> liveRunning() {
+        return Mono.empty();
+    }
+
     record CreateCommand(
             UUID sandboxId,
             UUID agentSessionId,

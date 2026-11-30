@@ -20,8 +20,7 @@ abstract class AbstractSandboxGateway implements SandboxGateway {
     private static final int FILE_TIMEOUT_SECONDS = 120;
 
     protected final SandboxProperties properties;
-
-    private final SandboxClient client;
+    protected final SandboxClient client;
 
     private final Map<UUID, SandboxSession> active = new ConcurrentHashMap<>();
 

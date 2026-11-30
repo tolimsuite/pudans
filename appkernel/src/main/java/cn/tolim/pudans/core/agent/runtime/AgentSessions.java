@@ -41,6 +41,8 @@ public class AgentSessions {
 
     private final AgentMessageRepository messages;
 
+    private final AgentProjects projects;
+
     private Clock clock = Clock.systemUTC();
 
     // 列出当前用户在工作区内的会话。
@@ -105,17 +107,21 @@ public class AgentSessions {
 
     // 创建归属于当前身份的新会话。
     public Mono<AgentSession> create(RequestIdentity identity, AgentSessionCreateRequest request) {
-        var body = request == null ? new AgentSessionCreateRequest(null, null, null) : request;
+        var body = request == null ? new AgentSessionCreateRequest(null, null, null, null) : request;
         var title = StringUtils.hasText(body.title()) ? body.title().trim() : DEFAULT_TITLE;
         var profile = StringUtils.hasText(body.profile()) ? body.profile().trim() : null;
-        var entity = AgentSessionEntity.create(
-                identity.ownerId(),
-                identity.workspaceId(),
-                title,
-                profile,
-                body.defaultModelId(),
-                now());
-        return sessions.save(entity).map(AgentSessionEntity::toContract);
+        var projectId = body.projectId();
+        return requireProject(identity, projectId).then(Mono.defer(() -> {
+            var entity = AgentSessionEntity.create(
+                    identity.ownerId(),
+                    identity.workspaceId(),
+                    title,
+                    profile,
+                    body.defaultModelId(),
+                    projectId,
+                    now());
+            return sessions.save(entity).map(AgentSessionEntity::toContract);
+        }));
     }
 
     // 更新会话可编辑元数据并保持归属不变。
@@ -182,6 +188,11 @@ public class AgentSessions {
                 .findByIdAndOwnerIdAndWorkspaceId(sessionId, identity.ownerId(), identity.workspaceId())
                 .switchIfEmpty(Mono.error(new ApiException(
                         HttpStatus.NOT_FOUND, "agent-session-not-found", "Agent 会话不存在。")));
+    }
+
+    // 项目会话必须引用当前身份可见的项目。
+    private Mono<Void> requireProject(RequestIdentity identity, UUID projectId) {
+        return projectId == null ? Mono.empty() : projects.require(identity, projectId).then();
     }
 
     // 限制列表大小并拒绝非正数。

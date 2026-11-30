@@ -2,8 +2,8 @@ package cn.tolim.pudans.core.agent.sandbox;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.lenient;
@@ -33,10 +33,13 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -79,6 +82,9 @@ class SandboxesTest {
     SandboxEvents events;
 
     @Mock
+    SandboxAudit audits;
+
+    @Mock
     SandboxSnapshots snapshots;
 
     @Mock
@@ -92,9 +98,19 @@ class SandboxesTest {
         properties.setTemplate("default-template");
         properties.setRegion("cn-shanghai");
         properties.setWorkspaceRoot(WORKSPACE_ROOT);
-        properties.setDefaultTtl(Duration.ofMinutes(30));
+        properties.setDefaultTtl(Duration.ofHours(24));
+        properties.setAllowedTemplates(Set.of("other-template"));
         sandboxes = new Sandboxes(
-                store, sessions, runs, gateways, leases, guard, events, snapshots, properties);
+                store,
+                sessions,
+                runs,
+                gateways,
+                leases,
+                guard,
+                events,
+                audits,
+                snapshots,
+                properties);
         sandboxes.setClock(Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
@@ -157,7 +173,16 @@ class SandboxesTest {
         properties.getE2b().setTemplate("pudans-e2b");
         properties.getE2b().setWorkspaceRoot("/home/user");
         var e2bSandboxes = new Sandboxes(
-                store, sessions, runs, gateways, leases, guard, events, snapshots, properties);
+                store,
+                sessions,
+                runs,
+                gateways,
+                leases,
+                guard,
+                events,
+                audits,
+                snapshots,
+                properties);
         e2bSandboxes.setClock(Clock.fixed(NOW, ZoneOffset.UTC));
         var request = new SandboxCreateRequest(
                 "e2b", SESSION_ID, RUN_ID, null, null, 1_200);
@@ -202,11 +227,163 @@ class SandboxesTest {
         assertThat(command.getValue().region()).isNull();
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"全能型", "全能型环境镜像", "全能型配置"})
+    void mapsAllPurposeAliasesToTheConfiguredE2bTemplate(String alias) {
+        var properties = new SandboxProperties();
+        properties.setEnabled(true);
+        properties.setProvider("e2b");
+        properties.getE2b().setApiKey("e2b-key");
+        properties.getE2b().setTemplate("pudans-all-purpose-test");
+        properties.getE2b().setWorkspaceRoot("/home/user");
+        var e2bSandboxes = new Sandboxes(
+                store, sessions, runs, gateways, leases, guard, events, audits, snapshots, properties);
+        e2bSandboxes.setClock(Clock.fixed(NOW, ZoneOffset.UTC));
+        stubCreation("e2b", "/home/user", "e2b-sandbox-1");
+        var request = new SandboxCreateRequest(
+                "e2b", SESSION_ID, null, alias, null, 1_200);
+
+        StepVerifier.create(e2bSandboxes.create(ALICE, request, "request-all-purpose"))
+                .assertNext(result -> assertThat(result.created()).isTrue())
+                .verifyComplete();
+
+        var inserted = ArgumentCaptor.forClass(SandboxStore.SessionRow.class);
+        verify(store).insert(inserted.capture());
+        assertThat(inserted.getValue().template()).isEqualTo("pudans-all-purpose-test");
+        var command = ArgumentCaptor.forClass(SandboxGateway.CreateCommand.class);
+        verify(gateway).create(command.capture());
+        assertThat(command.getValue().template()).isEqualTo("pudans-all-purpose-test");
+    }
+
+    @Test
+    void rejectsAllPurposeAliasWithoutAConfiguredE2bTemplate() {
+        var properties = new SandboxProperties();
+        properties.setEnabled(true);
+        properties.setProvider("e2b");
+        properties.getE2b().setApiKey("e2b-key");
+        var e2bSandboxes = new Sandboxes(
+                store, sessions, runs, gateways, leases, guard, events, audits, snapshots, properties);
+        e2bSandboxes.setClock(Clock.fixed(NOW, ZoneOffset.UTC));
+        when(store.findById(any())).thenReturn(Mono.empty());
+        configureGateway("e2b");
+        var request = new SandboxCreateRequest(
+                "e2b", SESSION_ID, null, "全能型", null, 1_200);
+
+        StepVerifier.create(e2bSandboxes.create(ALICE, request, "request-missing-template"))
+                .expectErrorSatisfies(error -> assertApiError(
+                        error, 503, "sandbox-template-not-configured"))
+                .verify();
+
+        verify(gateway, never()).create(any());
+        verify(store, never()).insert(any());
+        verifyNoInteractions(sessions, runs);
+    }
+
+    @Test
+    void rejectsAnArbitraryE2bTemplateBeforeReachingTheGateway() {
+        var properties = new SandboxProperties();
+        properties.setEnabled(true);
+        properties.setProvider("e2b");
+        properties.getE2b().setApiKey("e2b-key");
+        properties.getE2b().setTemplate("pudans-e2b");
+        var e2bSandboxes = new Sandboxes(
+                store, sessions, runs, gateways, leases, guard, events, audits, snapshots, properties);
+        e2bSandboxes.setClock(Clock.fixed(NOW, ZoneOffset.UTC));
+        configureGateway("e2b");
+        when(store.findById(any())).thenReturn(Mono.empty());
+        var request = new SandboxCreateRequest(
+                "e2b", SESSION_ID, null, "arbitrary-template", null, 1_200);
+
+        StepVerifier.create(e2bSandboxes.create(ALICE, request, "request-arbitrary-template"))
+                .expectErrorSatisfies(error -> assertApiError(
+                        error, 400, "sandbox-template-unsupported"))
+                .verify();
+
+        verify(gateway, never()).create(any());
+        verify(store, never()).insert(any());
+        verifyNoInteractions(sessions, runs);
+    }
+
+    @Test
+    void createsWithAnExplicitlyAllowedNonDefaultTemplate() {
+        var properties = new SandboxProperties();
+        properties.setTemplate("default-template");
+        properties.setRegion("cn-shanghai");
+        properties.setWorkspaceRoot(WORKSPACE_ROOT);
+        properties.setAllowedTemplates(Set.of("custom-template"));
+        var customSandboxes = new Sandboxes(
+                store, sessions, runs, gateways, leases, guard, events, audits, snapshots, properties);
+        customSandboxes.setClock(Clock.fixed(NOW, ZoneOffset.UTC));
+        stubCreation();
+        var request = new SandboxCreateRequest(
+                "agentrun", SESSION_ID, null, "custom-template", null, 1_200);
+
+        StepVerifier.create(customSandboxes.create(ALICE, request, "request-custom-template"))
+                .assertNext(result -> assertThat(result.created()).isTrue())
+                .verifyComplete();
+
+        var command = ArgumentCaptor.forClass(SandboxGateway.CreateCommand.class);
+        verify(gateway).create(command.capture());
+        assertThat(command.getValue().template()).isEqualTo("custom-template");
+    }
+
+    @Test
+    void usesTheDefaultTwentyFourHourTtlWhenTheRequestOmitsIt() {
+        stubCreation();
+        var request = new SandboxCreateRequest(
+                "agentrun", SESSION_ID, null, null, null, null);
+
+        StepVerifier.create(sandboxes.create(ALICE, request, "request-default-ttl"))
+                .assertNext(result -> assertThat(result.created()).isTrue())
+                .verifyComplete();
+
+        var inserted = ArgumentCaptor.forClass(SandboxStore.SessionRow.class);
+        verify(store).insert(inserted.capture());
+        assertThat(inserted.getValue().expiresAt()).isEqualTo(NOW.plusSeconds(86_400));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"evil.com/", "evil.com#", "user@evil.com", "evil.com"})
+    void ignoresAClientSuppliedRegionForAgentRunSandboxes(String requestedRegion) {
+        stubCreation();
+        var request = new SandboxCreateRequest(
+                "agentrun", SESSION_ID, null, null, requestedRegion, 1_200);
+
+        StepVerifier.create(sandboxes.create(ALICE, request, "request-region"))
+                .assertNext(result -> assertThat(result.created()).isTrue())
+                .verifyComplete();
+
+        var inserted = ArgumentCaptor.forClass(SandboxStore.SessionRow.class);
+        verify(store).insert(inserted.capture());
+        assertThat(inserted.getValue().region()).isEqualTo("cn-shanghai");
+
+        var command = ArgumentCaptor.forClass(SandboxGateway.CreateCommand.class);
+        verify(gateway).create(command.capture());
+        assertThat(command.getValue().region()).isEqualTo("cn-shanghai");
+    }
+
+    @Test
+    void rejectsAProviderWithoutARealGateway() {
+        when(store.findById(any())).thenReturn(Mono.empty());
+        when(gateways.find("unknown")).thenReturn(Optional.empty());
+        var request = new SandboxCreateRequest(
+                "unknown", SESSION_ID, null, null, null, 1_200);
+
+        StepVerifier.create(sandboxes.create(ALICE, request, "request-provider"))
+                .expectErrorSatisfies(error -> assertApiError(
+                        error, 400, "sandbox-provider-unsupported"))
+                .verify();
+
+        verifyNoInteractions(sessions, runs);
+        verify(store, never()).insert(any());
+    }
+
     @Test
     void replaysTheStoredDefaultsWhenOptionalFieldsAreOmitted() {
         var existing = row(Sandbox.Status.READY, "{\"sandboxId\":\"provider-sandbox-1\"}");
         when(store.findById(any())).thenReturn(Mono.just(existing));
-        var request = new SandboxCreateRequest("agentrun", SESSION_ID, null, null, null, null);
+        var request = new SandboxCreateRequest(
+                "agentrun", SESSION_ID, null, null, null, null);
 
         StepVerifier.create(sandboxes.create(ALICE, request, "request-1"))
                 .assertNext(result -> {
@@ -361,6 +538,67 @@ class SandboxesTest {
     }
 
     @Test
+    void capsTheResumedExpiryAtTheMaximumLifetimeFromCreation() {
+        var stopped = row(
+                UUID.randomUUID(),
+                Sandbox.Status.STOPPED,
+                "{\"sandboxId\":\"provider-sandbox-1\"}",
+                NOW.plusSeconds(1_800),
+                NOW.minusSeconds(43_200));
+        var resuming = row(Sandbox.Status.RESUMING, stopped.providerState());
+        var ready = row(
+                stopped.id(),
+                Sandbox.Status.READY,
+                "{\"sandboxId\":\"provider-sandbox-1\"}");
+        when(store.findOwned(stopped.id(), ALICE.ownerId(), ALICE.workspaceId()))
+                .thenReturn(Mono.just(stopped));
+        configureGateway();
+        when(leases.acquire(stopped.id()))
+                .thenReturn(Mono.just(new TokenLease("lock", "token", Duration.ofMinutes(1))));
+        when(leases.release(any())).thenReturn(Mono.just(LeaseResult.APPLIED));
+        when(store.markResuming(eq(stopped.id()), any())).thenReturn(Mono.just(resuming));
+        when(gateway.resume(any())).thenReturn(Mono.just(new SandboxGateway.Resumed(
+                "provider-sandbox-1",
+                "{\"sandboxId\":\"provider-sandbox-1\"}",
+                WORKSPACE_ROOT)));
+        var expiresAt = ArgumentCaptor.forClass(Instant.class);
+        when(store.markResumedReady(
+                        eq(stopped.id()), any(), any(), any(), expiresAt.capture(), any()))
+                .thenReturn(Mono.just(ready));
+        when(events.publish(any(), any(), any())).thenReturn(Mono.empty());
+
+        StepVerifier.create(sandboxes.resume(ALICE, stopped.id()))
+                .assertNext(result -> assertThat(result.status()).isEqualTo(Sandbox.Status.READY))
+                .verifyComplete();
+
+        assertThat(expiresAt.getValue()).isEqualTo(NOW.plusSeconds(43_200));
+    }
+
+    @Test
+    void rejectsResumeWhenTheMaximumLifetimeHasElapsed() {
+        var stopped = row(
+                UUID.randomUUID(),
+                Sandbox.Status.STOPPED,
+                "{\"sandboxId\":\"provider-sandbox-1\"}",
+                NOW.plusSeconds(3_600),
+                NOW.minusSeconds(90_000));
+        when(store.findOwned(stopped.id(), ALICE.ownerId(), ALICE.workspaceId()))
+                .thenReturn(Mono.just(stopped));
+        configureGateway();
+        when(leases.acquire(stopped.id()))
+                .thenReturn(Mono.just(new TokenLease("lock", "token", Duration.ofMinutes(1))));
+        when(leases.release(any())).thenReturn(Mono.just(LeaseResult.APPLIED));
+
+        StepVerifier.create(sandboxes.resume(ALICE, stopped.id()))
+                .expectErrorSatisfies(error -> assertApiError(
+                        error, 409, "sandbox-ttl-exhausted"))
+                .verify();
+
+        verify(gateway, never()).resume(any());
+        verify(store, never()).markResuming(any(), any());
+    }
+
+    @Test
     void returnsAnActiveSandboxWithoutStartingAnotherResume() {
         var ready = row(Sandbox.Status.READY, "{\"sandboxId\":\"provider-sandbox-1\"}");
         when(store.findOwned(ready.id(), ALICE.ownerId(), ALICE.workspaceId()))
@@ -385,6 +623,103 @@ class SandboxesTest {
                 .verify();
 
         verifyNoInteractions(gateway, leases);
+    }
+
+    @Test
+    void adjustsTheExpiryOfAnOwnedActiveSandbox() {
+        var ready = row(Sandbox.Status.READY, "{}");
+        var expiresAt = NOW.plusSeconds(3_600);
+        var updated = row(ready.id(), Sandbox.Status.READY, "{}", expiresAt);
+        when(store.findOwned(ready.id(), ALICE.ownerId(), ALICE.workspaceId()))
+                .thenReturn(Mono.just(ready));
+        when(store.updateExpiresAt(
+                        ready.id(), ALICE.ownerId(), ALICE.workspaceId(), expiresAt))
+                .thenReturn(Mono.just(updated));
+        when(leases.acquire(ready.id()))
+                .thenReturn(Mono.just(new TokenLease("lock", "token", Duration.ofMinutes(1))));
+        when(leases.release(any())).thenReturn(Mono.just(LeaseResult.APPLIED));
+        when(events.publish(any(), any(), any())).thenReturn(Mono.empty());
+
+        StepVerifier.create(sandboxes.adjustTtl(ALICE, ready.id(), 3_600))
+                .assertNext(sandbox -> {
+                    assertThat(sandbox.status()).isEqualTo(Sandbox.Status.READY);
+                    assertThat(sandbox.expiresAt()).isEqualTo(expiresAt);
+                })
+                .verifyComplete();
+
+        verify(events).publish(
+                eq(ready.id()),
+                eq(SandboxEvents.TTL_UPDATED),
+                argThat(data -> expiresAt.equals(data.get("expiresAt"))
+                        && ready.expiresAt().equals(data.get("previousExpiresAt"))
+                        && Sandbox.Status.READY.equals(data.get("status"))));
+    }
+
+    @Test
+    void rejectsTtlAdjustmentsOutsideTheAllowedRange() {
+        var sandboxId = UUID.randomUUID();
+
+        StepVerifier.create(sandboxes.adjustTtl(ALICE, sandboxId, 59))
+                .expectErrorSatisfies(error -> assertApiError(
+                        error, 400, "sandbox-ttl-invalid"))
+                .verify();
+        StepVerifier.create(sandboxes.adjustTtl(ALICE, sandboxId, 86_401))
+                .expectErrorSatisfies(error -> assertApiError(
+                        error, 400, "sandbox-ttl-invalid"))
+                .verify();
+        StepVerifier.create(sandboxes.adjustTtl(ALICE, sandboxId, null))
+                .expectErrorSatisfies(error -> assertApiError(
+                        error, 400, "sandbox-ttl-required"))
+                .verify();
+
+        verifyNoInteractions(store);
+    }
+
+    @Test
+    void reportsAMissingOwnedSandboxWhenAdjustingTtl() {
+        var sandboxId = UUID.randomUUID();
+        when(store.findOwned(sandboxId, ALICE.ownerId(), ALICE.workspaceId()))
+                .thenReturn(Mono.empty());
+
+        StepVerifier.create(sandboxes.adjustTtl(ALICE, sandboxId, 3_600))
+                .expectErrorSatisfies(error -> assertApiError(
+                        error, 404, "sandbox-not-found"))
+                .verify();
+
+        verify(store, never()).updateExpiresAt(any(), any(), any(), any());
+    }
+
+    @Test
+    void rejectsTtlAdjustmentsForATerminalSandbox() {
+        var stopped = row(Sandbox.Status.STOPPED, "{}");
+        when(store.findOwned(stopped.id(), ALICE.ownerId(), ALICE.workspaceId()))
+                .thenReturn(Mono.just(stopped));
+
+        StepVerifier.create(sandboxes.adjustTtl(ALICE, stopped.id(), 3_600))
+                .expectErrorSatisfies(error -> assertApiError(
+                        error, 409, "sandbox-ttl-terminal"))
+                .verify();
+
+        verify(store, never()).updateExpiresAt(any(), any(), any(), any());
+    }
+
+    @Test
+    void rejectsTtlAdjustmentsBeyondTheMaximumLifetimeFromCreation() {
+        var ready = row(
+                UUID.randomUUID(),
+                Sandbox.Status.READY,
+                "{}",
+                NOW.plusSeconds(86_400),
+                NOW.minusSeconds(60));
+        when(store.findOwned(ready.id(), ALICE.ownerId(), ALICE.workspaceId()))
+                .thenReturn(Mono.just(ready));
+
+        StepVerifier.create(sandboxes.adjustTtl(ALICE, ready.id(), 86_400))
+                .expectErrorSatisfies(error -> assertApiError(
+                        error, 400, "sandbox-ttl-exceeds-maximum"))
+                .verify();
+
+        verify(store, never()).updateExpiresAt(any(), any(), any(), any());
     }
 
     @Test
@@ -552,6 +887,30 @@ class SandboxesTest {
         lenient().when(gateway.provider()).thenReturn(provider);
     }
 
+    private void stubCreation() {
+        stubCreation("agentrun", WORKSPACE_ROOT, "provider-sandbox-1");
+    }
+
+    private void stubCreation(String provider, String workspaceRoot, String providerSandboxId) {
+        var session = session();
+        when(store.findById(any())).thenReturn(Mono.empty());
+        when(sessions.findByIdAndOwnerIdAndWorkspaceId(
+                        SESSION_ID, ALICE.ownerId(), ALICE.workspaceId()))
+                .thenReturn(Mono.just(session));
+        configureGateway(provider);
+        when(store.insert(any())).thenAnswer(invocation -> {
+            var row = invocation.getArgument(0, SandboxStore.SessionRow.class);
+            return Mono.just(new SandboxStore.Insertion(row, true));
+        });
+        when(store.markProvisioning(any(), any()))
+                .thenReturn(Mono.just(row(Sandbox.Status.PROVISIONING, "{}")));
+        when(gateway.create(any())).thenReturn(Mono.just(new SandboxGateway.Created(
+                providerSandboxId, "{}", workspaceRoot)));
+        when(store.markReady(any(), any(), any(), any(), any()))
+                .thenReturn(Mono.just(row(Sandbox.Status.READY, "{}")));
+        when(events.publish(any(), any(), any())).thenReturn(Mono.empty());
+    }
+
     private static AgentSessionEntity session() {
         var session = mock(AgentSessionEntity.class);
         when(session.getId()).thenReturn(SESSION_ID);
@@ -565,6 +924,23 @@ class SandboxesTest {
 
     private static SandboxStore.SessionRow row(
             UUID id, Sandbox.Status status, String providerState) {
+        return row(id, status, providerState, NOW.plusSeconds(86_400));
+    }
+
+    private static SandboxStore.SessionRow row(
+            UUID id,
+            Sandbox.Status status,
+            String providerState,
+            Instant expiresAt) {
+        return row(id, status, providerState, expiresAt, NOW);
+    }
+
+    private static SandboxStore.SessionRow row(
+            UUID id,
+            Sandbox.Status status,
+            String providerState,
+            Instant expiresAt,
+            Instant createdAt) {
         return new SandboxStore.SessionRow(
                 id,
                 ALICE.ownerId(),
@@ -578,9 +954,9 @@ class SandboxesTest {
                 WORKSPACE_ROOT,
                 "provider-sandbox-1",
                 providerState,
-                NOW.plusSeconds(1_800),
+                expiresAt,
                 NOW,
-                NOW,
+                createdAt,
                 status == Sandbox.Status.REQUESTED ? null : NOW,
                 status == Sandbox.Status.STOPPED || status == Sandbox.Status.CANCELLED
                         ? NOW

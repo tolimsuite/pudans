@@ -61,6 +61,24 @@ class E2bSandboxGatewayTest {
     }
 
     @Test
+    void readsTheRealtimeRunningCountThroughTheProvider() {
+        when(client.runningCount()).thenReturn(5L);
+
+        StepVerifier.create(gateway.liveRunning())
+                .expectNext(5L)
+                .verifyComplete();
+    }
+
+    @Test
+    void skipsTheRealtimeQueryUntilTheE2bProviderIsEnabled() {
+        properties.setEnabled(false);
+
+        StepVerifier.create(gateway.liveRunning()).verifyComplete();
+
+        verify(client, never()).runningCount();
+    }
+
+    @Test
     void createsARealE2bSandboxWithTheConfiguredTemplateAndWorkspace() throws Exception {
         when(client.create(WORKSPACE_ROOT, "request-template", null)).thenReturn(session);
         when(session.providerSandboxId()).thenReturn("e2b-sandbox-1");

@@ -1,12 +1,16 @@
 package cn.tolim.pudans.core.agent.endpoint;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import cn.tolim.pudans.contract.agent.AgentSession;
+import cn.tolim.pudans.contract.agent.dto.AgentSessionCreateRequest;
 import cn.tolim.pudans.contract.agent.dto.AgentSessionPage;
 import cn.tolim.pudans.contract.agent.dto.AgentSessionSummary;
+import cn.tolim.pudans.core.agent.runtime.AgentRuntimeAudit;
 import cn.tolim.pudans.core.agent.runtime.AgentSessions;
 import cn.tolim.pudans.infra.utils.ReactiveRequestIdentity;
 import cn.tolim.pudans.infra.utils.RequestIdentity;
@@ -15,6 +19,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.web.reactive.server.WebTestClient;
@@ -27,25 +32,30 @@ class AgentSessionEndpointTest {
     AgentSessions sessions;
 
     @Mock
+    AgentRuntimeAudit audits;
+
+    @Mock
     ReactiveRequestIdentity identity;
 
     private WebTestClient client;
 
     @BeforeEach
     void setUp() {
-        var endpoint = new AgentSessionEndpoint(sessions, identity);
+        var endpoint = new AgentSessionEndpoint(sessions, audits, identity);
         client = WebTestClient.bindToRouterFunction(endpoint.endpoint()).build();
     }
 
     @Test
     void createsASessionForTheCurrentOwner() {
+        var projectId = UUID.randomUUID();
         when(identity.resolve(any())).thenReturn(Mono.just(new RequestIdentity("alice", "workspace-a")));
-        when(sessions.create(any(), any())).thenReturn(Mono.just(session()));
+        when(sessions.create(any(), any())).thenReturn(Mono.just(session(projectId)));
+        when(audits.sessionCreated(any(), any())).thenReturn(Mono.empty());
 
         client.post()
                 .uri("/agentsessions/-/create")
                 .header("Content-Type", "application/json")
-                .bodyValue("{\"title\":\"Planning\"}")
+                .bodyValue("{\"title\":\"Planning\",\"projectId\":\"" + projectId + "\"}")
                 .exchange()
                 .expectStatus()
                 .isCreated()
@@ -53,7 +63,14 @@ class AgentSessionEndpointTest {
                 .jsonPath("$.title")
                 .isEqualTo("Planning")
                 .jsonPath("$.ownerId")
-                .isEqualTo("alice");
+                .isEqualTo("alice")
+                .jsonPath("$.projectId")
+                .isEqualTo(projectId.toString());
+
+        var captor = ArgumentCaptor.forClass(AgentSessionCreateRequest.class);
+        verify(sessions).create(any(), captor.capture());
+        assertThat(captor.getValue().projectId()).isEqualTo(projectId);
+        verify(audits).sessionCreated(any(), any());
     }
 
     @Test
@@ -108,6 +125,10 @@ class AgentSessionEndpointTest {
     }
 
     private static AgentSession session() {
+        return session(null);
+    }
+
+    private static AgentSession session(UUID projectId) {
         return new AgentSession(
                 UUID.randomUUID(),
                 "alice",
@@ -115,6 +136,7 @@ class AgentSessionEndpointTest {
                 "Planning",
                 null,
                 null,
+                projectId,
                 "active",
                 null,
                 Instant.now(),

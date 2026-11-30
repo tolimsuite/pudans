@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
+import cn.tolim.pudans.contract.agent.AgentProject;
 import cn.tolim.pudans.contract.agent.dto.AgentSessionCreateRequest;
 import cn.tolim.pudans.infra.exception.ApiException;
 import cn.tolim.pudans.infra.r2dbc.agent.AgentMessageEntity;
@@ -23,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
@@ -38,11 +40,14 @@ class AgentSessionsTest {
     @Mock
     AgentMessageRepository messages;
 
+    @Mock
+    AgentProjects projects;
+
     private AgentSessions service;
 
     @BeforeEach
     void setUp() {
-        service = new AgentSessions(sessions, messages);
+        service = new AgentSessions(sessions, messages, projects);
     }
 
     @Test
@@ -50,7 +55,7 @@ class AgentSessionsTest {
         when(sessions.save(any(AgentSessionEntity.class)))
                 .thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
 
-        var result = service.create(OWNER, new AgentSessionCreateRequest("Planning", "default", null))
+        var result = service.create(OWNER, new AgentSessionCreateRequest("Planning", "default", null, null))
                 .block();
 
         assertThat(result).isNotNull();
@@ -58,6 +63,36 @@ class AgentSessionsTest {
         assertThat(result.workspaceId()).isEqualTo("workspace-a");
         assertThat(result.status()).isEqualTo("active");
         assertThat(result.title()).isEqualTo("Planning");
+        assertThat(result.projectId()).isNull();
+    }
+
+    @Test
+    void createsAProjectSessionWhenTheProjectBelongsToTheOwner() {
+        var projectId = UUID.randomUUID();
+        when(projects.require(OWNER, projectId)).thenReturn(Mono.just(project(projectId)));
+        when(sessions.save(any(AgentSessionEntity.class)))
+                .thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
+
+        var result = service
+                .create(OWNER, new AgentSessionCreateRequest("Planning", null, null, projectId))
+                .block();
+
+        assertThat(result).isNotNull();
+        assertThat(result.projectId()).isEqualTo(projectId);
+    }
+
+    @Test
+    void rejectsASessionForAnUnknownProject() {
+        var projectId = UUID.randomUUID();
+        when(projects.require(OWNER, projectId)).thenReturn(Mono.error(
+                new ApiException(HttpStatus.NOT_FOUND, "agent-project-not-found", "项目不存在。")));
+
+        StepVerifier.create(service.create(
+                        OWNER, new AgentSessionCreateRequest("Planning", null, null, projectId)))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> assertThat(api.getCode())
+                                .isEqualTo("agent-project-not-found")))
+                .verify();
     }
 
     @Test
@@ -142,7 +177,7 @@ class AgentSessionsTest {
 
     private static AgentSessionEntity session() {
         var now = OffsetDateTime.now(ZoneOffset.UTC);
-        var entity = AgentSessionEntity.create("alice", "workspace-a", "Planning", null, null, now);
+        var entity = AgentSessionEntity.create("alice", "workspace-a", "Planning", null, null, null, now);
         return entity;
     }
 
@@ -154,5 +189,19 @@ class AgentSessionsTest {
                 List.of(),
                 OffsetDateTime.ofInstant(createdAt, ZoneOffset.UTC));
         return entity;
+    }
+
+    private static AgentProject project(UUID projectId) {
+        var now = Instant.parse("2026-11-27T00:00:00Z");
+        return new AgentProject(
+                projectId,
+                "alice",
+                "workspace-a",
+                "Atlas",
+                null,
+                List.of(),
+                "active",
+                now,
+                now);
     }
 }

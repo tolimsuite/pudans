@@ -92,7 +92,7 @@ class SandboxStoreSqlTest {
         assertSql(
                 () -> store.markExpired(id, Instant.now()),
                 "expires_at <= :now",
-                "status NOT IN ('stopped', 'expired', 'failed', 'cancelled')",
+                "status NOT IN ('expired', 'failed', 'cancelled')",
                 SESSION_JSON_ALIAS);
     }
 
@@ -126,6 +126,25 @@ class SandboxStoreSqlTest {
                 "UPDATE sandbox_operations",
                 "WHERE id = :id AND status = 'running'",
                 "RETURNING");
+    }
+
+    @Test
+    void updatesOnlyTheExpiryOfActiveOwnedSessions() {
+        var id = UUID.randomUUID();
+
+        assertSql(
+                () -> store.updateExpiresAt(
+                        id,
+                        "alice",
+                        "workspace-a",
+                        Instant.parse("2026-11-25T09:00:00Z")),
+                "UPDATE sandbox_sessions",
+                "SET expires_at = :expiresAt",
+                "owner_id = :ownerId",
+                "workspace_id = :workspaceId",
+                "status NOT IN ('stopped', 'expired', 'failed', 'cancelled')",
+                "RETURNING",
+                SESSION_JSON_ALIAS);
     }
 
     @Test

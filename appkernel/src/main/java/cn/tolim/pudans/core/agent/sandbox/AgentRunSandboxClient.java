@@ -22,7 +22,9 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.regex.Pattern;
 import lombok.extern.slf4j.Slf4j;
+import okhttp3.HttpUrl;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
@@ -48,6 +50,11 @@ public class AgentRunSandboxClient implements SandboxClient {
     private static final int TAR_TIMEOUT_SECONDS = 300;
 
     private static final int MCP_TIMEOUT_SECONDS = 600;
+
+    private static final Pattern REGION_PATTERN =
+            Pattern.compile("^[a-z0-9]+(-[a-z0-9]+)*$");
+
+    private static final String DATA_PLANE_HOST_SUFFIX = ".aliyuncs.com";
 
     private static final MediaType JSON = MediaType.get("application/json; charset=utf-8");
 
@@ -453,22 +460,59 @@ public class AgentRunSandboxClient implements SandboxClient {
     }
 
     private String dataPlaneBaseUrl(State state) {
-        if (StringUtils.hasText(properties.getDataPlaneBaseUrl())) {
-            return stripTrailingSlash(properties.getDataPlaneBaseUrl().trim());
-        }
+        // 状态中的账号与地域优先于全局配置。
         var accountId = StringUtils.hasText(state.accountId())
                 ? state.accountId().trim()
                 : properties.getAccountId();
         var region = StringUtils.hasText(state.region())
                 ? state.region().trim()
                 : properties.getRegion();
-        if (StringUtils.hasText(accountId) && StringUtils.hasText(region)) {
-            return "https://" + accountId + ".agentrun-data." + region + ".aliyuncs.com";
+        return dataPlaneBaseUrl(properties.getDataPlaneBaseUrl(), accountId, region);
+    }
+
+    // 配置地址和地域拼出的主机都必须是受信任的阿里云 HTTPS 域名。
+    static String dataPlaneBaseUrl(
+            String configuredBaseUrl, String accountId, String region) {
+        if (StringUtils.hasText(configuredBaseUrl)) {
+            var trimmed = stripTrailingSlash(configuredBaseUrl.trim());
+            requireTrustedDataPlaneUrl(trimmed);
+            return trimmed;
         }
-        throw new SandboxGateway.Failure(
-                "sandbox-provider-not-configured",
-                "AgentRun 需要账号与地域或显式数据面地址。",
-                null);
+        if (!StringUtils.hasText(accountId) || !StringUtils.hasText(region)) {
+            throw new SandboxGateway.Failure(
+                    "sandbox-provider-not-configured",
+                    "AgentRun 需要账号与地域或显式数据面地址。",
+                    null);
+        }
+        var normalizedRegion = region.trim();
+        if (!REGION_PATTERN.matcher(normalizedRegion).matches()) {
+            throw new SandboxGateway.Failure(
+                    "sandbox-provider-not-configured",
+                    "AgentRun 地域配置无效。",
+                    null);
+        }
+        var baseUrl = "https://"
+                + accountId.trim()
+                + ".agentrun-data."
+                + normalizedRegion
+                + ".aliyuncs.com";
+        requireTrustedDataPlaneUrl(baseUrl);
+        return baseUrl;
+    }
+
+    // 拒绝非 HTTPS、非阿里云域名和带用户信息的地址，避免密钥泄露。
+    private static void requireTrustedDataPlaneUrl(String baseUrl) {
+        var url = HttpUrl.parse(baseUrl);
+        if (url == null
+                || !"https".equals(url.scheme())
+                || !url.host().endsWith(DATA_PLANE_HOST_SUFFIX)
+                || !url.username().isEmpty()
+                || !url.password().isEmpty()) {
+            throw new SandboxGateway.Failure(
+                    "sandbox-provider-not-configured",
+                    "AgentRun 数据面地址必须使用受信任的阿里云 HTTPS 域名。",
+                    null);
+        }
     }
 
     private Request.Builder baseRequest(String url, State state) {

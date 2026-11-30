@@ -269,6 +269,7 @@ class AgentRunsTest {
                 "Planning",
                 null,
                 null,
+                null,
                 OffsetDateTime.now(ZoneOffset.UTC));
     }
 

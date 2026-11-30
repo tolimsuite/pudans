@@ -15,6 +15,7 @@ import cn.tolim.pudans.contract.agent.dto.SandboxExecResult;
 import cn.tolim.pudans.contract.agent.dto.SandboxFileResult;
 import cn.tolim.pudans.contract.agent.dto.SandboxOperationPage;
 import cn.tolim.pudans.contract.agent.dto.SandboxPage;
+import cn.tolim.pudans.contract.agent.dto.SandboxTtlRequest;
 import cn.tolim.pudans.core.agent.sandbox.SandboxAudit;
 import cn.tolim.pudans.core.agent.sandbox.SandboxEvents;
 import cn.tolim.pudans.core.agent.sandbox.SandboxProperties;
@@ -141,6 +142,16 @@ public class SandboxEndpoint implements CustomEndpoint {
                         .operationId("resumeSandbox")
                         .description("Resume one stopped sandbox using its persisted provider state.")
                         .tag(TAG)
+                        .response(responseBuilder().implementation(Sandbox.class)))
+                .POST("/sandboxes/{name}/-/ttl", this::adjustTtl, builder -> builder
+                        .operationId("adjustSandboxTtl")
+                        .description("Adjust one owned non-terminal sandbox lifetime without exceeding its maximum lifetime.")
+                        .tag(TAG)
+                        .requestBody(requestBodyBuilder()
+                                .required(true)
+                                .content(contentBuilder()
+                                        .mediaType(MediaType.APPLICATION_JSON_VALUE)
+                                        .schema(schemaBuilder().implementation(SandboxTtlRequest.class))))
                         .response(responseBuilder().implementation(Sandbox.class)))
                 .POST("/sandboxes/{name}/-/upload", this::upload, builder -> builder
                         .operationId("uploadSandboxFile")
@@ -316,6 +327,36 @@ public class SandboxEndpoint implements CustomEndpoint {
                                     .onErrorResume(error -> auditFailure(
                                                     request, "RESUME_SANDBOX", sandboxId, error)
                                             .then(Mono.error(error)))))
+                    .flatMap(sandbox -> ServerResponse.ok().bodyValue(sandbox));
+        });
+    }
+
+    // 先校验归属沙箱，再调整 TTL 并记录旧值、新值和真实状态。
+    private Mono<ServerResponse> adjustTtl(ServerRequest request) {
+        return Mono.defer(() -> {
+            var sandboxId = uuid(request, "sandbox-id-invalid");
+            return request.bodyToMono(SandboxTtlRequest.class)
+                    .switchIfEmpty(Mono.error(new ServerWebInputException("请求体不能为空。")))
+                    .flatMap(body -> identity
+                            .resolve(request)
+                            .flatMap(owner -> sandboxes
+                                    .view(owner, sandboxId)
+                                    .flatMap(existing -> sandboxes
+                                            .adjustTtl(owner, sandboxId, body.ttlSeconds())
+                                            .flatMap(updated -> audits
+                                                    .record(
+                                                            request,
+                                                            "UPDATE_SANDBOX_TTL",
+                                                            updated,
+                                                            true,
+                                                            ttlContext(existing, updated))
+                                                    .thenReturn(updated))
+                                            .onErrorResume(error -> auditFailure(
+                                                            request,
+                                                            "UPDATE_SANDBOX_TTL",
+                                                            sandboxId,
+                                                            error)
+                                                    .then(Mono.error(error))))))
                     .flatMap(sandbox -> ServerResponse.ok().bodyValue(sandbox));
         });
     }
@@ -573,6 +614,19 @@ public class SandboxEndpoint implements CustomEndpoint {
         if (snapshot.sizeBytes() != null) {
             context.put("sizeBytes", snapshot.sizeBytes());
         }
+        return Map.copyOf(context);
+    }
+
+    // TTL 审计同时保留旧值与新值，便于核对变更。
+    private static Map<String, Object> ttlContext(Sandbox previous, Sandbox updated) {
+        var context = new LinkedHashMap<String, Object>();
+        if (previous.expiresAt() != null) {
+            context.put("previousExpiresAt", previous.expiresAt());
+        }
+        if (updated.expiresAt() != null) {
+            context.put("expiresAt", updated.expiresAt());
+        }
+        context.put("status", updated.status());
         return Map.copyOf(context);
     }
 
