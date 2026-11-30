@@ -12,6 +12,7 @@ import { CreationContentRoute } from "./(_console)/dans/creation-content/route";
 import { CreationTasksRoute } from "./(_console)/dans/creation-tasks/route";
 import { DansOverviewRoute } from "./(_console)/dans/dans-overview/route";
 import { ModelPlazaRoute } from "./(_console)/dans/model-plaza/route";
+import { VoiceLibraryRoute } from "./(_console)/dans/voice-library/route";
 import { AuthProvidersRoute } from "./(_console)/identity/auth-providers/route";
 import { PermissionsRoute } from "./(_console)/identity/permissions/route";
 import { RolesRoute } from "./(_console)/identity/roles/route";
@@ -60,6 +61,7 @@ export const WORKSPACE_VIEWS: Record<string, WorkspaceViews> = {
             "creation-tasks": CreationTasksRoute,
             "creation-assets": CreationAssetsRoute,
             "creation-content": CreationContentRoute,
+            "voice-library": VoiceLibraryRoute,
         },
         identity: {
             users: UsersRoute,

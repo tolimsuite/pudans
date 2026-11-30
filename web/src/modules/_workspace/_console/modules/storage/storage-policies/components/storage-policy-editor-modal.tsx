@@ -8,7 +8,6 @@ import { Form, Input, InputNumber, Select, Switch, Tag, Textarea, Tooltip } from
 
 import { GlobalDialog, ScrollArea } from "@/components/ui";
 import { useMessagePrompt } from "@/hooks/ui/use-message-prompt";
-import { useLocalStorage } from "@/hooks/utils/use-local-storage";
 
 import { consoleErrorMessage } from "../../../../composables/_errors";
 import {
@@ -129,14 +128,7 @@ export function StoragePolicyEditorModal({ onClose, policy }: StoragePolicyEdito
     const [form] = Form.useForm();
     const [submitting, setSubmitting] = useState(false);
     const editing = Boolean(policy);
-    const [draftValues, setDraftValues] = useLocalStorage<StoragePolicyFormValues>(
-        STORAGE_POLICY_DRAFT_KEY,
-        INITIAL_VALUES,
-    );
-    const initialValues = useMemo(
-        () => storagePolicyFormValues(policy, policy ? undefined : draftValues),
-        [draftValues, policy],
-    );
+    const initialValues = useMemo(() => storagePolicyFormValues(policy), [policy]);
     const typesQuery = useQuery({
         queryFn: listStoragePolicyTypes,
         queryKey: STORAGE_POLICY_TYPES_QUERY_KEY,
@@ -169,6 +161,15 @@ export function StoragePolicyEditorModal({ onClose, policy }: StoragePolicyEdito
             form.setFieldsValue({ proxyDownload: true });
         }
     }, [form, proxyRequired]);
+
+    useEffect(() => {
+        try {
+            // 清除旧版本可能残留的表单草稿与密钥。
+            window.localStorage.removeItem(STORAGE_POLICY_DRAFT_KEY);
+        } catch {
+            // 本地存储不可用时忽略清理失败。
+        }
+    }, []);
 
     const submit = async (values: StoragePolicyFormValues) => {
         const nextPolicy = storagePolicyFromValues(values, directOnly, policy);
@@ -233,9 +234,6 @@ export function StoragePolicyEditorModal({ onClose, policy }: StoragePolicyEdito
                     onSubmit={({ validateResult }) => {
                         const values = form.getFieldsValue(true) as StoragePolicyFormValues;
 
-                        if (!policy) {
-                            setDraftValues({ ...values });
-                        }
                         if (validateResult === true) {
                             void submit(values);
                         }
@@ -567,12 +565,9 @@ export function StoragePolicyEditorModal({ onClose, policy }: StoragePolicyEdito
     );
 }
 
-function storagePolicyFormValues(
-    policy?: StoragePolicy,
-    remembered?: StoragePolicyFormValues,
-): StoragePolicyFormValues {
+function storagePolicyFormValues(policy?: StoragePolicy): StoragePolicyFormValues {
     if (!policy) {
-        return remembered ? { ...INITIAL_VALUES, ...remembered } : INITIAL_VALUES;
+        return INITIAL_VALUES;
     }
 
     return {

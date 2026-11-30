@@ -11,7 +11,7 @@ export const CATALOG_KIND_OPTIONS = [
     { label: "资产类型", value: "asset_kind" },
     { label: "资产来源", value: "asset_source" },
     { label: "沙箱提供商", value: "sandbox_provider" },
-    { label: "沙箱模板", value: "sandbox_template" },
+    { label: "沙箱环境镜像", value: "sandbox_template" },
     { label: "沙箱资源规格", value: "sandbox_resource_profile" },
     { label: "聊天回答模式", value: "chat_answer_mode" },
     { label: "聊天推理等级", value: "chat_reasoning_level" },
