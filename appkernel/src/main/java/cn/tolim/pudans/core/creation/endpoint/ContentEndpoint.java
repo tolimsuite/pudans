@@ -1,18 +1,24 @@
 package cn.tolim.pudans.core.creation.endpoint;
 
 import static org.springdoc.core.fn.builders.apiresponse.Builder.responseBuilder;
+import static org.springdoc.core.fn.builders.parameter.Builder.parameterBuilder;
 
 import cn.tolim.pudans.contract.creation.Template;
 import cn.tolim.pudans.contract.creation.Work;
+import cn.tolim.pudans.contract.creation.dto.ContentCategoryRequest;
+import cn.tolim.pudans.contract.creation.dto.TemplateDraftRequest;
+import cn.tolim.pudans.contract.creation.dto.TemplateReviewRequest;
 import cn.tolim.pudans.contract.creation.dto.WorkInteractionRequest;
 import cn.tolim.pudans.contract.creation.dto.WorkRemixRequest;
 import cn.tolim.pudans.contract.creation.dto.WorkReportRequest;
 import cn.tolim.pudans.core.creation.archive.AssetCatalog;
+import cn.tolim.pudans.core.creation.content.ContentCategories;
 import cn.tolim.pudans.core.creation.content.Templates;
 import cn.tolim.pudans.core.creation.content.Works;
 import cn.tolim.pudans.extension.contract.endpoint.CustomEndpoint;
 import cn.tolim.pudans.infra.exception.ApiException;
 import cn.tolim.pudans.infra.utils.ReactiveRequestIdentity;
+import io.swagger.v3.oas.annotations.enums.ParameterIn;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -43,6 +49,7 @@ public class ContentEndpoint implements CustomEndpoint {
 
     private final CreationAudit audits;
 
+    // 路由声明覆盖作品与模板的浏览、审核和互动全流程。
     @Override
     public RouterFunction<ServerResponse> endpoint() {
         return SpringdocRouteBuilder.route()
@@ -51,9 +58,73 @@ public class ContentEndpoint implements CustomEndpoint {
                         .tag(TAG)
                         .response(responseBuilder().responseCode("200").description("Explore catalog")))
                 .GET("/explore/-/feed", this::exploreFeed, builder -> builder.operationId("getExploreFeed")
-                        .description("List published public works with cursor pagination.")
+                        .description(
+                                "List public creation media from works that their authors "
+                                        + "explicitly published. Only media attached to a "
+                                        + "published, public, non-archived, non-deleted work is "
+                                        + "returned; drafts, in-progress, failed, cancelled and "
+                                        + "process assets without a published work are excluded. "
+                                        + "Supports all, image, video and audio tabs with cursor "
+                                        + "pagination and server-side ordering.")
                         .tag(TAG)
+                        .parameter(parameterBuilder()
+                                .in(ParameterIn.QUERY)
+                                .name("mediaType")
+                                .required(false)
+                                .description("Media type filter: ALL (default), VIDEO, IMAGE or AUDIO. "
+                                        + "Matching is case-insensitive.")
+                                .implementation(String.class))
+                        .parameter(parameterBuilder()
+                                .in(ParameterIn.QUERY)
+                                .name("sort")
+                                .required(false)
+                                .description("Sort order: latest (default).")
+                                .implementation(String.class))
+                        .parameter(parameterBuilder()
+                                .in(ParameterIn.QUERY)
+                                .name("cursor")
+                                .required(false)
+                                .description("Opaque cursor from nextCursor for the next page.")
+                                .implementation(String.class))
+                        .parameter(parameterBuilder()
+                                .in(ParameterIn.QUERY)
+                                .name("limit")
+                                .required(false)
+                                .description("Maximum number of items (1-100, default 20).")
+                                .implementation(Integer.class))
                         .response(responseBuilder().responseCode("200").description("Explore feed")))
+                .GET("/explore/-/mine", this::myExploreFeed, builder -> builder.operationId("listMyExploreFeed")
+                        .description(
+                                "List the creation feed owned by the current identity and workspace, "
+                                        + "including drafts, in-progress, failed, cancelled and completed assets. "
+                                        + "Ownership is always resolved from the authenticated request.")
+                        .tag(TAG)
+                        .parameter(parameterBuilder()
+                                .in(ParameterIn.QUERY)
+                                .name("mediaType")
+                                .required(false)
+                                .description("Media type filter: ALL (default), VIDEO, IMAGE or AUDIO. "
+                                        + "Matching is case-insensitive.")
+                                .implementation(String.class))
+                        .parameter(parameterBuilder()
+                                .in(ParameterIn.QUERY)
+                                .name("sort")
+                                .required(false)
+                                .description("Sort order: latest (default).")
+                                .implementation(String.class))
+                        .parameter(parameterBuilder()
+                                .in(ParameterIn.QUERY)
+                                .name("cursor")
+                                .required(false)
+                                .description("Opaque cursor from nextCursor for the next page.")
+                                .implementation(String.class))
+                        .parameter(parameterBuilder()
+                                .in(ParameterIn.QUERY)
+                                .name("limit")
+                                .required(false)
+                                .description("Maximum number of items (1-100, default 20).")
+                                .implementation(Integer.class))
+                        .response(responseBuilder().responseCode("200").description("Owned creation feed")))
                 .GET("/works/-/all", this::allWorks, builder -> builder.operationId("listAllWorks")
                         .description("List all works with cursor pagination for administration.")
                         .tag(TAG)
@@ -76,6 +147,19 @@ public class ContentEndpoint implements CustomEndpoint {
                         .response(responseBuilder().implementation(Work.class)))
                 .POST("/works/{name}/unpublish", this::unpublishWork, builder -> builder.operationId("unpublishWork")
                         .description("Unpublish a published work.")
+                        .tag(TAG)
+                        .response(responseBuilder().implementation(Work.class)))
+                .POST("/works/{name}/archive", this::archiveWork, builder -> builder.operationId("archiveWork")
+                        .description("Archive a work that is not published.")
+                        .tag(TAG)
+                        .response(responseBuilder().implementation(Work.class)))
+                .DELETE("/works/{name}", this::deleteWork, builder -> builder.operationId("deleteWork")
+                        .description("Soft delete a work and remove it from every read path.")
+                        .tag(TAG)
+                        .response(responseBuilder().responseCode("204").description("Work deleted")))
+                .PUT("/works/{name}/category", this::moveWorkCategory, builder -> builder
+                        .operationId("moveWorkCategory")
+                        .description("Move a work to an active content category.")
                         .tag(TAG)
                         .response(responseBuilder().implementation(Work.class)))
                 .GET("/works/{name}/play", this::playWork, builder -> builder.operationId("playWork")
@@ -109,15 +193,134 @@ public class ContentEndpoint implements CustomEndpoint {
                 .GET("/templates/-/feed", this::templateFeed, builder -> builder.operationId("getTemplateFeed")
                         .description("List published public templates with cursor pagination.")
                         .tag(TAG)
+                        .parameter(parameterBuilder()
+                                .in(ParameterIn.QUERY)
+                                .name("q")
+                                .required(false)
+                                .description("Case-insensitive search over the template title and summary.")
+                                .implementation(String.class))
+                        .parameter(parameterBuilder()
+                                .in(ParameterIn.QUERY)
+                                .name("category")
+                                .required(false)
+                                .description("Template category key from the template catalog.")
+                                .implementation(String.class))
+                        .parameter(parameterBuilder()
+                                .in(ParameterIn.QUERY)
+                                .name("mediaType")
+                                .required(false)
+                                .description("Media type filter: ALL (default), VIDEO, IMAGE or AUDIO. "
+                                        + "Matching is case-insensitive.")
+                                .implementation(String.class))
+                        .parameter(parameterBuilder()
+                                .in(ParameterIn.QUERY)
+                                .name("cursor")
+                                .required(false)
+                                .description("Opaque cursor from nextCursor for the next page.")
+                                .implementation(String.class))
+                        .parameter(parameterBuilder()
+                                .in(ParameterIn.QUERY)
+                                .name("limit")
+                                .required(false)
+                                .description("Maximum number of items (1-100, default 20).")
+                                .implementation(Integer.class))
                         .response(responseBuilder().responseCode("200").description("Template feed")))
+                .GET("/templates/-/mine", this::ownedTemplates, builder -> builder.operationId("listOwnedTemplates")
+                        .description("List templates owned by the current identity with cursor pagination.")
+                        .tag(TAG)
+                        .parameter(parameterBuilder()
+                                .in(ParameterIn.QUERY)
+                                .name("mediaType")
+                                .required(false)
+                                .description("Media type filter: ALL (default), VIDEO, IMAGE or AUDIO. "
+                                        + "Matching is case-insensitive.")
+                                .implementation(String.class))
+                        .parameter(parameterBuilder()
+                                .in(ParameterIn.QUERY)
+                                .name("status")
+                                .required(false)
+                                .description("Review status filter: draft, submitted, approved, "
+                                        + "rejected, published or archived. Omit for all statuses.")
+                                .implementation(String.class))
+                        .parameter(parameterBuilder()
+                                .in(ParameterIn.QUERY)
+                                .name("cursor")
+                                .required(false)
+                                .description("Opaque cursor from nextCursor for the next page.")
+                                .implementation(String.class))
+                        .parameter(parameterBuilder()
+                                .in(ParameterIn.QUERY)
+                                .name("limit")
+                                .required(false)
+                                .description("Maximum number of items (1-100, default 20).")
+                                .implementation(Integer.class))
+                        .response(responseBuilder().responseCode("200").description("Owned template feed")))
                 .GET("/templates/-/all", this::allTemplates, builder -> builder.operationId("listAllTemplates")
                         .description("List all templates with cursor pagination for administration.")
                         .tag(TAG)
+                        .parameter(parameterBuilder()
+                                .in(ParameterIn.QUERY)
+                                .name("q")
+                                .required(false)
+                                .description("Case-insensitive search over the template title and summary.")
+                                .implementation(String.class))
+                        .parameter(parameterBuilder()
+                                .in(ParameterIn.QUERY)
+                                .name("category")
+                                .required(false)
+                                .description("Template category key from the template catalog.")
+                                .implementation(String.class))
+                        .parameter(parameterBuilder()
+                                .in(ParameterIn.QUERY)
+                                .name("mediaType")
+                                .required(false)
+                                .description("Media type filter: ALL (default), VIDEO, IMAGE or AUDIO. "
+                                        + "Matching is case-insensitive.")
+                                .implementation(String.class))
+                        .parameter(parameterBuilder()
+                                .in(ParameterIn.QUERY)
+                                .name("status")
+                                .required(false)
+                                .description("Review status filter: draft, submitted, approved, "
+                                        + "rejected, published or archived. Omit for all statuses.")
+                                .implementation(String.class))
+                        .parameter(parameterBuilder()
+                                .in(ParameterIn.QUERY)
+                                .name("cursor")
+                                .required(false)
+                                .description("Opaque cursor from nextCursor for the next page.")
+                                .implementation(String.class))
+                        .parameter(parameterBuilder()
+                                .in(ParameterIn.QUERY)
+                                .name("limit")
+                                .required(false)
+                                .description("Maximum number of items (1-100, default 20).")
+                                .implementation(Integer.class))
                         .response(responseBuilder().responseCode("200").description("Template feed")))
                 .GET("/templates/{name}/view", this::viewTemplate, builder -> builder.operationId("viewTemplate")
                         .description("View a public published template or a template owned by the current identity.")
                         .tag(TAG)
                         .response(responseBuilder().responseCode("200").description("Template view")))
+                .POST("/templates/-/draft", this::createTemplateDraft, builder -> builder
+                        .operationId("createTemplateDraft")
+                        .description("Create a private template draft from an owned succeeded generation result.")
+                        .tag(TAG)
+                        .response(responseBuilder().responseCode("201").description("Template draft")))
+                .POST("/templates/{name}/submit", this::submitTemplate, builder -> builder
+                        .operationId("submitTemplate")
+                        .description("Submit an owned draft template for review.")
+                        .tag(TAG)
+                        .response(responseBuilder().implementation(Template.class)))
+                .POST("/templates/{name}/archive", this::archiveTemplate, builder -> builder
+                        .operationId("archiveTemplate")
+                        .description("Archive a template that is not published.")
+                        .tag(TAG)
+                        .response(responseBuilder().implementation(Template.class)))
+                .PUT("/templates/{name}/category", this::moveTemplateCategory, builder -> builder
+                        .operationId("moveTemplateCategory")
+                        .description("Move a template to an active content category.")
+                        .tag(TAG)
+                        .response(responseBuilder().implementation(Template.class)))
                 .POST("/templates/{name}/approve", this::approveTemplate, builder -> builder
                         .operationId("approveTemplate")
                         .description("Approve a template for publication.")
@@ -148,20 +351,31 @@ public class ContentEndpoint implements CustomEndpoint {
                 .flatMap(view -> ServerResponse.ok().bodyValue(view));
     }
 
+    // 公开探索只展示已发布公开作品。
     private Mono<ServerResponse> exploreFeed(ServerRequest request) {
+        return works
+                .exploreFeed(
+                        query(request, "mediaType"),
+                        query(request, "sort"),
+                        query(request, "cursor"),
+                        integerQuery(request, "limit"))
+                .flatMap(feed -> ServerResponse.ok().bodyValue(feed));
+    }
+
+    // 我的探索包含本人草稿与私有内容。
+    private Mono<ServerResponse> myExploreFeed(ServerRequest request) {
         return identity
                 .resolve(request)
-                .flatMap(owner -> works.exploreFeed(
+                .flatMap(owner -> works.ownedFeed(
                         owner,
-                        query(request, "q"),
-                        uuidQuery(request, "templateId", "explore-template-invalid"),
-                        uuidQuery(request, "activityId", "explore-activity-invalid"),
-                        query(request, "creator"),
+                        query(request, "mediaType"),
+                        query(request, "sort"),
                         query(request, "cursor"),
                         integerQuery(request, "limit")))
                 .flatMap(feed -> ServerResponse.ok().bodyValue(feed));
     }
 
+    // 全部作品支持模板、活动、作者与分类组合筛选。
     private Mono<ServerResponse> allWorks(ServerRequest request) {
         return works
                 .allFeed(
@@ -169,6 +383,7 @@ public class ContentEndpoint implements CustomEndpoint {
                         uuidQuery(request, "templateId", "explore-template-invalid"),
                         uuidQuery(request, "activityId", "explore-activity-invalid"),
                         query(request, "creator"),
+                        query(request, "category"),
                         query(request, "cursor"),
                         integerQuery(request, "limit"))
                 .flatMap(feed -> ServerResponse.ok().bodyValue(feed));
@@ -182,20 +397,81 @@ public class ContentEndpoint implements CustomEndpoint {
                 .flatMap(detail -> ServerResponse.ok().bodyValue(detail));
     }
 
+    // 审核通过只改状态，上架由单独接口触发。
     private Mono<ServerResponse> approveWork(ServerRequest request) {
-        return review(works.approve(uuidPath(request, "work-not-found", "作品不存在。")));
+        return auditedReview(
+                request,
+                works.approve(uuidPath(request, "work-not-found", "作品不存在。")),
+                "APPROVE_WORK",
+                "Work");
     }
 
+    // 拒绝作品保持私有，审计记录操作结果。
     private Mono<ServerResponse> rejectWork(ServerRequest request) {
-        return review(works.reject(uuidPath(request, "work-not-found", "作品不存在。")));
+        return auditedReview(
+                request,
+                works.reject(uuidPath(request, "work-not-found", "作品不存在。")),
+                "REJECT_WORK",
+                "Work");
     }
 
+    // 上架要求作品已审核通过。
     private Mono<ServerResponse> publishWork(ServerRequest request) {
-        return review(works.publish(uuidPath(request, "work-not-found", "作品不存在。")));
+        return auditedReview(
+                request,
+                works.publish(uuidPath(request, "work-not-found", "作品不存在。")),
+                "PUBLISH_WORK",
+                "Work");
     }
 
+    // 下架保留审核状态，等待再次上架。
     private Mono<ServerResponse> unpublishWork(ServerRequest request) {
-        return review(works.unpublish(uuidPath(request, "work-not-found", "作品不存在。")));
+        return auditedReview(
+                request,
+                works.unpublish(uuidPath(request, "work-not-found", "作品不存在。")),
+                "UNPUBLISH_WORK",
+                "Work");
+    }
+
+    // 已上架作品必须先下架才能归档。
+    private Mono<ServerResponse> archiveWork(ServerRequest request) {
+        return auditedReview(
+                request,
+                works.archive(uuidPath(request, "work-not-found", "作品不存在。")),
+                "ARCHIVE_WORK",
+                "Work");
+    }
+
+    // 软删除不提供恢复入口，删除后立即从读取路径隐藏。
+    private Mono<ServerResponse> deleteWork(ServerRequest request) {
+        var workId = uuidPath(request, "work-not-found", "作品不存在。");
+        return works
+                .softDelete(workId)
+                .then(audits.record(
+                        request,
+                        "DELETE_WORK",
+                        "Work",
+                        workId.toString(),
+                        Map.of("mode", "soft")))
+                .then(ServerResponse.noContent().build());
+    }
+
+    // 改分类先校验目标分类存在，避免悬空引用。
+    private Mono<ServerResponse> moveWorkCategory(ServerRequest request) {
+        var workId = uuidPath(request, "work-not-found", "作品不存在。");
+        return request
+                .bodyToMono(ContentCategoryRequest.class)
+                .switchIfEmpty(Mono.error(new ServerWebInputException("请求体不能为空。")))
+                .flatMap(body -> works.moveCategory(workId, body.categoryKey())
+                        .flatMap(work -> audits
+                                .record(
+                                        request,
+                                        "MOVE_WORK_CATEGORY",
+                                        "Work",
+                                        work.id().toString(),
+                                        categorySnapshot(body.categoryKey()))
+                                .thenReturn(work)))
+                .flatMap(work -> ServerResponse.ok().bodyValue(work));
     }
 
     private Mono<ServerResponse> playWork(ServerRequest request) {
@@ -270,20 +546,43 @@ public class ContentEndpoint implements CustomEndpoint {
                 .flatMap(result -> ServerResponse.ok().bodyValue(result));
     }
 
+    // 模板公开流只返回已发布公开模板。
     private Mono<ServerResponse> templateFeed(ServerRequest request) {
         return identity
                 .resolve(request)
                 .flatMap(owner -> templates.feed(
                         owner,
                         query(request, "q"),
+                        query(request, "category"),
+                        query(request, "mediaType"),
                         query(request, "cursor"),
                         integerQuery(request, "limit")))
                 .flatMap(feed -> ServerResponse.ok().bodyValue(feed));
     }
 
+    // 我的模板包含各状态，支持类型与状态筛选。
+    private Mono<ServerResponse> ownedTemplates(ServerRequest request) {
+        return identity
+                .resolve(request)
+                .flatMap(owner -> templates.ownedFeed(
+                        owner,
+                        query(request, "mediaType"),
+                        query(request, "status"),
+                        query(request, "cursor"),
+                        integerQuery(request, "limit")))
+                .flatMap(feed -> ServerResponse.ok().bodyValue(feed));
+    }
+
+    // 管理端模板列表不做归属过滤。
     private Mono<ServerResponse> allTemplates(ServerRequest request) {
         return templates
-                .allFeed(query(request, "q"), query(request, "cursor"), integerQuery(request, "limit"))
+                .allFeed(
+                        query(request, "q"),
+                        query(request, "category"),
+                        query(request, "mediaType"),
+                        query(request, "status"),
+                        query(request, "cursor"),
+                        integerQuery(request, "limit"))
                 .flatMap(feed -> ServerResponse.ok().bodyValue(feed));
     }
 
@@ -295,24 +594,145 @@ public class ContentEndpoint implements CustomEndpoint {
                 .flatMap(template -> ServerResponse.ok().bodyValue(template));
     }
 
+    // 模板审核通过后仍需单独上架。
     private Mono<ServerResponse> approveTemplate(ServerRequest request) {
-        return review(templates.approve(uuidPath(request, "template-not-found", "模板不存在。")));
+        return auditedReview(
+                request,
+                templates.approve(uuidPath(request, "template-not-found", "模板不存在。")),
+                "APPROVE_TEMPLATE",
+                "Template");
     }
 
+    // 拒绝模板保留审核意见，状态冲突由服务层抛出。
     private Mono<ServerResponse> rejectTemplate(ServerRequest request) {
-        return review(templates.reject(uuidPath(request, "template-not-found", "模板不存在。")));
+        var templateId = uuidPath(request, "template-not-found", "模板不存在。");
+        return request
+                .bodyToMono(TemplateReviewRequest.class)
+                .defaultIfEmpty(new TemplateReviewRequest(null))
+                .flatMap(body -> templates.reject(templateId, body))
+                .flatMap(template -> audits
+                        .record(
+                                request,
+                                "REJECT_TEMPLATE",
+                                "Template",
+                                template.id().toString(),
+                                templateReviewSnapshot(template))
+                        .thenReturn(template))
+                .flatMap(template -> ServerResponse.ok().bodyValue(template));
     }
 
+    // 上架要求模板已审核通过。
     private Mono<ServerResponse> publishTemplate(ServerRequest request) {
-        return review(templates.publish(uuidPath(request, "template-not-found", "模板不存在。")));
+        return auditedReview(
+                request,
+                templates.publish(uuidPath(request, "template-not-found", "模板不存在。")),
+                "PUBLISH_TEMPLATE",
+                "Template");
     }
 
+    // 下架保留审核状态，等待再次上架。
     private Mono<ServerResponse> unpublishTemplate(ServerRequest request) {
-        return review(templates.unpublish(uuidPath(request, "template-not-found", "模板不存在。")));
+        return auditedReview(
+                request,
+                templates.unpublish(uuidPath(request, "template-not-found", "模板不存在。")),
+                "UNPUBLISH_TEMPLATE",
+                "Template");
     }
 
-    private static Mono<ServerResponse> review(Mono<?> result) {
-        return result.flatMap(value -> ServerResponse.ok().bodyValue(value));
+    // 草稿由成功生成记录转化，来源任务写入审计。
+    private Mono<ServerResponse> createTemplateDraft(ServerRequest request) {
+        return identity.resolve(request).flatMap(owner -> request
+                .bodyToMono(TemplateDraftRequest.class)
+                .switchIfEmpty(Mono.error(new ServerWebInputException("请求体不能为空。")))
+                .flatMap(body -> templates.draft(owner, body)
+                        .flatMap(template -> audits
+                                .record(
+                                        request,
+                                        "CREATE_TEMPLATE_DRAFT",
+                                        "Template",
+                                        template.id().toString(),
+                                        draftSnapshot(body, template))
+                                .thenReturn(template))))
+                .flatMap(template -> ServerResponse.status(HttpStatus.CREATED).bodyValue(template));
+    }
+
+    // 提交审核后进入后台队列。
+    private Mono<ServerResponse> submitTemplate(ServerRequest request) {
+        return identity.resolve(request).flatMap(owner -> auditedReview(
+                request,
+                templates.submit(owner, uuidPath(request, "template-not-found", "模板不存在。")),
+                "SUBMIT_TEMPLATE",
+                "Template"));
+    }
+
+    // 归档前需先下架，状态机由服务层校验。
+    private Mono<ServerResponse> archiveTemplate(ServerRequest request) {
+        return auditedReview(
+                request,
+                templates.archive(uuidPath(request, "template-not-found", "模板不存在。")),
+                "ARCHIVE_TEMPLATE",
+                "Template");
+    }
+
+    // 改分类要求目标分类存在且模板可编辑。
+    private Mono<ServerResponse> moveTemplateCategory(ServerRequest request) {
+        var templateId = uuidPath(request, "template-not-found", "模板不存在。");
+        return request
+                .bodyToMono(ContentCategoryRequest.class)
+                .switchIfEmpty(Mono.error(new ServerWebInputException("请求体不能为空。")))
+                .flatMap(body -> templates.moveCategory(templateId, body.categoryKey())
+                        .flatMap(template -> audits
+                                .record(
+                                        request,
+                                        "MOVE_TEMPLATE_CATEGORY",
+                                        "Template",
+                                        template.id().toString(),
+                                        categorySnapshot(body.categoryKey()))
+                                .thenReturn(template)))
+                .flatMap(template -> ServerResponse.ok().bodyValue(template));
+    }
+
+    // 审核成功统一记审计，资源标识取自路径参数。
+    private Mono<ServerResponse> auditedReview(
+            ServerRequest request, Mono<?> result, String operation, String resourceType) {
+        return result
+                .flatMap(value -> audits
+                        .record(
+                                request,
+                                operation,
+                                resourceType,
+                                request.pathVariable("name"),
+                                Map.of())
+                        .thenReturn(value))
+                .flatMap(value -> ServerResponse.ok().bodyValue(value));
+    }
+
+    // 审计快照只记录来源任务、结果资产与分类。
+    private static Map<String, Object> draftSnapshot(
+            TemplateDraftRequest request, Template template) {
+        var snapshot = new LinkedHashMap<String, Object>();
+        if (request.generationTaskId() != null) {
+            snapshot.put("generationTaskId", request.generationTaskId().toString());
+        }
+        if (request.resultAssetId() != null) {
+            snapshot.put("resultAssetId", request.resultAssetId().toString());
+        }
+        if (template.categoryKey() != null) {
+            snapshot.put("categoryKey", template.categoryKey());
+        }
+        return Map.copyOf(snapshot);
+    }
+
+    // 分类快照归一空白值，空分类不写字段。
+    private static Map<String, Object> categorySnapshot(String categoryKey) {
+        var normalized = ContentCategories.normalize(categoryKey);
+        return normalized == null ? Map.of() : Map.of("categoryKey", normalized);
+    }
+
+    // 拒绝原因存在 metadata 中，快照只取该字段。
+    private static Map<String, Object> templateReviewSnapshot(Template template) {
+        var reviewNote = template.metadata().get("reviewNote");
+        return reviewNote == null ? Map.of() : Map.of("reviewNote", reviewNote.toString());
     }
 
     private Mono<WorkInteractionRequest> interactionBody(ServerRequest request) {

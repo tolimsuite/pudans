@@ -31,9 +31,6 @@ public class CreationAudit {
                         "SUCCESS",
                         snapshot,
                         null)
-                .onErrorResume(error -> {
-                    log.warn("记录创作内容审计失败：{}", error.getMessage());
-                    return Mono.empty();
-                });
+                .doOnError(error -> log.warn("记录创作内容审计失败：{}", error.getMessage()));
     }
 }

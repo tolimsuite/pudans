@@ -142,7 +142,7 @@ class AssetEndpointTest {
                 Map.of(), null, null, null, null, null, List.of(), Map.of());
         when(identity.resolve(any())).thenReturn(Mono.just(ALICE));
         when(assets.register(any(AssetRegisterRequest.class), eq(ALICE))).thenReturn(Mono.just(asset));
-        when(audits.record(any(), eq("ARCHIVE_ASSET"), eq("Asset"), eq(asset.id().toString()), anyMap()))
+        when(audits.record(any(), eq("REGISTER_ASSET"), eq("Asset"), eq(asset.id().toString()), anyMap()))
                 .thenReturn(Mono.empty());
 
         client.post()
@@ -159,7 +159,7 @@ class AssetEndpointTest {
                 .isEqualTo("file-1");
 
         verify(audits).record(
-                any(), eq("ARCHIVE_ASSET"), eq("Asset"), eq(asset.id().toString()), anyMap());
+                any(), eq("REGISTER_ASSET"), eq("Asset"), eq(asset.id().toString()), anyMap());
     }
 
     @Test

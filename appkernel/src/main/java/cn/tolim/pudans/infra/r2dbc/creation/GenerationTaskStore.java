@@ -367,14 +367,21 @@ public class GenerationTaskStore {
                 });
     }
 
+    // 重试从终态生成新尝试号，保留旧尝试用于排查。
     public Mono<GenerationTask> retry(
-            UUID taskId, boolean providerRequestSent, String providerTaskId) {
+            UUID taskId,
+            boolean providerRequestSent,
+            String providerTaskId,
+            UUID quotaReservationId,
+            Map<String, Object> settings) {
         var spec = databaseClient
                 .sql("""
                         UPDATE generation_tasks
                         SET status = 'retry_queued',
                             provider_request_sent = :providerRequestSent,
                             provider_task_id = :providerTaskId,
+                            quota_reservation_id = :quotaReservationId,
+                            settings_jsonb = CAST(:settingsJson AS jsonb),
                             error_code = NULL,
                             error_message = NULL,
                             finished_at = NULL
@@ -382,10 +389,14 @@ public class GenerationTaskStore {
                         RETURNING
                         """ + TASK_COLUMNS)
                 .bind("id", taskId)
-                .bind("providerRequestSent", providerRequestSent);
+                .bind("providerRequestSent", providerRequestSent)
+                .bind("settingsJson", JSON.writeValueAsString(settings));
         spec = providerTaskId == null
                 ? spec.bindNull("providerTaskId", String.class)
                 : spec.bind("providerTaskId", providerTaskId);
+        spec = quotaReservationId == null
+                ? spec.bindNull("quotaReservationId", UUID.class)
+                : spec.bind("quotaReservationId", quotaReservationId);
         return spec.map(taskMapper()).one();
     }
 

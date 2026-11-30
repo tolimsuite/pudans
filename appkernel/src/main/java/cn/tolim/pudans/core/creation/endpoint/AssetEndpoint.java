@@ -128,13 +128,14 @@ public class AssetEndpoint implements CustomEndpoint {
         }).flatMap(draft -> ServerResponse.ok().bodyValue(draft));
     }
 
+    // 登记要求文件已就绪，成功后写审计。
     private Mono<ServerResponse> register(ServerRequest request) {
         return identity.resolve(request).flatMap(owner -> request
                 .bodyToMono(AssetRegisterRequest.class)
                 .switchIfEmpty(Mono.error(new ServerWebInputException("请求体不能为空。")))
                 .flatMap(body -> assets.register(body, owner)))
                 .flatMap(asset -> audits
-                        .record(request, "ARCHIVE_ASSET", "Asset", asset.id().toString(), snapshot(asset))
+                        .record(request, "REGISTER_ASSET", "Asset", asset.id().toString(), snapshot(asset))
                         .thenReturn(asset))
                 .flatMap(asset -> ServerResponse.ok().bodyValue(asset));
     }

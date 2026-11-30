@@ -14,11 +14,14 @@ import cn.tolim.pudans.core.ai.AiSupport;
 import cn.tolim.pudans.core.ai.gateway.AiChannelSecrets;
 import cn.tolim.pudans.core.ai.provider.AiProviderHttp;
 import cn.tolim.pudans.core.ai.provider.minimax.MiniMaxGateway;
+import cn.tolim.pudans.core.ai.provider.minimax.MiniMaxProvider;
 import cn.tolim.pudans.core.storage.StorageTransfer;
+import cn.tolim.pudans.core.storage.driver.StorageSourceOptions;
 import cn.tolim.pudans.infra.r2dbc.ai.AiChannelEntity;
 import cn.tolim.pudans.infra.r2dbc.ai.AiChannelRepository;
 import cn.tolim.pudans.infra.r2dbc.creation.AssetRepository;
 import cn.tolim.pudans.infra.utils.RequestIdentity;
+import java.math.BigDecimal;
 import java.net.URI;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -45,10 +48,27 @@ public class MiniMaxMediaGenerationGateway implements MediaGenerationGateway {
 
     private static final Duration RESULT_DOWNLOAD_TIMEOUT = Duration.ofMinutes(30);
 
+    private static final Duration INPUT_SOURCE_TTL = Duration.ofMinutes(30);
+
     private static final int MAX_INPUT_BYTES = 100 * 1024 * 1024;
 
+    private static final String KIND_IMAGE = "image";
+
+    private static final String KIND_VIDEO = "video";
+
+    private static final String KIND_AUDIO = "audio";
+
+    private static final Set<String> IMAGE_INPUT_TYPES =
+            Set.of("image/jpeg", "image/png", "image/webp");
+
+    private static final Set<String> VIDEO_INPUT_TYPES =
+            Set.of("video/mp4", "video/quicktime", "video/webm");
+
+    private static final Set<String> AUDIO_INPUT_TYPES =
+            Set.of("audio/mpeg", "audio/wav", "audio/mp4", "audio/aac", "audio/ogg");
+
     private static final Set<String> IMAGE_RATIOS = Set.of(
-            "1:1", "16:9", "4:3", "3:2", "2:3", "3:4", "9:16", "21:9");
+            "auto", "1:1", "16:9", "4:3", "3:2", "2:3", "3:4", "9:16", "21:9");
 
     private static final Set<String> VIDEO_RATIOS =
             Set.of("adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16");
@@ -150,17 +170,21 @@ public class MiniMaxMediaGenerationGateway implements MediaGenerationGateway {
     }
 
     private Mono<Submission> submitVideo(Request request) {
-        return resolve(request.channelId()).flatMap(channel -> inputs(request)
+        return resolve(request.channelId()).flatMap(channel -> videoInputs(request)
                 .flatMap(inputs -> {
                     var settings = settings(request);
+                    var capability = videoCapability(request.providerModel());
                     var body = new AiVideoGenerationRequest(
                             request.providerModel(),
                             videoContent(request, inputs),
-                            videoResolution(settings.get("resolution")),
-                            videoDuration(settings.get("duration")),
-                            videoRatio(settings.get("ratio")),
+                            videoResolution(settings.get("resolution"), capability),
+                            videoDuration(settings.get("duration"), capability),
+                            videoRatio(
+                                    settings.get("ratio"),
+                                    request.operation(),
+                                    capability),
                             Map.of(),
-                            Boolean.TRUE.equals(settings.get("audio")),
+                            audio(settings),
                             null,
                             null);
                     return gateway
@@ -304,35 +328,36 @@ public class MiniMaxMediaGenerationGateway implements MediaGenerationGateway {
     }
 
     private Mono<List<String>> inputs(Request request) {
-        var ids = new LinkedHashSet<>(request.inputAssetIds() == null
-                ? List.<String>of()
-                : request.inputAssetIds());
+        var ids = inputAssetIds(request);
         if (ids.isEmpty()) {
             return Mono.just(List.of());
         }
         var identity = new RequestIdentity(request.ownerId(), request.workspaceId());
-        var values = new ArrayList<String>();
         return Flux.fromIterable(ids)
                 .concatMap(assetId -> inputDataUrl(assetId, identity))
-                .doOnNext(values::add)
-                .then(Mono.just(values));
+                .collectList();
     }
 
     private Mono<String> inputDataUrl(String assetId, RequestIdentity identity) {
+        return findInputAsset(assetId, identity)
+                .flatMap(asset -> storageTransfer
+                        .readBytes(asset.storageFileId(), MAX_INPUT_BYTES)
+                        .map(bytes -> dataUrl(asset.contentType(), bytes)));
+    }
+
+    private Mono<cn.tolim.pudans.contract.creation.Asset> findInputAsset(
+            String assetId, RequestIdentity identity) {
         UUID id;
         try {
-            id = UUID.fromString(assetId);
-        } catch (RuntimeException error) {
+            id = UUID.fromString(assetId == null ? "" : assetId.trim());
+        } catch (IllegalArgumentException error) {
             return Mono.error(localFailure(
                     "generation-input-asset-invalid", "输入资产标识无效。"));
         }
         return assets
                 .findOwned(id, identity)
                 .switchIfEmpty(Mono.error(localFailure(
-                        "generation-input-asset-not-found", "输入资产不存在。")))
-                .flatMap(asset -> storageTransfer
-                        .readBytes(asset.storageFileId(), MAX_INPUT_BYTES)
-                        .map(bytes -> dataUrl(asset.contentType(), bytes)));
+                        "generation-input-asset-not-found", "输入资产不存在。")));
     }
 
     private Mono<ResolvedChannel> resolve(UUID channelId) {
@@ -356,25 +381,274 @@ public class MiniMaxMediaGenerationGateway implements MediaGenerationGateway {
                 });
     }
 
-    private static List<AiVideoContent> videoContent(Request request, List<String> inputs) {
+    // 视频素材按操作固定角色与数量，图片内联、音视频使用短期直链。
+    private Mono<List<InputAsset>> videoInputs(Request request) {
+        var ids = inputAssetIds(request);
+        return switch (request.operation()) {
+            case TEXT -> ids.isEmpty()
+                    ? Mono.just(List.of())
+                    : Mono.error(localFailure(
+                            "generation-text-input-unsupported", "纯文本生成不能携带输入素材。"));
+            case FRAME -> {
+                if (ids.size() < 1 || ids.size() > 2) {
+                    yield Mono.error(localFailure(
+                            "generation-frame-inputs-invalid", "首尾帧生成需要提供一到两张输入图片。"));
+                }
+                yield inputAssets(request, ids, Set.of(KIND_IMAGE), "首尾帧生成只支持图片输入。");
+            }
+            case REFERENCE -> {
+                if (ids.isEmpty()) {
+                    yield Mono.error(localFailure(
+                            "generation-reference-count-invalid",
+                            "参考素材数量必须在 1 到 "
+                                    + MiniMaxProvider.MAX_VIDEO_REFERENCE_IMAGES
+                                    + " 之间。"));
+                }
+                yield inputAssets(
+                                request,
+                                ids,
+                                Set.of(KIND_IMAGE, KIND_VIDEO, KIND_AUDIO),
+                                "参考素材仅支持图片、视频或音频。")
+                        .flatMap(MiniMaxMediaGenerationGateway::validateReferenceInputs);
+            }
+            case EDIT, CONTINUE -> {
+                if (ids.size() != 1) {
+                    yield Mono.error(localFailure(
+                            "generation-reference-count-invalid",
+                            "视频编辑与续写需要且仅需要一段输入视频。"));
+                }
+                yield inputAssets(request, ids, Set.of(KIND_VIDEO), "视频编辑与续写只支持视频输入。");
+            }
+            case MOTION -> {
+                if (ids.size() != 2) {
+                    yield Mono.error(localFailure(
+                            "generation-reference-count-invalid",
+                            "运动生成需要一张输入图片和一段输入视频。"));
+                }
+                yield inputAssets(
+                                request,
+                                ids,
+                                Set.of(KIND_IMAGE, KIND_VIDEO),
+                                "运动生成仅支持图片与视频输入。")
+                        .flatMap(MiniMaxMediaGenerationGateway::validateMotionInputs);
+            }
+            default -> Mono.error(localFailure(
+                    "generation-operation-unsupported",
+                    "当前模型尚未适配该生成模式：" + request.operation().getCode() + "。"));
+        };
+    }
+
+    private Mono<List<InputAsset>> inputAssets(
+            Request request,
+            List<String> ids,
+            Set<String> allowedKinds,
+            String invalidMessage) {
+        var identity = new RequestIdentity(request.ownerId(), request.workspaceId());
+        return Flux.range(0, ids.size())
+                .concatMap(index -> inputAsset(
+                        ids.get(index), identity, allowedKinds, invalidMessage, index))
+                .collectList();
+    }
+
+    private Mono<InputAsset> inputAsset(
+            String assetId,
+            RequestIdentity identity,
+            Set<String> allowedKinds,
+            String invalidMessage,
+            int index) {
+        return findInputAsset(assetId, identity)
+                .flatMap(asset -> mediaInput(asset, allowedKinds, invalidMessage, index));
+    }
+
+    private Mono<InputAsset> mediaInput(
+            cn.tolim.pudans.contract.creation.Asset asset,
+            Set<String> allowedKinds,
+            String invalidMessage,
+            int index) {
+        var kind = normalized(asset.kind());
+        if (!allowedKinds.contains(kind)) {
+            return Mono.error(localFailure("generation-input-asset-invalid", invalidMessage));
+        }
+        var contentType = normalized(asset.contentType());
+        var name = StringUtils.hasText(asset.name())
+                ? asset.name()
+                : "input-" + (index + 1);
+        return switch (kind) {
+            case KIND_IMAGE -> imageInput(asset, contentType);
+            case KIND_VIDEO -> sourceInput(
+                    asset, kind, contentType, VIDEO_INPUT_TYPES, name);
+            case KIND_AUDIO -> sourceInput(
+                    asset, kind, contentType, AUDIO_INPUT_TYPES, name);
+            default -> Mono.error(localFailure(
+                    "generation-input-asset-invalid", invalidMessage));
+        };
+    }
+
+    private Mono<InputAsset> imageInput(
+            cn.tolim.pudans.contract.creation.Asset asset, String contentType) {
+        if (!IMAGE_INPUT_TYPES.contains(contentType)) {
+            return Mono.error(localFailure(
+                    "generation-input-asset-invalid", "输入图片格式不受支持。"));
+        }
+        if (!StringUtils.hasText(asset.storageFileId())) {
+            return Mono.error(localFailure(
+                    "generation-input-asset-invalid", "输入图片缺少存储文件。"));
+        }
+        return storageTransfer
+                .readBytes(asset.storageFileId(), MAX_INPUT_BYTES)
+                .map(bytes -> new InputAsset(KIND_IMAGE, dataUrl(contentType, bytes)));
+    }
+
+    // 视频与音频必须使用供应商可访问的短期直链，缺失时明确失败。
+    private Mono<InputAsset> sourceInput(
+            cn.tolim.pudans.contract.creation.Asset asset,
+            String kind,
+            String contentType,
+            Set<String> allowedTypes,
+            String name) {
+        if (!allowedTypes.contains(contentType)) {
+            return Mono.error(localFailure(
+                    "generation-input-asset-invalid",
+                    KIND_VIDEO.equals(kind) ? "输入视频格式不受支持。" : "输入音频格式不受支持。"));
+        }
+        if (!StringUtils.hasText(asset.storageFileId())) {
+            return Mono.error(localFailure(
+                    "generation-input-asset-url-unavailable", "输入素材缺少可访问的存储地址。"));
+        }
+        return storageTransfer
+                .sourceUrl(
+                        asset.storageFileId(),
+                        new StorageSourceOptions(true, name, INPUT_SOURCE_TTL))
+                .filter(source -> source != null && source.url() != null)
+                .map(source -> source.url().toString())
+                .filter(url -> StringUtils.hasText(url) && !url.startsWith("data:"))
+                .switchIfEmpty(Mono.error(localFailure(
+                        "generation-input-asset-url-unavailable",
+                        "输入素材无法生成供应商可访问的地址。")))
+                .map(url -> new InputAsset(kind, url));
+    }
+
+    private static Mono<List<InputAsset>> validateReferenceInputs(List<InputAsset> inputs) {
+        var images = countKind(inputs, KIND_IMAGE);
+        var videos = countKind(inputs, KIND_VIDEO);
+        var audios = countKind(inputs, KIND_AUDIO);
+        if (images > MiniMaxProvider.MAX_VIDEO_REFERENCE_IMAGES) {
+            return Mono.error(localFailure(
+                    "generation-reference-count-invalid",
+                    "参考图片数量不能超过 "
+                            + MiniMaxProvider.MAX_VIDEO_REFERENCE_IMAGES
+                            + " 张。"));
+        }
+        if (videos > MiniMaxProvider.MAX_VIDEO_REFERENCE_VIDEOS) {
+            return Mono.error(localFailure(
+                    "generation-reference-count-invalid",
+                    "参考视频数量不能超过 "
+                            + MiniMaxProvider.MAX_VIDEO_REFERENCE_VIDEOS
+                            + " 段。"));
+        }
+        if (audios > MiniMaxProvider.MAX_VIDEO_REFERENCE_AUDIOS) {
+            return Mono.error(localFailure(
+                    "generation-reference-count-invalid",
+                    "参考音频数量不能超过 "
+                            + MiniMaxProvider.MAX_VIDEO_REFERENCE_AUDIOS
+                            + " 段。"));
+        }
+        return Mono.just(inputs);
+    }
+
+    private static Mono<List<InputAsset>> validateMotionInputs(List<InputAsset> inputs) {
+        if (countKind(inputs, KIND_IMAGE) != 1 || countKind(inputs, KIND_VIDEO) != 1) {
+            return Mono.error(localFailure(
+                    "generation-reference-count-invalid",
+                    "运动生成需要一张输入图片和一段输入视频。"));
+        }
+        return Mono.just(inputs);
+    }
+
+    private static int countKind(List<InputAsset> inputs, String kind) {
+        var count = 0;
+        for (var input : inputs) {
+            if (kind.equals(input.kind())) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private static List<AiVideoContent> videoContent(Request request, List<InputAsset> inputs) {
         var values = new ArrayList<AiVideoContent>();
         values.add(new AiVideoContent("text", request.prompt(), null, null, null, null));
-        for (var index = 0; index < inputs.size(); index++) {
-            var role = request.operation() == GenerationTask.Operation.FRAME
-                    ? index == 0 ? "first_frame" : "last_frame"
-                    : "reference";
-            values.add(new AiVideoContent(
-                    "image_url", null, new AiVideoMedia(inputs.get(index)), null, null, role));
+        if (request.operation() == GenerationTask.Operation.FRAME) {
+            for (var index = 0; index < inputs.size(); index++) {
+                values.add(new AiVideoContent(
+                        "image_url",
+                        null,
+                        new AiVideoMedia(inputs.get(index).url()),
+                        null,
+                        null,
+                        index == 0 ? "first_frame" : "last_frame"));
+            }
+            return List.copyOf(values);
+        }
+        for (var input : inputs) {
+            var media = new AiVideoMedia(input.url());
+            values.add(switch (input.kind()) {
+                case KIND_IMAGE -> new AiVideoContent(
+                        "image_url", null, media, null, null, "reference_image");
+                case KIND_VIDEO -> new AiVideoContent(
+                        "video_url", null, null, media, null, "reference_video");
+                case KIND_AUDIO -> new AiVideoContent(
+                        "audio_url", null, null, null, media, "reference_audio");
+                default -> throw localFailure(
+                        "generation-input-asset-invalid", "输入资产类型不受支持。");
+            });
         }
         return List.copyOf(values);
     }
 
+    private static List<String> inputAssetIds(Request request) {
+        if (request.inputAssetIds() == null) {
+            return List.of();
+        }
+        return new ArrayList<>(new LinkedHashSet<>(request.inputAssetIds()));
+    }
+
+    private static String normalized(String value) {
+        return value == null ? "" : value.trim().toLowerCase(Locale.ROOT);
+    }
+
     private static int quantity(Map<String, Object> settings) {
         var value = settings == null ? null : settings.get("quantity");
-        if (!(value instanceof Number number)) {
+        if (value == null) {
             return 1;
         }
-        return Math.max(1, Math.min(9, number.intValue()));
+        if (!(value instanceof Number number) || !isIntegral(number)) {
+            throw localFailure("generation-quantity-invalid", "生成数量必须是整数。");
+        }
+        var quantity = number.intValue();
+        if (quantity < 1 || quantity > MiniMaxProvider.MAX_IMAGE_OUTPUT_QUANTITY) {
+            throw localFailure(
+                    "generation-quantity-invalid",
+                    "生成数量必须在 1 到 "
+                            + MiniMaxProvider.MAX_IMAGE_OUTPUT_QUANTITY
+                            + " 之间。");
+        }
+        return quantity;
+    }
+
+    private static boolean audio(Map<String, Object> settings) {
+        var value = settings.get("audio");
+        if (value == null) {
+            return true;
+        }
+        if (value instanceof Boolean enabled) {
+            return enabled;
+        }
+        throw localFailure("generation-audio-invalid", "音频开关必须是布尔值。");
+    }
+
+    private static boolean isIntegral(Number number) {
+        return new BigDecimal(number.toString()).stripTrailingZeros().scale() <= 0;
     }
 
     private static Map<String, Object> settings(Request request) {
@@ -384,19 +658,20 @@ public class MiniMaxMediaGenerationGateway implements MediaGenerationGateway {
     private static String imageArea(Object value) {
         var resolution = text(value);
         if (resolution == null) {
-            return "1K";
+            return "4K";
         }
-        return switch (resolution) {
-            case "1080P" -> "1K";
-            case "1.5K", "2K" -> "2K";
-            default -> "1K";
+        var normalized = resolution.toUpperCase(Locale.ROOT);
+        return switch (normalized) {
+            case "1K", "2K", "4K" -> normalized;
+            default -> throw localFailure(
+                    "generation-resolution-unsupported", "当前模型不支持所选图片输出档位。");
         };
     }
 
     private static String imageRatio(Object value) {
         var ratio = text(value);
         if (ratio == null || "自动".equals(ratio) || "auto".equalsIgnoreCase(ratio)) {
-            return null;
+            return "auto";
         }
         if (IMAGE_RATIOS.contains(ratio)) {
             return ratio;
@@ -408,39 +683,80 @@ public class MiniMaxMediaGenerationGateway implements MediaGenerationGateway {
         };
     }
 
-    private static String videoResolution(Object value) {
+    private static String videoResolution(
+            Object value, MiniMaxProvider.VideoCapability capability) {
         var resolution = text(value);
         if (resolution == null) {
-            return "768P";
+            return capability.defaultResolution();
         }
-        return switch (resolution) {
-            case "360P", "540P" -> "480P";
-            case "720P" -> "768P";
-            case "1080P" -> "2K";
-            case "480P", "768P", "2K" -> resolution;
-            default -> "768P";
-        };
+        var normalized = resolution.toUpperCase(Locale.ROOT);
+        if (capability.resolutions().contains(normalized)) {
+            return normalized;
+        }
+        throw localFailure(
+                "generation-resolution-unsupported", "当前模型不支持所选视频分辨率。");
     }
 
-    private static int videoDuration(Object value) {
-        var duration = value instanceof Number number ? number.intValue() : 5;
-        return Math.max(4, Math.min(15, duration));
+    private static int videoDuration(
+            Object value, MiniMaxProvider.VideoCapability capability) {
+        if (value == null) {
+            return capability.defaultDuration();
+        }
+        if (!(value instanceof Number number) || !isIntegral(number)) {
+            throw localFailure("generation-duration-invalid", "视频时长必须是整数。");
+        }
+        var duration = number.intValue();
+        if (duration < capability.minDuration() || duration > capability.maxDuration()) {
+            throw localFailure(
+                    "generation-duration-invalid",
+                    "视频时长必须在 "
+                            + capability.minDuration()
+                            + " 到 "
+                            + capability.maxDuration()
+                            + " 秒之间。");
+        }
+        return duration;
     }
 
-    private static String videoRatio(Object value) {
+    private static String videoRatio(
+            Object value,
+            GenerationTask.Operation operation,
+            MiniMaxProvider.VideoCapability capability) {
+        if (operation == GenerationTask.Operation.FRAME) {
+            return "adaptive";
+        }
         var ratio = text(value);
-        if (ratio == null) {
-            return "16:9";
+        var auto = ratio == null
+                || "自动".equals(ratio)
+                || "auto".equalsIgnoreCase(ratio)
+                || "adaptive".equalsIgnoreCase(ratio);
+        if (operation == GenerationTask.Operation.TEXT) {
+            return auto ? "16:9" : concreteVideoRatio(ratio);
         }
+        if (auto) {
+            return capability.supportsAdaptiveRatio() ? "adaptive" : "16:9";
+        }
+        return concreteVideoRatio(ratio);
+    }
+
+    private static String concreteVideoRatio(String ratio) {
         if (VIDEO_RATIOS.contains(ratio)) {
             return ratio;
         }
         return switch (ratio) {
             case "3:2" -> "4:3";
             case "2:3" -> "3:4";
-            case "自动", "auto" -> "adaptive";
             default -> "16:9";
         };
+    }
+
+    private static MiniMaxProvider.VideoCapability videoCapability(String model) {
+        var capability = MiniMaxProvider.videoCapability(model);
+        if (capability == null) {
+            throw localFailure(
+                    "generation-model-unsupported", "当前模型不支持视频生成。");
+        }
+        return capability;
     }
 
     private static String dataUrl(String contentType, byte[] bytes) {
@@ -486,6 +802,9 @@ public class MiniMaxMediaGenerationGateway implements MediaGenerationGateway {
     private static Failure providerFailure(String code, String message) {
         return new Failure(code, message, true);
     }
+
+    // 图片使用 data URL，视频与音频保存供应商可访问的短期直链。
+    private record InputAsset(String kind, String url) {}
 
     private record ResolvedChannel(AiChannelEntity channel, Map<String, String> credentials) {}
 }

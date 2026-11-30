@@ -1,6 +1,7 @@
 package cn.tolim.pudans.core.creation.provider;
 
 import cn.tolim.pudans.contract.creation.GenerationTask;
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -36,7 +37,8 @@ public interface MediaGenerationGateway {
             String prompt,
             Map<String, Object> settings,
             List<String> inputAssetIds,
-            UUID parentAssetId) {}
+            UUID parentAssetId,
+            String providerVoice) {}
 
     record Submission(
             String providerTaskId,
@@ -61,12 +63,18 @@ public interface MediaGenerationGateway {
             String errorMessage,
             Result result) {}
 
-    record Result(List<Asset> assets) {
+    record Result(List<Asset> assets, Usage usage) {
 
         public Result {
             assets = assets == null ? List.of() : List.copyOf(assets);
         }
+
+        public Result(List<Asset> assets) {
+            this(assets, null);
+        }
     }
+
+    record Usage(String unit, BigDecimal units) {}
 
     record Asset(
             String providerAssetId,

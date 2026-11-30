@@ -4,7 +4,9 @@ import cn.tolim.pudans.contract.creation.GenerationTask;
 import cn.tolim.pudans.contract.storage.StorageFile;
 import cn.tolim.pudans.contract.storage.StoragePolicy;
 import cn.tolim.pudans.contract.storage.StorageRoute;
+import cn.tolim.pudans.core.creation.content.Voices;
 import cn.tolim.pudans.core.creation.provider.MediaGenerationGateway;
+import cn.tolim.pudans.core.creation.provider.GenerationParameterSchema;
 import cn.tolim.pudans.core.storage.StorageRoutes;
 import cn.tolim.pudans.core.storage.StorageTransfer;
 import cn.tolim.pudans.core.storage.upload.StorageWriteRequest;
@@ -70,6 +72,8 @@ public class GenerationTaskPipeline {
 
     private final GenerationTaskAudit audit;
 
+    private final Voices voices;
+
     private Clock clock = Clock.systemUTC();
 
     // 处理单条队列消息，业务状态始终以数据库为准。
@@ -105,6 +109,7 @@ public class GenerationTaskPipeline {
         });
     }
 
+    // 已发出请求的任务走对账，未发出的才允许重新提交。
     private Mono<GenerationTask> continueProcessing(TaskContext context) {
         if (!context.task().providerRequestSent()) {
             if (context.task().status() != GenerationTask.Status.DISPATCHING) {
@@ -118,7 +123,7 @@ public class GenerationTaskPipeline {
             }
             return submit(context);
         }
-        return tasks.routeFor(context.task().modelId())
+        return tasks.routeFor(context.task().mediaType(), context.task().modelId())
                 .flatMap(route -> reconcile(context, route))
                 .onErrorResume(error -> failFromError(
                         context.task(),
@@ -184,9 +189,10 @@ public class GenerationTaskPipeline {
                 }));
     }
 
+    // 解析模型路由失败时把任务落到失败态，避免消息重试空转。
     private Mono<GenerationTask> submit(TaskContext context) {
         return tasks
-                .routeFor(context.task().modelId())
+                .routeFor(context.task().mediaType(), context.task().modelId())
                 .map(route -> new RouteResolution(route, null))
                 .onErrorResume(error -> failFromError(
                                 context.task(),
@@ -200,8 +206,26 @@ public class GenerationTaskPipeline {
                         : submitWithRoute(context, resolution.route()));
     }
 
+    // 构造供应商请求失败时按未发送处理，允许后续重试。
     private Mono<GenerationTask> submitWithRoute(
             TaskContext context, GenerationTasks.Route route) {
+        return request(context.task(), context.attempt(), route)
+                .map(request -> new RequestResolution(request, null))
+                .onErrorResume(error -> failFromError(
+                                context.task(),
+                                context.attempt(),
+                                error,
+                                false,
+                                context.task().providerTaskId())
+                        .map(failed -> new RequestResolution(null, failed)))
+                .flatMap(resolution -> resolution.request() == null
+                        ? Mono.just(resolution.failure())
+                        : submitWithRequest(context, route, resolution.request()));
+    }
+
+    // 发送前先落标记，成功后才确认运行态，崩溃后可对账。
+    private Mono<GenerationTask> submitWithRequest(
+            TaskContext context, GenerationTasks.Route route, MediaGenerationGateway.Request request) {
         return tasks
                 .markProviderRequestStarted(context.task().id())
                 .switchIfEmpty(Mono.defer(() -> tasks
@@ -214,7 +238,6 @@ public class GenerationTaskPipeline {
                     if (started.terminal()) {
                         return Mono.just(started);
                     }
-                    var request = request(started, context.attempt(), route);
                     return route
                             .gateway()
                             .submit(request)
@@ -233,8 +256,51 @@ public class GenerationTaskPipeline {
                 });
     }
 
-    private MediaGenerationGateway.Request request(
+    // 语音请求先把平台音色换成供应商音色，再组装请求。
+    private Mono<MediaGenerationGateway.Request> request(
             GenerationTask task, GenerationTask.Attempt attempt, GenerationTasks.Route route) {
+        if (task.mediaType() == GenerationTask.MediaType.AUDIO
+                && task.operation() == GenerationTask.Operation.SPEECH) {
+            return providerVoice(task)
+                    .map(providerVoice -> request(task, attempt, route, providerVoice));
+        }
+        return Mono.just(request(task, attempt, route, null));
+    }
+
+    // 平台音色标识必须解析成供应商音色后才能提交，不能直接透传。
+    private Mono<String> providerVoice(GenerationTask task) {
+        var settings = task.settings() == null ? Map.<String, Object>of() : task.settings();
+        var value = settings.get(GenerationParameterSchema.VOICE_ID);
+        if (value == null) {
+            return Mono.error(new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "generation-voice-required",
+                    "语音生成需要明确的音色标识。"));
+        }
+        UUID voiceId;
+        try {
+            voiceId = UUID.fromString(value.toString().trim());
+        } catch (IllegalArgumentException error) {
+            return Mono.error(new ApiException(
+                    HttpStatus.BAD_REQUEST, "voice-id-invalid", "音色标识无效。"));
+        }
+        var identity = new RequestIdentity(task.ownerId(), task.workspaceId());
+        return voices
+                .requireUsableForSpeech(identity, voiceId)
+                .map(voice -> voice.providerVoiceId())
+                .filter(StringUtils::hasText)
+                .switchIfEmpty(Mono.error(new ApiException(
+                        HttpStatus.CONFLICT,
+                        "voice-provider-voice-missing",
+                        "音色缺少厂商音色标识，无法用于语音生成。")));
+    }
+
+    // 纯请求组装不访问数据库，便于测试和复用。
+    private static MediaGenerationGateway.Request request(
+            GenerationTask task,
+            GenerationTask.Attempt attempt,
+            GenerationTasks.Route route,
+            String providerVoice) {
         var profile = route.profile();
         return new MediaGenerationGateway.Request(
                 task.ownerId(),
@@ -250,7 +316,8 @@ public class GenerationTaskPipeline {
                 task.prompt(),
                 task.settings(),
                 task.inputAssetIds(),
-                task.parentAssetId());
+                task.parentAssetId(),
+                providerVoice);
     }
 
     private Mono<GenerationTask> accept(
@@ -343,6 +410,7 @@ public class GenerationTaskPipeline {
                                 lookup(route, reference, remainingAttempts - 1)));
     }
 
+    // 供应商阶段映射为本地状态，成功结果进入归档。
     private Mono<GenerationTask> applyProviderState(
             GenerationTask task,
             GenerationTask.Attempt attempt,
@@ -367,15 +435,19 @@ public class GenerationTaskPipeline {
                     .flatMap(running -> running.terminal()
                             ? Mono.just(running)
                             : archive(running, attempt, state));
-            case FAILED -> failTask(
-                    withProviderReference(task, providerTaskId),
-                    attempt,
-                    state.errorCode() == null ? "generation-provider-failed" : state.errorCode(),
-                    state.errorMessage() == null ? "供应商任务执行失败。" : state.errorMessage(),
-                    true,
-                    providerTaskId);
-            case CANCELLED -> cancelTask(
-                    withProviderReference(task, providerTaskId), attempt, false);
+            case FAILED -> archivePartial(withProviderReference(task, providerTaskId), state)
+                    .then(Mono.defer(() -> failTask(
+                            withProviderReference(task, providerTaskId),
+                            attempt,
+                            state.errorCode() == null
+                                    ? "generation-provider-failed"
+                                    : state.errorCode(),
+                            state.errorMessage() == null ? "供应商任务执行失败。" : state.errorMessage(),
+                            true,
+                            providerTaskId)));
+            case CANCELLED -> archivePartial(withProviderReference(task, providerTaskId), state)
+                    .then(Mono.defer(() -> cancelTask(
+                            withProviderReference(task, providerTaskId), attempt, false)));
             case UNKNOWN -> failTask(
                     withProviderReference(task, providerTaskId),
                     attempt,
@@ -470,6 +542,7 @@ public class GenerationTaskPipeline {
         });
     }
 
+    // 成功结果先下载再登记资产，失败时保留已归档文件。
     private Mono<GenerationTask> archive(
             GenerationTask task,
             GenerationTask.Attempt attempt,
@@ -498,6 +571,18 @@ public class GenerationTaskPipeline {
                         state.providerTaskId());
             }
         }
+        var displayable = providerAssets.stream()
+                .filter(asset -> displayableContentType(asset.contentType()))
+                .toList();
+        if (displayable.isEmpty()) {
+            return failTask(
+                    task,
+                    attempt,
+                    "generation-provider-result-invalid",
+                    "供应商结果不包含可展示的媒体内容。",
+                    true,
+                    state.providerTaskId());
+        }
         return tasks
                 .archivedFiles(task)
                 .flatMap(existing -> storageRoutes
@@ -505,7 +590,7 @@ public class GenerationTaskPipeline {
                         .flatMap(policy -> enterDownloading(task)
                                 .flatMap(downloading -> enterArchiving(downloading)
                                         .flatMap(archiving -> archiveAssets(
-                                                        archiving, policy, providerAssets, existing)
+                                                        archiving, policy, displayable, existing)
                                                 .flatMap(files -> register(archiving, files)
                                                         .flatMap(assetIds -> tasks
                                                                 .find(archiving.id())
@@ -517,6 +602,29 @@ public class GenerationTaskPipeline {
                                                                         assetIds))))))))
                 .onErrorResume(error -> failFromError(
                         task, attempt, error, true, state.providerTaskId()));
+    }
+
+    // 失败或取消时保留供应商已返回的过程产物，供探索聚合展示。
+    private Mono<GenerationTask> archivePartial(
+            GenerationTask task, MediaGenerationGateway.State state) {
+        var result = state.result();
+        var assets = result == null ? List.<MediaGenerationGateway.Asset>of() : result.assets();
+        var valid = assets.stream()
+                .filter(GenerationTaskPipeline::displayable)
+                .toList();
+        if (valid.isEmpty()) {
+            return Mono.just(task);
+        }
+        return tasks
+                .archivedFiles(task)
+                .flatMap(existing -> storageRoutes
+                        .resolve(StorageRoute.Purpose.CREATION_RESULT)
+                        .flatMap(policy -> archiveAssets(task, policy, valid, existing)
+                                .flatMap(files -> register(task, files).thenReturn(task))))
+                .onErrorResume(error -> {
+                    log.warn("生成任务过程产物归档失败：task={}", task.id(), error);
+                    return Mono.just(task);
+                });
     }
 
     private Mono<GenerationTask> enterDownloading(GenerationTask task) {
@@ -565,6 +673,7 @@ public class GenerationTaskPipeline {
                 .collectList();
     }
 
+    // 同一供应商资产只归档一次，重复消息直接复用。
     private Mono<StorageFile> archiveAsset(
             GenerationTask task,
             StoragePolicy policy,
@@ -579,10 +688,14 @@ public class GenerationTaskPipeline {
             return Mono.just(archived.get());
         }
         var contentType = normalizedContentType(asset.contentType(), task.mediaType());
+        var mediaType = GenerationTask.MediaType.fromContentType(contentType)
+                .orElse(task.mediaType());
         var originalName = originalName(task, asset, indexed.index(), contentType);
         var attributes = new LinkedHashMap<String, String>();
         attributes.put("generationTaskId", task.id().toString());
-        attributes.put("mediaType", task.mediaType().getCode());
+        attributes.put("mediaType", mediaType.getCode());
+        // 归档媒体默认可公开展示，探索聚合依赖该标记。
+        attributes.put("artifactStatus", "displayable");
         attributes.put("providerAssetId", asset.providerAssetId());
         if (StringUtils.hasText(task.providerTaskId())) {
             attributes.put("providerTaskId", task.providerTaskId());
@@ -627,6 +740,7 @@ public class GenerationTaskPipeline {
                         : Mono.just(List.copyOf(ids)));
     }
 
+    // 成功终态与事件一并完成，前端轮询可立即看到结果。
     private Mono<GenerationTask> succeed(
             GenerationTask task,
             GenerationTask.Attempt attempt,
@@ -644,7 +758,9 @@ public class GenerationTaskPipeline {
                     data.put("status", completed.status().getCode());
                     data.put("resultAssetIds", completed.resultAssetIds());
                     data.put("storageFileCount", files.size());
-                    data.put("registrationState", resultAssetIds.isEmpty() ? "pending-p4" : "registered");
+                    data.put(
+                            "registrationState",
+                            resultAssetIds.isEmpty() ? "registration-pending" : "registered");
                     audit.completed(completed, files.size(), !resultAssetIds.isEmpty());
                     return events
                             .publish(completed, GenerationTaskEvents.TASK_RESULT, data)
@@ -683,6 +799,7 @@ public class GenerationTaskPipeline {
                 });
     }
 
+    // 未发送或不需要远端取消时直接跳过。
     private Mono<Optional<String>> providerCancel(
             GenerationTask task,
             GenerationTask.Attempt attempt,
@@ -690,7 +807,7 @@ public class GenerationTaskPipeline {
         if (!callProvider || !task.providerRequestSent()) {
             return Mono.just(Optional.empty());
         }
-        return tasks.routeFor(task.modelId())
+        return tasks.routeFor(task.mediaType(), task.modelId())
                 .flatMap(route -> route
                         .gateway()
                         .cancel(tasks.reference(task, route.profile(), attempt))
@@ -886,12 +1003,31 @@ public class GenerationTaskPipeline {
         return policy.getMetadata().getName();
     }
 
+    // 供应商未给类型时按媒体类型推断，保证下载可识别。
     private static String normalizedContentType(
             String requested, GenerationTask.MediaType mediaType) {
         if (StringUtils.hasText(requested)) {
             return requested;
         }
-        return mediaType == GenerationTask.MediaType.VIDEO ? "video/mp4" : "image/png";
+        return switch (mediaType) {
+            case VIDEO -> "video/mp4";
+            case AUDIO -> "audio/mpeg";
+            case IMAGE -> "image/png";
+        };
+    }
+
+    // 过程素材只保留可展示媒体，非媒体内容不得进入探索聚合。
+    private static boolean displayable(MediaGenerationGateway.Asset asset) {
+        return asset != null
+                && StringUtils.hasText(asset.providerAssetId())
+                && asset.body() != null
+                && displayableContentType(asset.contentType());
+    }
+
+    // 未知类型不进入探索聚合，避免前端无法渲染。
+    private static boolean displayableContentType(String contentType) {
+        return !StringUtils.hasText(contentType)
+                || GenerationTask.MediaType.fromContentType(contentType).isPresent();
     }
 
     private static String originalName(
@@ -935,6 +1071,7 @@ public class GenerationTaskPipeline {
                 : normalized.substring(0, maxLength);
     }
 
+    // 从 MIME 推断扩展名，保证下载文件名可用。
     private static String extension(String contentType) {
         var type = contentType == null ? "" : contentType.toLowerCase();
         var separator = type.indexOf('/');
@@ -944,6 +1081,9 @@ public class GenerationTaskPipeline {
             extension = extension.substring(0, parameter);
         }
         extension = extension.replaceAll("[^a-z0-9]+", "");
+        if ("mpeg".equals(extension) && type.startsWith("audio/mpeg")) {
+            return "mp3";
+        }
         if ("jpeg".equals(extension)) {
             return "jpg";
         }
@@ -992,4 +1132,7 @@ public class GenerationTaskPipeline {
 
     private record SubmissionResult(
             MediaGenerationGateway.Submission submission, GenerationTask failure) {}
+
+    private record RequestResolution(
+            MediaGenerationGateway.Request request, GenerationTask failure) {}
 }

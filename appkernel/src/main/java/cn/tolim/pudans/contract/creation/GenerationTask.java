@@ -5,7 +5,9 @@ import java.time.Instant;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 public record GenerationTask(
@@ -90,7 +92,8 @@ public record GenerationTask(
 
     public enum MediaType {
         IMAGE("image"),
-        VIDEO("video");
+        VIDEO("video"),
+        AUDIO("audio");
 
         private final String code;
 
@@ -112,6 +115,22 @@ public record GenerationTask(
             }
             throw new IllegalArgumentException("unsupported media type: " + code);
         }
+
+        // 按 MIME 类型识别可展示媒体，未知类型返回空。
+        public static Optional<MediaType> fromContentType(String contentType) {
+            if (contentType == null || contentType.isBlank()) {
+                return Optional.empty();
+            }
+            var normalized = contentType.trim().toLowerCase(Locale.ROOT);
+            var separator = normalized.indexOf('/');
+            var type = separator < 0 ? normalized : normalized.substring(0, separator);
+            for (var value : values()) {
+                if (value.code.equals(type)) {
+                    return Optional.of(value);
+                }
+            }
+            return Optional.empty();
+        }
     }
 
     public enum Operation {
@@ -119,6 +138,7 @@ public record GenerationTask(
         REFERENCE("reference"),
         FRAME("frame"),
         EDIT("edit"),
+        SPEECH("speech"),
         MOTION("motion"),
         CONTINUE("continue"),
         UPSCALE("upscale"),
