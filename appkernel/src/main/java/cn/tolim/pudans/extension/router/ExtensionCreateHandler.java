@@ -7,11 +7,11 @@ import cn.tolim.pudans.extension.contract.Scheme;
 import cn.tolim.pudans.extension.contract.Unstructured;
 import cn.tolim.pudans.core.rbac.BuiltinEntityPolicy;
 import cn.tolim.pudans.extension.router.ExtensionRouterFunctionFactory.CreateHandler;
-import java.net.URI;
 import org.springframework.http.MediaType;
 import org.springframework.web.reactive.function.server.ServerRequest;
 import org.springframework.web.reactive.function.server.ServerResponse;
 import org.springframework.web.server.ServerWebInputException;
+import org.springframework.web.util.UriComponentsBuilder;
 import reactor.core.publisher.Mono;
 
 class ExtensionCreateHandler implements CreateHandler {
@@ -42,8 +42,11 @@ class ExtensionCreateHandler implements CreateHandler {
                             .then(Mono.defer(() -> client.create(unstructured)));
                 })
                 .flatMap(createdExt -> client.get(scheme.type(), createdExt.getMetadata().getName()))
-                .flatMap(createdExt -> ServerResponse.created(URI.create(
-                                pathPattern() + "/" + createdExt.getMetadata().getName()))
+                .flatMap(createdExt -> ServerResponse.created(UriComponentsBuilder.fromPath(pathPattern())
+                                .pathSegment(createdExt.getMetadata().getName())
+                                .build()
+                                .encode()
+                                .toUri())
                         .contentType(MediaType.APPLICATION_JSON)
                         .bodyValue(createdExt));
     }

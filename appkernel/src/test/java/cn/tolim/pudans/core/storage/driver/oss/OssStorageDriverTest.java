@@ -2,10 +2,12 @@ package cn.tolim.pudans.core.storage.driver.oss;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -20,9 +22,12 @@ import cn.tolim.pudans.core.storage.driver.MultipartStorageDriver.StorageMultipa
 import cn.tolim.pudans.core.storage.driver.MultipartStorageDriver.UploadedPart;
 import cn.tolim.pudans.core.storage.driver.StorageCapability;
 import com.aliyun.oss.OSS;
+import com.aliyun.oss.model.CompleteMultipartUploadRequest;
 import com.aliyun.oss.model.InitiateMultipartUploadRequest;
 import com.aliyun.oss.model.InitiateMultipartUploadResult;
 import com.aliyun.oss.model.ListPartsRequest;
+import com.aliyun.oss.model.ObjectMetadata;
+import com.aliyun.oss.model.PartETag;
 import com.aliyun.oss.model.PartListing;
 import com.aliyun.oss.model.PartSummary;
 import com.aliyun.oss.model.SetBucketCORSRequest;
@@ -104,6 +109,29 @@ class OssStorageDriverTest {
                 .block();
 
         assertThat(parts).extracting(UploadedPart::partNumber).containsExactly(1, 1001);
+    }
+
+    @Test
+    void completesMultipartWithSortablePartList() {
+        var metadata = new ObjectMetadata();
+        metadata.setContentLength(10);
+        when(client.getObjectMetadata("bucket", "key")).thenReturn(metadata);
+        doAnswer(invocation -> {
+                    var request = invocation.getArgument(0, CompleteMultipartUploadRequest.class);
+                    request.getPartETags().sort(Comparator.comparingInt(PartETag::getPartNumber));
+                    return null;
+                })
+                .when(client)
+                .completeMultipartUpload(any(CompleteMultipartUploadRequest.class));
+
+        var object = driver
+                .completeMultipart(
+                        new NativeMultipartUpload("upload-1", "key", 8L * 1024L * 1024L),
+                        List.of(new UploadedPart(2, "e2", 5), new UploadedPart(1, "e1", 5)))
+                .block();
+
+        assertThat(object).isNotNull();
+        assertThat(object.size()).isEqualTo(10);
     }
 
     @Test

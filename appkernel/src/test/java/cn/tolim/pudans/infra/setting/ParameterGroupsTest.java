@@ -9,9 +9,13 @@ import static org.mockito.Mockito.when;
 import cn.tolim.pudans.extension.contract.ConfigMap;
 import cn.tolim.pudans.extension.contract.Metadata;
 import cn.tolim.pudans.extension.contract.ReactiveExtensionClient;
+import cn.tolim.pudans.contract.storage.StoragePolicy;
+import cn.tolim.pudans.infra.contract.ParameterSetting;
 import cn.tolim.pudans.infra.exception.RequestBodyValidationException;
+import cn.tolim.pudans.infra.properties.PudansProperties;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.HashMap;
 import java.util.HexFormat;
@@ -49,6 +53,8 @@ class ParameterGroupsTest {
 
     private ParameterGroups service;
 
+    private PudansProperties properties;
+
     @BeforeEach
     void setUp() {
         var validator = new LocalValidatorFactoryBean();
@@ -62,7 +68,9 @@ class ParameterGroupsTest {
         lenient()
                 .when(secretCipher.decrypt(anyString()))
                 .thenAnswer(invocation -> invocation.getArgument(0, String.class).replaceFirst("^enc:", ""));
-        service = new ParameterGroups(fetcher, client, eventPublisher, validator, secretCipher);
+        properties = new PudansProperties();
+        properties.setWorkDir(Path.of("build", "test-workdir").toAbsolutePath());
+        service = new ParameterGroups(fetcher, client, eventPublisher, validator, secretCipher, properties);
     }
 
     @Test
@@ -267,6 +275,87 @@ class ParameterGroupsTest {
     }
 
     @Test
+    void storageGroupReturnsTheServerWorkDir() {
+        when(fetcher.fetch(ParameterSetting.Storage.GROUP, ObjectNode.class))
+                .thenReturn(Mono.just(objectNode("{\"trashRetentionDays\":30}")));
+
+        StepVerifier.create(service.getGroup(ParameterSetting.Storage.GROUP))
+                .assertNext(node -> assertThat(node.get("workDir").asString())
+                        .isEqualTo(properties.getWorkDir().toAbsolutePath().normalize().toString()))
+                .verifyComplete();
+    }
+
+    @Test
+    void storageUpdateDropsTheClientWorkDir() {
+        var configMap = configMap();
+        when(fetcher.getConfigMap()).thenReturn(Mono.just(configMap));
+        when(fetcher.fetch(ParameterSetting.Storage.GROUP, ObjectNode.class))
+                .thenReturn(Mono.just(objectNode("{\"trashRetentionDays\":30}")));
+        when(client.update(any(ConfigMap.class))).thenReturn(Mono.just(configMap));
+
+        StepVerifier.create(service.updateGroup(
+                        ParameterSetting.Storage.GROUP,
+                        objectNode("{\"workDir\":\"C:\\\\forged\",\"trashRetentionDays\":7}")))
+                .assertNext(result -> assertThat(result).isNotNull())
+                .verifyComplete();
+
+        var stored = read(configMap.getData().get(ParameterSetting.Storage.GROUP));
+        assertThat(stored.has("workDir")).isFalse();
+        assertThat(stored.get("trashRetentionDays").asInt()).isEqualTo(7);
+    }
+
+    @Test
+    void storageUpdateRejectsAMissingDefaultPolicy() {
+        var configMap = configMap();
+        when(fetcher.getConfigMap()).thenReturn(Mono.just(configMap));
+        when(fetcher.fetch(ParameterSetting.Storage.GROUP, ObjectNode.class))
+                .thenReturn(Mono.just(objectNode("{\"trashRetentionDays\":30}")));
+        when(client.fetch(StoragePolicy.class, "missing")).thenReturn(Mono.empty());
+
+        StepVerifier.create(service.updateGroup(
+                        ParameterSetting.Storage.GROUP,
+                        objectNode("{\"defaultStoragePolicy\":\"missing\"}")))
+                .expectError(ServerWebInputException.class)
+                .verify();
+    }
+
+    @Test
+    void storageUpdateRejectsANotReadyDefaultPolicy() {
+        var configMap = configMap();
+        when(fetcher.getConfigMap()).thenReturn(Mono.just(configMap));
+        when(fetcher.fetch(ParameterSetting.Storage.GROUP, ObjectNode.class))
+                .thenReturn(Mono.just(objectNode("{\"trashRetentionDays\":30}")));
+        when(client.fetch(StoragePolicy.class, "local"))
+                .thenReturn(Mono.just(storagePolicy("local", false)));
+
+        StepVerifier.create(service.updateGroup(
+                        ParameterSetting.Storage.GROUP,
+                        objectNode("{\"defaultStoragePolicy\":\"local\"}")))
+                .expectError(ServerWebInputException.class)
+                .verify();
+    }
+
+    @Test
+    void storageUpdateAcceptsAReadyDefaultPolicy() {
+        var configMap = configMap();
+        when(fetcher.getConfigMap()).thenReturn(Mono.just(configMap));
+        when(fetcher.fetch(ParameterSetting.Storage.GROUP, ObjectNode.class))
+                .thenReturn(Mono.just(objectNode("{\"trashRetentionDays\":30}")));
+        when(client.fetch(StoragePolicy.class, "local"))
+                .thenReturn(Mono.just(storagePolicy("local", true)));
+        when(client.update(any(ConfigMap.class))).thenReturn(Mono.just(configMap));
+
+        StepVerifier.create(service.updateGroup(
+                        ParameterSetting.Storage.GROUP,
+                        objectNode("{\"defaultStoragePolicy\":\"local\"}")))
+                .assertNext(result -> assertThat(result).isNotNull())
+                .verifyComplete();
+
+        var stored = read(configMap.getData().get(ParameterSetting.Storage.GROUP));
+        assertThat(stored.get("defaultStoragePolicy").asString()).isEqualTo("local");
+    }
+
+    @Test
     void authenticationUpdateRestoresMaskedNestedSecretsAndEncryptsNewOnes() {
         var configMap = configMap();
         configMap.getData()
@@ -348,6 +437,17 @@ class ParameterGroupsTest {
         configMap.setMetadata(metadata);
         configMap.setData(new HashMap<>());
         return configMap;
+    }
+
+    private static StoragePolicy storagePolicy(String name, boolean ready) {
+        var policy = new StoragePolicy();
+        var metadata = new Metadata();
+        metadata.setName(name);
+        policy.setMetadata(metadata);
+        var status = new StoragePolicy.Status();
+        status.setReady(ready);
+        policy.setStatus(status);
+        return policy;
     }
 
     private static ObjectNode objectNode(String json) {

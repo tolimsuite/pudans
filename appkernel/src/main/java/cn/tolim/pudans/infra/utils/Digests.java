@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Objects;
 import javax.crypto.Mac;
@@ -68,10 +69,24 @@ public final class Digests {
         if (key == null || key.isBlank()) {
             return sha256Hex(value);
         }
+        return HEX.formatHex(hmacSha256(key, value));
+    }
+
+    // 返回 HMAC-SHA256 的 Base64 编码，供飞书签名等场景使用。
+    public static String hmacSha256Base64(String key, String value) {
+        if (key == null || key.isBlank()) {
+            throw new IllegalArgumentException("签名密钥不能为空。");
+        }
+        Objects.requireNonNull(value, "摘要内容不能为空");
+        return Base64.getEncoder().encodeToString(hmacSha256(key, value));
+    }
+
+    // 复用同一套 Mac 初始化与异常映射。
+    private static byte[] hmacSha256(String key, String value) {
         try {
             var mac = Mac.getInstance(HMAC_SHA_256);
             mac.init(new SecretKeySpec(key.getBytes(StandardCharsets.UTF_8), HMAC_SHA_256));
-            return HEX.formatHex(mac.doFinal(value.getBytes(StandardCharsets.UTF_8)));
+            return mac.doFinal(value.getBytes(StandardCharsets.UTF_8));
         } catch (Exception e) {
             throw new IllegalStateException("无法使用主密钥进行签名", e);
         }

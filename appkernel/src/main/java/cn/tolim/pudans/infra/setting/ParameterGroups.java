@@ -4,8 +4,10 @@ import cn.tolim.pudans.infra.utils.SettingUtils;
 
 import cn.tolim.pudans.extension.contract.ConfigMap;
 import cn.tolim.pudans.extension.contract.ReactiveExtensionClient;
+import cn.tolim.pudans.contract.storage.StoragePolicy;
 import cn.tolim.pudans.infra.contract.ParameterSetting;
 import cn.tolim.pudans.infra.exception.RequestBodyValidationException;
+import cn.tolim.pudans.infra.properties.PudansProperties;
 import cn.tolim.pudans.infra.utils.Digests;
 import java.time.Duration;
 import java.util.HashMap;
@@ -62,18 +64,22 @@ public class ParameterGroups {
 
     private final ParameterSettingSecretCipher secretCipher;
 
+    private final PudansProperties properties;
+
     // 注入配置读写、校验与加解密依赖。
     public ParameterGroups(
             ParameterSettingFetcher fetcher,
             ReactiveExtensionClient client,
             ApplicationEventPublisher eventPublisher,
             @Qualifier("webFluxValidator") Validator validator,
-            ParameterSettingSecretCipher secretCipher) {
+            ParameterSettingSecretCipher secretCipher,
+            PudansProperties properties) {
         this.fetcher = fetcher;
         this.client = client;
         this.eventPublisher = eventPublisher;
         this.validator = validator;
         this.secretCipher = secretCipher;
+        this.properties = properties;
     }
 
     // 判断参数组是否受支持，包括历史组名。
@@ -97,6 +103,9 @@ public class ParameterGroups {
                     if (ParameterSetting.Site.GROUP.equals(group)) {
                         node.put("announcementVersion", announcementVersion(SettingUtils.text(node, "siteAnnouncement")));
                     }
+                    if (ParameterSetting.Storage.GROUP.equals(group)) {
+                        node.put("workDir", workDir());
+                    }
                     ParameterSettingSensitiveFields.mask(node, group);
                     if (ParameterSetting.Authentication.GROUP.equals(group)) {
                         AuthenticationSettingSecrets.mask(node);
@@ -115,6 +124,9 @@ public class ParameterGroups {
                 .map(node -> {
                     if (ParameterSetting.Site.GROUP.equals(group)) {
                         node.put("announcementVersion", announcementVersion(SettingUtils.text(node, "siteAnnouncement")));
+                    }
+                    if (ParameterSetting.Storage.GROUP.equals(group)) {
+                        node.put("workDir", workDir());
                     }
                     ParameterSettingSensitiveFields.mask(node, group);
                     if (ParameterSetting.Authentication.GROUP.equals(group)) {
@@ -189,6 +201,7 @@ public class ParameterGroups {
         return fetcher.fetch(group, ObjectNode.class)
                 .switchIfEmpty(Mono.fromSupplier(JsonMapper.shared()::createObjectNode))
                 .map(defaults -> merge(defaults, persisted))
+                .flatMap(effective -> validateStorageDefault(group, effective).thenReturn(effective))
                 .map(effective -> {
                     applyComputedValues(group, persisted, effective, existing, incoming);
                     ParameterSettingSensitiveFields.restoreMasked(persisted, existing, group);
@@ -211,6 +224,35 @@ public class ParameterGroups {
                         .thenReturn(new UpdateResult(restart)));
     }
 
+    // 默认存储策略必须存在且就绪，避免保存后生成结果无法落盘。
+    private Mono<Void> validateStorageDefault(String group, ObjectNode effective) {
+        if (!ParameterSetting.Storage.GROUP.equals(group)) {
+            return Mono.empty();
+        }
+        var policyName = SettingUtils.text(effective, "defaultStoragePolicy");
+        if (!StringUtils.hasText(policyName)) {
+            return Mono.empty();
+        }
+        return client.fetch(StoragePolicy.class, policyName)
+                .switchIfEmpty(Mono.error(new ServerWebInputException(
+                        "默认存储策略不存在：" + policyName + "。")))
+                .flatMap(policy -> {
+                    if (policy.getStatus() != null && policy.getStatus().isReady()) {
+                        return Mono.empty();
+                    }
+                    var detail = policy.getStatus() == null || !StringUtils.hasText(policy.getStatus().getMessage())
+                            ? "策略尚未就绪。"
+                            : policy.getStatus().getMessage();
+                    return Mono.error(new ServerWebInputException(
+                            "默认存储策略不可用：" + detail));
+                });
+    }
+
+    // 返回部署配置的工作目录，供设置页只读展示。
+    private String workDir() {
+        return properties.getWorkDir().toAbsolutePath().normalize().toString();
+    }
+
     // 写入公告版本与站点标识等派生字段。
     private void applyComputedValues(
             String group,
@@ -225,6 +267,10 @@ public class ParameterGroups {
         }
         if (ParameterSetting.Server.GROUP.equals(group)) {
             applySiteId(persisted, effective, existing, incoming);
+        }
+        if (ParameterSetting.Storage.GROUP.equals(group)) {
+            persisted.remove("workDir");
+            effective.put("workDir", workDir());
         }
     }
 

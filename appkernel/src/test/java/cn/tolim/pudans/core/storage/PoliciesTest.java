@@ -3,7 +3,9 @@ package cn.tolim.pudans.core.storage;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
@@ -19,7 +21,9 @@ import cn.tolim.pudans.extension.contract.ListOptions;
 import cn.tolim.pudans.extension.contract.Metadata;
 import cn.tolim.pudans.extension.contract.ReactiveExtensionClient;
 import cn.tolim.pudans.core.storage.driver.StorageTestResult;
+import cn.tolim.pudans.infra.contract.ParameterSetting;
 import cn.tolim.pudans.infra.exception.ApiException;
+import cn.tolim.pudans.infra.setting.ParameterSettingFetcher;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
@@ -29,11 +33,17 @@ class PoliciesTest {
     @Mock
     ReactiveExtensionClient client;
 
+    @Mock
+    ParameterSettingFetcher settings;
+
     private Policies service;
 
     @BeforeEach
     void setUp() {
-        service = new Policies(client);
+        lenient()
+                .when(settings.fetch(anyString(), eq(ParameterSetting.Storage.class)))
+                .thenReturn(Mono.empty());
+        service = new Policies(client, settings);
     }
 
     @Test
@@ -56,6 +66,55 @@ class PoliciesTest {
                 .isInstanceOf(ApiException.class)
                 .satisfies(error -> assertThat(((ApiException) error).getCode())
                         .isEqualTo("storage-policy-default-missing"));
+    }
+
+    @Test
+    void prefersTheConfiguredDefaultPolicy() {
+        when(settings.fetch(eq(ParameterSetting.Storage.GROUP), eq(ParameterSetting.Storage.class)))
+                .thenReturn(Mono.just(storage("p2")));
+        when(client.fetch(StoragePolicy.class, "p2")).thenReturn(Mono.just(policy("p2", true, false)));
+
+        var result = service.defaultPolicy().block();
+
+        assertThat(result).isNotNull();
+        assertThat(result.getMetadata().getName()).isEqualTo("p2");
+    }
+
+    @Test
+    void rejectsAMissingConfiguredDefaultPolicy() {
+        when(settings.fetch(eq(ParameterSetting.Storage.GROUP), eq(ParameterSetting.Storage.class)))
+                .thenReturn(Mono.just(storage("missing")));
+        when(client.fetch(StoragePolicy.class, "missing")).thenReturn(Mono.empty());
+
+        assertThatThrownBy(() -> service.defaultPolicy().block())
+                .isInstanceOf(ApiException.class)
+                .satisfies(error -> assertThat(((ApiException) error).getCode())
+                        .isEqualTo("storage-policy-default-missing"));
+    }
+
+    @Test
+    void rejectsANotReadyConfiguredDefaultPolicy() {
+        when(settings.fetch(eq(ParameterSetting.Storage.GROUP), eq(ParameterSetting.Storage.class)))
+                .thenReturn(Mono.just(storage("p2")));
+        when(client.fetch(StoragePolicy.class, "p2")).thenReturn(Mono.just(policy("p2", false, false)));
+
+        assertThatThrownBy(() -> service.defaultPolicy().block())
+                .isInstanceOf(ApiException.class)
+                .satisfies(error -> assertThat(((ApiException) error).getCode())
+                        .isEqualTo("storage-policy-default-not-ready"));
+    }
+
+    @Test
+    void fallsBackToTheFlaggedPolicyWhenNoDefaultIsConfigured() {
+        when(settings.fetch(eq(ParameterSetting.Storage.GROUP), eq(ParameterSetting.Storage.class)))
+                .thenReturn(Mono.just(new ParameterSetting.Storage()));
+        when(client.listAll(eq(StoragePolicy.class), any(ListOptions.class), any(Sort.class)))
+                .thenReturn(Flux.just(policy("p1", true, true)));
+
+        var result = service.defaultPolicy().block();
+
+        assertThat(result).isNotNull();
+        assertThat(result.getMetadata().getName()).isEqualTo("p1");
     }
 
     @Test
@@ -95,5 +154,11 @@ class PoliciesTest {
         status.setReady(ready);
         policy.setStatus(status);
         return policy;
+    }
+
+    private static ParameterSetting.Storage storage(String defaultPolicy) {
+        var storage = new ParameterSetting.Storage();
+        storage.setDefaultStoragePolicy(defaultPolicy);
+        return storage;
     }
 }

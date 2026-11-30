@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
@@ -236,9 +237,9 @@ public class ObsStorageDriver implements StorageDriver, MultipartStorageDriver, 
     @Override
     public Mono<StorageObject> completeMultipart(NativeMultipartUpload upload, List<UploadedPart> parts) {
         return Mono.fromCallable(() -> {
-                    var tags = parts.stream()
-                            .map(part -> new PartEtag(part.etag(), part.partNumber()))
-                            .toList();
+                    // OBS SDK 会就地排序分片列表，必须传入可变集合。
+                    var tags = new ArrayList<PartEtag>(parts.size());
+                    parts.forEach(part -> tags.add(new PartEtag(part.etag(), part.partNumber())));
                     client.completeMultipartUpload(new CompleteMultipartUploadRequest(
                             bucket(), upload.key(), upload.uploadId(), tags));
                     return statBlocking(upload.key());
