@@ -329,6 +329,7 @@ CREATE TABLE IF NOT EXISTS ai_price_rules (
         'image',
         'video_second',
         'audio_second',
+        'tts_character',
         'megapixel'
     )),
     CHECK (input_coefficient >= 0),
@@ -492,6 +493,7 @@ CREATE TABLE IF NOT EXISTS agent_sessions (
     title VARCHAR(512),
     profile VARCHAR(128),
     default_model_id UUID REFERENCES ai_models (id),
+    project_id UUID,
     status VARCHAR(32) NOT NULL DEFAULT 'active',
     last_message_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -505,6 +507,31 @@ CREATE INDEX IF NOT EXISTS idx_agent_sessions_owner_workspace
 @
 CREATE INDEX IF NOT EXISTS idx_agent_sessions_last_message
     ON agent_sessions (last_message_at DESC) WHERE last_message_at IS NOT NULL;
+@
+ALTER TABLE agent_sessions ADD COLUMN IF NOT EXISTS project_id UUID;
+@
+CREATE INDEX IF NOT EXISTS idx_agent_sessions_project
+    ON agent_sessions (project_id, updated_at DESC) WHERE project_id IS NOT NULL;
+@
+CREATE TABLE IF NOT EXISTS agent_projects (
+    id UUID NOT NULL PRIMARY KEY,
+    owner_id VARCHAR(255) NOT NULL,
+    workspace_id VARCHAR(255) NOT NULL,
+    name VARCHAR(255) NOT NULL,
+    description TEXT,
+    asset_ids_jsonb JSONB NOT NULL DEFAULT '[]'::jsonb,
+    status VARCHAR(32) NOT NULL DEFAULT 'active',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CHECK (btrim(owner_id) <> ''),
+    CHECK (btrim(workspace_id) <> ''),
+    CHECK (btrim(name) <> '')
+);
+@
+CREATE INDEX IF NOT EXISTS idx_agent_projects_owner_workspace
+    ON agent_projects (owner_id, workspace_id, status, updated_at DESC);
+@
+ALTER TABLE agent_projects ADD COLUMN IF NOT EXISTS asset_ids_jsonb JSONB NOT NULL DEFAULT '[]'::jsonb;
 @
 CREATE TABLE IF NOT EXISTS agent_messages (
     id UUID NOT NULL PRIMARY KEY,
@@ -555,6 +582,45 @@ CREATE INDEX IF NOT EXISTS idx_agent_runs_status
 @
 CREATE INDEX IF NOT EXISTS idx_agent_runs_quota_reservation
     ON agent_runs (quota_reservation_id) WHERE quota_reservation_id IS NOT NULL;
+@
+CREATE TABLE IF NOT EXISTS agent_templates (
+    id UUID NOT NULL PRIMARY KEY,
+    owner_id VARCHAR(255) NOT NULL,
+    workspace_id VARCHAR(255) NOT NULL,
+    name VARCHAR(120) NOT NULL,
+    description TEXT,
+    kind VARCHAR(32) NOT NULL,
+    prompt TEXT,
+    code TEXT,
+    model_settings_jsonb JSONB NOT NULL DEFAULT '{}'::jsonb,
+    environment_type VARCHAR(64),
+    source_run_id UUID REFERENCES agent_runs (id),
+    visibility VARCHAR(32) NOT NULL,
+    status VARCHAR(32) NOT NULL,
+    version INT NOT NULL DEFAULT 1,
+    billing_mode VARCHAR(32) NOT NULL,
+    internal_cost NUMERIC(20, 4) NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CHECK (btrim(owner_id) <> ''),
+    CHECK (btrim(workspace_id) <> ''),
+    CHECK (btrim(name) <> ''),
+    CHECK (kind IN ('script', 'prompt', 'model_params', 'composite')),
+    CHECK (visibility IN ('private', 'workspace')),
+    CHECK (status IN ('active', 'archived')),
+    CHECK (version > 0),
+    CHECK (billing_mode IN ('STANDARD', 'FREE', 'INTERNAL_SETTLEMENT')),
+    CHECK (internal_cost >= 0)
+);
+@
+CREATE INDEX IF NOT EXISTS idx_agent_templates_owner_workspace
+    ON agent_templates (owner_id, workspace_id, status, updated_at DESC, id DESC);
+@
+CREATE INDEX IF NOT EXISTS idx_agent_templates_workspace
+    ON agent_templates (workspace_id, status);
+@
+CREATE INDEX IF NOT EXISTS idx_agent_templates_source_run
+    ON agent_templates (source_run_id) WHERE source_run_id IS NOT NULL;
 @
 CREATE TABLE IF NOT EXISTS agent_approvals (
     id UUID NOT NULL PRIMARY KEY,
@@ -724,6 +790,11 @@ CREATE INDEX IF NOT EXISTS idx_assets_parent
 @
 CREATE INDEX IF NOT EXISTS idx_assets_storage_file
     ON assets (storage_file_id) WHERE storage_file_id IS NOT NULL;
+@
+CREATE INDEX IF NOT EXISTS idx_assets_explore_feed
+    ON assets (created_at DESC, id DESC)
+    WHERE status = 'active' AND source = 'creation'
+      AND kind IN ('image', 'video', 'audio');
 @
 CREATE TABLE IF NOT EXISTS ai_usage_records (
     id UUID NOT NULL PRIMARY KEY,
@@ -1260,6 +1331,12 @@ CREATE INDEX IF NOT EXISTS idx_creation_templates_feed
 CREATE INDEX IF NOT EXISTS idx_creation_templates_owner
     ON creation_templates (owner_id, workspace_id, updated_at DESC);
 @
+ALTER TABLE creation_templates ADD COLUMN IF NOT EXISTS category_key VARCHAR(128);
+@
+CREATE INDEX IF NOT EXISTS idx_creation_templates_explore_category
+    ON creation_templates (category_key, published_at DESC, id)
+    WHERE status = 'published' AND visibility = 'public' AND published_at IS NOT NULL;
+@
 CREATE TABLE IF NOT EXISTS activities (
     id UUID NOT NULL PRIMARY KEY,
     owner_id VARCHAR(255) NOT NULL,
@@ -1287,6 +1364,10 @@ CREATE INDEX IF NOT EXISTS idx_activities_feed
 @
 CREATE INDEX IF NOT EXISTS idx_activities_owner
     ON activities (owner_id, workspace_id, updated_at DESC);
+@
+ALTER TABLE activities ADD COLUMN IF NOT EXISTS category_key VARCHAR(128);
+@
+ALTER TABLE activities ADD COLUMN IF NOT EXISTS official BOOLEAN NOT NULL DEFAULT FALSE;
 @
 CREATE TABLE IF NOT EXISTS works (
     id UUID NOT NULL PRIMARY KEY,
@@ -1327,6 +1408,22 @@ CREATE INDEX IF NOT EXISTS idx_works_feed
 @
 CREATE INDEX IF NOT EXISTS idx_works_owner
     ON works (owner_id, workspace_id, updated_at DESC);
+@
+ALTER TABLE works ADD COLUMN IF NOT EXISTS category_key VARCHAR(128);
+@
+ALTER TABLE works ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
+@
+ALTER TABLE works ADD COLUMN IF NOT EXISTS unpublished_at TIMESTAMPTZ;
+@
+CREATE INDEX IF NOT EXISTS idx_works_primary_asset
+    ON works (primary_asset_id) WHERE primary_asset_id IS NOT NULL;
+@
+CREATE INDEX IF NOT EXISTS idx_works_cover_asset
+    ON works (cover_asset_id) WHERE cover_asset_id IS NOT NULL;
+@
+CREATE INDEX IF NOT EXISTS idx_works_explore_category
+    ON works (category_key, published_at DESC, id)
+    WHERE status = 'published' AND visibility = 'public' AND published_at IS NOT NULL;
 @
 CREATE INDEX IF NOT EXISTS idx_works_template
     ON works (template_id) WHERE template_id IS NOT NULL;
@@ -1429,4 +1526,42 @@ CREATE INDEX IF NOT EXISTS idx_creator_follows_creator
 @
 CREATE INDEX IF NOT EXISTS idx_creator_follows_workspace
     ON creator_follows (workspace_id, follower_id);
+@
+CREATE TABLE IF NOT EXISTS voice_profiles (
+    id UUID NOT NULL PRIMARY KEY,
+    owner_id VARCHAR(255) NOT NULL,
+    workspace_id VARCHAR(255) NOT NULL,
+    name VARCHAR(255) NOT NULL,
+    kind VARCHAR(32) NOT NULL,
+    provider VARCHAR(32) NOT NULL,
+    provider_model_id VARCHAR(255),
+    provider_voice_id VARCHAR(255),
+    status VARCHAR(32) NOT NULL,
+    visibility VARCHAR(32) NOT NULL,
+    source_asset_id UUID REFERENCES assets (id),
+    consent_reference VARCHAR(255),
+    design_prompt TEXT,
+    metadata_jsonb JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    verified_at TIMESTAMPTZ,
+    UNIQUE (owner_id, workspace_id, name),
+    CHECK (btrim(owner_id) <> ''),
+    CHECK (btrim(workspace_id) <> ''),
+    CHECK (btrim(name) <> ''),
+    CHECK (kind IN ('SYSTEM', 'CLONED', 'DESIGNED')),
+    CHECK (provider = 'qwen'),
+    CHECK (status IN ('PENDING', 'ACTIVE', 'REJECTED', 'DISABLED')),
+    CHECK (visibility IN ('private', 'public'))
+);
+@
+CREATE INDEX IF NOT EXISTS idx_voice_profiles_owner
+    ON voice_profiles (owner_id, workspace_id, updated_at DESC, id);
+@
+CREATE INDEX IF NOT EXISTS idx_voice_profiles_public
+    ON voice_profiles (status, visibility, updated_at DESC, id);
+@
+CREATE INDEX IF NOT EXISTS idx_voice_profiles_provider_voice
+    ON voice_profiles (provider_voice_id)
+    WHERE provider_voice_id IS NOT NULL;
 @
