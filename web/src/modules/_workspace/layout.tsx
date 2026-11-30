@@ -9,13 +9,13 @@ import { Button, Loading } from "tdesign-react";
 
 import { AppShell, type AppShellGroup, type AppShellGroupChild, type AppShellItem } from "@/components/layouts";
 import { type DynamicMenuGroup, type DynamicMenuSelection, useDynamicMenu } from "@/composables/useDynamicMenu";
-import { HOME_WORKSPACE_KEY } from "@/composables/workspace-navigation";
+import { CONSOLE_WORKSPACE_KEY, HOME_WORKSPACE_KEY } from "@/composables/workspace-navigation";
 import { useMessagePrompt } from "@/hooks/ui/use-message-prompt";
+import { useEffectiveUserRole } from "@/hooks/utils/use-effective-user-role";
 import { IndexQuotaIndicator } from "@/modules/_workspace/_index/components/index-quota-indicator";
 import { IndexSidebar } from "@/modules/_workspace/_index/components/index-sidebar";
 import { setWorkspaceCollapsed, useWorkspaceStore } from "@/stores/_workspace";
 
-const CONSOLE_WORKSPACE_KEY = "console";
 const DANS_MENU_GROUP_KEY = "dans";
 const LIVE_MENU_GROUP_KEY = "live";
 const MORE_MENU_GROUP_KEY = "more";
@@ -131,7 +131,11 @@ function WorkspaceLayoutContent({ children, workspace }: WorkspaceLayoutProps) {
     const dynamicMenu = useDynamicMenu(workspace);
     const prompt = useMessagePrompt();
     const { collapsed } = useWorkspaceStore();
+    const { ready: roleReady, userRole } = useEffectiveUserRole();
     const reportedNavigation = useRef<string | undefined>(undefined);
+    const deniedNotice = useRef(false);
+    const isConsoleWorkspace = workspace === CONSOLE_WORKSPACE_KEY;
+    const canAccessConsole = userRole === "admin";
     const sidebar = workspace === HOME_WORKSPACE_KEY ? IndexSidebar : undefined;
     const navigation = useMemo(
         () => buildNavigation(workspace, dynamicMenu.groups, dynamicMenu.selection),
@@ -198,6 +202,28 @@ function WorkspaceLayoutContent({ children, workspace }: WorkspaceLayoutProps) {
             prompt.error({ content: "页面访问记录失败。" });
         });
     }, [dynamicMenu.loading, dynamicMenu.selectionPath, prompt]);
+
+    useEffect(() => {
+        if (!isConsoleWorkspace || !roleReady || canAccessConsole) {
+            deniedNotice.current = false;
+            return;
+        }
+
+        if (!deniedNotice.current) {
+            deniedNotice.current = true;
+            prompt.warning({ content: "当前账号无权访问管理控制台，已返回工作台。" });
+        }
+
+        router.replace(`/workspace/${HOME_WORKSPACE_KEY}`);
+    }, [canAccessConsole, isConsoleWorkspace, prompt, roleReady, router]);
+
+    if (isConsoleWorkspace && (!roleReady || !canAccessConsole)) {
+        return (
+            <div className="flex min-h-dvh items-center justify-center">
+                <Loading />
+            </div>
+        );
+    }
 
     return (
         <AppShell

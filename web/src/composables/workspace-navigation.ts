@@ -1,4 +1,5 @@
 export const HOME_WORKSPACE_KEY = "index";
+export const CONSOLE_WORKSPACE_KEY = "console";
 
 type WorkspaceIdentity = {
     id?: string;
