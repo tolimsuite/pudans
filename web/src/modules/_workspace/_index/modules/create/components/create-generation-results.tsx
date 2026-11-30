@@ -7,31 +7,14 @@ import Link from "next/link";
 
 import type { ArchivedResult, GenerationTaskSummary } from "@pudans-dev/api-client";
 import { useQuery } from "@tanstack/react-query";
-import { Button, Loading, Tag } from "tdesign-react";
+import { Button, Loading } from "tdesign-react";
 
 import { consoleErrorMessage } from "@/modules/_workspace/_console/composables/_errors";
 import { createStorageFileDownloadUrl } from "@/modules/_workspace/_console/composables/_storage";
 import { indexGenerationHref } from "@/routes/(_workspace)/(_index)/paths";
 
-import {
-    getGenerationTaskResult,
-    getGenerationTaskStatus,
-    isActiveGenerationTask,
-    resolveGenerationAspectRatio,
-} from "../composables/_generation";
+import { getGenerationTaskResult } from "../composables/_generation";
 import styles from "../styles/create-view.module.css";
-
-const STATUS_LABELS: Record<string, string> = {
-    archiving: "归档中",
-    cancelled: "已取消",
-    dispatching: "提交中",
-    downloading: "下载中",
-    failed: "失败",
-    provider_running: "生成中",
-    queued: "排队中",
-    retry_queued: "重试排队",
-    succeeded: "已完成",
-};
 
 const DOWNLOAD_URL_STALE_TIME = 4 * 60 * 1000;
 const PREVIEW_IMAGE_SIZES = "(max-width: 767px) 50vw, (max-width: 1279px) 33vw, 25vw";
@@ -40,90 +23,17 @@ const DEFAULT_MEDIA_ASPECT_RATIO = "3 / 4";
 type StoredResult = ArchivedResult & { fileId: string };
 type CompletedTask = GenerationTaskSummary & { id: string };
 
-type CreateGenerationResultsProps = {
+type CreateGenerationTilesProps = {
     tasks: GenerationTaskSummary[];
 };
 
-export function CreateGenerationStatus({ tasks }: CreateGenerationResultsProps) {
-    const problemTasks = tasks.filter((task) => task.status === "failed" || task.status === "cancelled");
-
-    if (problemTasks.length === 0) {
-        return null;
-    }
-
-    return (
-        <div aria-live="polite" className={styles.generationStatusList}>
-            {problemTasks.map((task) => (
-                <GenerationStatusItem key={task.id} task={task} />
-            ))}
-        </div>
-    );
-}
-
-function GenerationStatusItem({ task }: { task: GenerationTaskSummary }) {
-    const failed = task.status === "failed";
-    const theme = failed ? "danger" : task.status === "cancelled" ? "default" : "warning";
-
-    return (
-        <div className={styles.generationStatus}>
-            <Tag size="small" theme={theme} variant="light">
-                {STATUS_LABELS[task.status ?? ""] ?? task.status ?? "未知"}
-            </Tag>
-            <span className={styles.generationStatusCopy}>
-                <span className={styles.generationStatusPrompt}>{task.prompt || "未填写提示词"}</span>
-                {failed && task.errorMessage ? (
-                    <span className={styles.generationStatusError} title={task.errorMessage}>
-                        {task.errorMessage}
-                    </span>
-                ) : null}
-            </span>
-        </div>
-    );
-}
-
-export function CreateGenerationTiles({ tasks }: CreateGenerationResultsProps) {
+export function CreateGenerationTiles({ tasks }: CreateGenerationTilesProps) {
     return (
         <>
-            {tasks.map((task) => {
-                if (!task.id) {
-                    return null;
-                }
-                if (isCompletedTask(task)) {
-                    return <GenerationTaskTiles key={task.id} task={task} />;
-                }
-                if (isActiveGenerationTask(task)) {
-                    return <GenerationSkeletonTile key={task.id} task={task} />;
-                }
-
-                return null;
-            })}
+            {tasks.filter(isCompletedTask).map((task) => (
+                <GenerationTaskTiles key={task.id} task={task} />
+            ))}
         </>
-    );
-}
-
-function GenerationSkeletonTile({ task }: { task: GenerationTaskSummary }) {
-    const statusQuery = useQuery({
-        enabled: Boolean(task.id),
-        queryFn: () => getGenerationTaskStatus(task.id ?? ""),
-        queryKey: ["index", "creation", "generation-status", task.id],
-        staleTime: 30_000,
-    });
-    const statusLabel = STATUS_LABELS[task.status ?? ""] ?? task.status ?? "生成中";
-    const ratio = resolveGenerationAspectRatio(statusQuery.data?.settings, task.mediaType);
-
-    return (
-        <div
-            aria-label={`${statusLabel}：${task.prompt || "生成任务"}`}
-            className={`${styles.feedTile} ${styles.generationTile} ${styles.generationSkeletonTile}`}
-            role="status"
-            style={{ aspectRatio: `${ratio.width} / ${ratio.height}` }}
-        >
-            <span aria-hidden className={styles.generationSkeletonShimmer} />
-            <span className={styles.generationSkeletonBadge}>
-                <Loading loading size="small" />
-                {statusLabel}
-            </span>
-        </div>
     );
 }
 
@@ -178,6 +88,7 @@ function GenerationMediaTile({ file, taskId }: { file: StoredResult; taskId: str
     const href = indexGenerationHref(taskId);
     const image = isImageResult(file);
     const video = isVideoResult(file);
+    const audio = isAudioResult(file);
     const applyNaturalSize = (width: number, height: number) => {
         if (width > 0 && height > 0) {
             setAspectRatio(`${width} / ${height}`);
@@ -235,7 +146,12 @@ function GenerationMediaTile({ file, taskId }: { file: StoredResult; taskId: str
                     src={url}
                 />
             ) : null}
-            {!image && !video ? <div aria-hidden className={styles.generationTileFallback} /> : null}
+            {!image && !video ? (
+                <div
+                    aria-hidden
+                    className={`${styles.generationTileFallback} ${audio ? styles.generationTileAudio : ""}`}
+                />
+            ) : null}
             <div className={styles.generationTileHover}>
                 <span className={styles.generationTileAction}>做同款</span>
             </div>
@@ -274,6 +190,10 @@ function isImageResult(file: StoredResult): boolean {
 
 function isVideoResult(file: StoredResult): boolean {
     return file.contentType?.startsWith("video/") === true || file.mediaType === "video";
+}
+
+function isAudioResult(file: StoredResult): boolean {
+    return file.contentType?.startsWith("audio/") === true || file.mediaType === "audio";
 }
 
 function isCompletedTask(task: GenerationTaskSummary): task is CompletedTask {

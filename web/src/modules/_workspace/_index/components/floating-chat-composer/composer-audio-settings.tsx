@@ -15,14 +15,15 @@ export function formatComposerAudioSpeed(speed: number): string {
 }
 
 type ComposerAudioSettingsProps = {
+    embedded?: boolean;
     fields: readonly ComposerAudioSettingsField[];
     onChange: (next: Partial<ComposerAudioSettingsValue>) => void;
     value: ComposerAudioSettingsValue;
 };
 
-export function ComposerAudioSettings({ fields, onChange, value }: ComposerAudioSettingsProps) {
+export function ComposerAudioSettings({ embedded = false, fields, onChange, value }: ComposerAudioSettingsProps) {
     return (
-        <div className={`${styles.theme} ${styles.audioSettingsPanel}`}>
+        <div className={`${styles.theme} ${embedded ? styles.audioSettingsEmbedded : styles.audioSettingsPanel}`}>
             {fields.map((field) => {
                 const meta = AUDIO_SETTINGS_FIELDS[field];
                 const fieldValue = value[field];

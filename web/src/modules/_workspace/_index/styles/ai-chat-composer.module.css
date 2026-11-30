@@ -23,6 +23,17 @@
     transition: box-shadow 160ms ease;
 }
 
+.status {
+    display: flex;
+    min-height: 20px;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 6px;
+    color: var(--chat-input-muted);
+    font-size: 12px;
+    line-height: 20px;
+}
+
 .surface:focus-within {
     box-shadow: var(--chat-input-shadow), var(--chat-input-focus-shadow);
 }
@@ -61,6 +72,58 @@
     --td-chat-input-padding: 17px 18px 10px;
 }
 
+.inputPrefix {
+    display: inline-flex;
+    max-width: 100%;
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 8px;
+    padding-top: 1px;
+}
+
+.inputPrefix:empty {
+    display: none;
+}
+
+.selectionChip {
+    display: inline-flex;
+    height: 24px;
+    align-items: center;
+    gap: 5px;
+    padding: 0 2px;
+    border: 0;
+    border-radius: 6px;
+    color: var(--td-brand-color);
+    background: transparent;
+    font-size: 15px;
+    font-weight: 500;
+    line-height: 24px;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.selectionChip:hover {
+    background: color-mix(in srgb, var(--td-brand-color) 10%, transparent);
+}
+
+.selectionChipIcon {
+    flex: 0 0 auto;
+    color: currentColor;
+}
+
+.selectionChipClose {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    color: currentColor;
+    opacity: 0.55;
+}
+
+.selectionChip:hover .selectionChipClose {
+    opacity: 1;
+}
+
 .sender::part(t-chat__input__content) {
     border: 0;
     border-radius: 0;
@@ -83,6 +146,8 @@
 }
 
 .sender::part(t-chat__input__textarea__wrapper) {
+    align-items: flex-start;
+    column-gap: 4px;
     padding-top: 2px;
 }
 
@@ -92,6 +157,37 @@
     min-width: 0;
     align-items: center;
     gap: 8px;
+}
+
+.toolbarDense {
+    gap: 6px;
+}
+
+.toolbarDense .toolbarDivider {
+    margin-inline: 2px;
+}
+
+.toolbarDense .toolbarMain {
+    gap: 0;
+}
+
+.toolbarDense .toolButton:global(.t-button),
+.toolbarDense .moreButton:global(.t-button) {
+    padding-inline: 4px;
+    font-size: 13px;
+}
+
+.toolbarDense .paramButton:global(.t-button) {
+    max-width: 190px;
+    padding-inline: 6px;
+}
+
+.toolbarDense .paramButtonLabel {
+    display: none;
+}
+
+.toolbarDense .paramButton:global(.t-button) :global(.t-button__text) {
+    gap: 3px;
 }
 
 .toolbarMain {
@@ -275,6 +371,179 @@
     font-size: 13px;
 }
 
+.modelButtonIcon,
+.paramOptionIcon {
+    display: inline-flex;
+    flex: 0 0 16px;
+    align-items: center;
+    justify-content: center;
+    color: var(--td-text-color-secondary);
+}
+
+.paramButton:global(.t-button) {
+    height: 30px;
+    max-width: 210px;
+    padding-inline: 8px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    color: var(--td-text-color-secondary);
+    background: transparent;
+    font-size: 12px;
+}
+
+.paramButton:global(.t-button):hover,
+.paramButton:global(.t-button)[aria-expanded="true"] {
+    border-color: var(--td-component-stroke);
+    color: var(--td-text-color-primary);
+    background: var(--chat-input-option);
+}
+
+.paramButton:global(.t-button) :global(.t-button__text) {
+    display: inline-flex;
+    min-width: 0;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+}
+
+.paramButtonLabel {
+    color: var(--chat-input-faint);
+    font-size: 11px;
+}
+
+.paramButtonValue {
+    overflow: hidden;
+    max-width: 142px;
+    color: var(--td-text-color-primary);
+    text-overflow: ellipsis;
+}
+
+.paramChevron {
+    flex: 0 0 auto;
+    color: var(--chat-input-faint);
+}
+
+.paramMenu {
+    max-height: min(360px, 60dvh);
+    width: 246px;
+    padding: 7px;
+    border: 1px solid var(--td-component-stroke);
+    border-radius: 14px;
+    background: var(--td-bg-color-container);
+    box-shadow: 0 18px 52px rgb(24 28 40 / 14%);
+    overflow-y: auto;
+}
+
+.paramMenuTitle {
+    display: block;
+    padding: 6px 9px 7px;
+    color: var(--chat-input-faint);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    line-height: 16px;
+    text-transform: uppercase;
+}
+
+.paramOption:global(.t-button) {
+    display: flex;
+    width: 100%;
+    height: 36px;
+    justify-content: flex-start;
+    padding: 0 9px;
+    border-radius: 8px;
+    color: var(--td-text-color-primary);
+    background: transparent;
+    text-align: left;
+}
+
+.paramOption:global(.t-button):hover,
+.paramOptionActive:global(.t-button) {
+    background: var(--chat-input-option);
+}
+
+.paramOption:global(.t-button) :global(.t-button__text) {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+}
+
+.paramOptionName {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.paramOptionCheck {
+    flex: 0 0 auto;
+    margin-left: auto;
+}
+
+.recordingButton:global(.t-button) {
+    height: 30px;
+    padding-inline: 9px;
+    border: 1px solid rgb(220 38 38 / 18%);
+    border-radius: 999px;
+    color: #b91c1c;
+    background: rgb(220 38 38 / 6%);
+    font-size: 12px;
+}
+
+.recordingButton:global(.t-button) :global(.t-button__text) {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+}
+
+.recordingButtonActive:global(.t-button) {
+    color: #fff;
+    background: #dc2626;
+    border-color: #dc2626;
+}
+
+.recordingButtonActive:global(.t-button):hover {
+    color: #fff;
+    background: #c31f1f;
+}
+
+.recordingDot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+    animation: recordingBlink 1.2s ease-in-out infinite;
+}
+
+.recordingTime {
+    min-width: 38px;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.04em;
+}
+
+.recordingMic {
+    display: inline-flex;
+    animation: recordingPulse 1.4s ease-out infinite;
+}
+
+@keyframes recordingBlink {
+    50% {
+        opacity: 0.35;
+    }
+}
+
+@keyframes recordingPulse {
+    0% {
+        filter: drop-shadow(0 0 0 rgb(255 255 255 / 0%));
+    }
+
+    50% {
+        filter: drop-shadow(0 0 5px rgb(255 255 255 / 80%));
+    }
+}
+
 .actionButton:global(.t-button) {
     width: 38px;
     min-width: 38px;
@@ -290,7 +559,32 @@
     background: var(--chat-input-option);
 }
 
+.actionButtonListening:global(.t-button) {
+    color: #fff;
+    background: var(--td-error-color);
+}
+
+.actionButtonListening:global(.t-button):hover {
+    background: color-mix(in srgb, var(--td-error-color) 84%, #000);
+}
+
+.stopButton:global(.t-button) {
+    color: #fff;
+    background: var(--td-error-color);
+}
+
+.stopButton:global(.t-button):hover {
+    background: color-mix(in srgb, var(--td-error-color) 84%, #000);
+}
+
 .panelPopup :global(.t-popup__content) {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+}
+
+.paramPopup :global(.t-popup__content) {
     padding: 0;
     border: 0;
     background: transparent;
@@ -340,36 +634,34 @@
     width: 100%;
     min-width: 0;
     align-items: center;
-    gap: 7px;
+    gap: 5px;
     white-space: nowrap;
 }
 
 .modelIcon {
+    display: inline-flex;
     flex: 0 0 16px;
+    align-items: center;
+    justify-content: center;
     color: var(--td-text-color-secondary);
 }
 
+.modelBrandIcon {
+    display: flex;
+}
+
 .modelName {
-    font-size: 14px;
+    min-width: 0;
+    overflow: hidden;
+    font-size: 13px;
+    text-overflow: ellipsis;
 }
 
 .modelBadge {
+    flex: 0 0 auto;
     color: #2f6bff;
-    font-size: 12px;
-}
-
-.modelPrice {
-    padding: 1px 5px;
-    border-radius: 4px;
-    color: var(--chat-input-faint);
-    background: var(--chat-input-option-strong);
-    font-size: 12px;
-    line-height: 18px;
-}
-
-.modelPriceAuto {
-    color: #2f6bff;
-    background: rgb(47 107 255 / 8%);
+    font-size: 11px;
+    white-space: nowrap;
 }
 
 .modelCheck {
@@ -564,9 +856,17 @@
 .skillPanel {
     display: flex;
     width: 100%;
-    max-height: min(520px, calc(100dvh - 240px));
+    max-height: min(640px, calc(100dvh - 210px));
     flex-direction: column;
     overflow: hidden;
+}
+
+.panelInline {
+    display: flex;
+    width: 100%;
+    flex-direction: column;
+    border-bottom: 1px solid var(--td-component-stroke);
+    background: var(--td-bg-color-container);
 }
 
 .panelOverlay {
@@ -582,12 +882,86 @@
     box-shadow: var(--chat-input-panel-shadow);
 }
 
+.panelOverlayProject {
+    right: auto;
+    width: 320px;
+    border-radius: 16px;
+}
+
 .skillScroll {
     min-height: 0;
     flex: 1 1 auto;
     overflow-y: auto;
-    padding: 6px 8px 10px;
+    padding: 4px 10px 12px;
     overscroll-behavior: contain;
+}
+
+.skillSection + .skillSection {
+    margin-top: 4px;
+}
+
+.quickGrid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 7px;
+    padding: 0 4px 5px;
+}
+
+.quickCard:global(.t-button) {
+    display: flex;
+    height: 62px;
+    justify-content: flex-start;
+    padding: 8px 10px;
+    border: 1px solid var(--td-component-stroke);
+    border-radius: 12px;
+    color: var(--td-text-color-primary);
+    background: var(--td-bg-color-container);
+    text-align: left;
+}
+
+.quickCard:global(.t-button):hover {
+    border-color: rgb(47 107 255 / 28%);
+    background: var(--chat-input-option);
+}
+
+.quickCard:global(.t-button) :global(.t-button__text) {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    align-items: center;
+    gap: 8px;
+    white-space: normal;
+}
+
+.quickCardCopy {
+    display: flex;
+    min-width: 0;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 1px;
+}
+
+.quickCardHint {
+    overflow: hidden;
+    color: var(--chat-input-faint);
+    font-size: 11px;
+    line-height: 17px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.skillGrid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 3px;
+}
+
+.skillGridWide {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.pluginGrid {
+    grid-template-columns: minmax(0, 1fr);
 }
 
 .skillRow:global(.t-button) {
@@ -604,6 +978,10 @@
 }
 
 .skillRow:global(.t-button):hover {
+    background: var(--chat-input-option);
+}
+
+.skillRowSelected:global(.t-button) {
     background: var(--chat-input-option);
 }
 
@@ -686,17 +1064,45 @@
     white-space: nowrap;
 }
 
+.skillComingSoon {
+    justify-self: end;
+    padding: 1px 7px;
+    border: 1px solid var(--td-component-stroke);
+    border-radius: 999px;
+    background: var(--chat-input-option);
+    color: var(--chat-input-faint);
+    font-size: 11px;
+    line-height: 16px;
+    white-space: nowrap;
+}
+
+.skillRow[aria-disabled="true"],
+.quickCard[aria-disabled="true"] {
+    cursor: not-allowed;
+}
+
 .skillEmpty {
     padding: 28px 12px;
 }
 
 .skillSearch {
+    display: flex;
     flex: 0 0 auto;
-    padding: 10px 18px 12px;
-    border-top: 1px solid var(--td-component-stroke);
+    align-items: center;
+    gap: 8px;
+    padding: 13px 18px;
+    border-bottom: 1px solid var(--td-component-stroke);
+    background: var(--td-bg-color-container);
+}
+
+.skillSearchIcon {
+    flex: 0 0 16px;
+    color: var(--chat-input-faint);
 }
 
 .skillSearch :global(.t-input) {
+    min-width: 0;
+    flex: 1 1 auto;
     padding: 0;
     border: 0;
     border-radius: 0;
@@ -712,6 +1118,170 @@
 .skillSearch :global(.t-input__inner) {
     padding: 0;
     font-size: 14px;
+}
+
+.projectMenu {
+    display: flex;
+    flex-direction: column;
+    padding: 6px;
+}
+
+.projectCreateRow:global(.t-button) {
+    display: flex;
+    width: 100%;
+    height: 40px;
+    justify-content: flex-start;
+    padding: 0 10px;
+    border-radius: 10px;
+    color: var(--td-text-color-primary);
+    background: transparent;
+    font-size: 15px;
+    text-align: left;
+}
+
+.projectCreateRow:global(.t-button):hover {
+    background: var(--chat-input-option);
+}
+
+.projectCreateRow:global(.t-button) :global(.t-button__text) {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    white-space: nowrap;
+}
+
+.projectList {
+    display: flex;
+    max-height: 240px;
+    flex-direction: column;
+    gap: 2px;
+    overflow-y: auto;
+    padding: 4px 4px 6px;
+}
+
+.projectListLabel {
+    padding: 6px 6px 4px;
+    color: var(--td-text-color-placeholder);
+    font-size: 11px;
+    line-height: 16px;
+}
+
+.projectListItem {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    border: 0;
+    border-radius: 9px;
+    padding: 8px 10px;
+    color: inherit;
+    background: transparent;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.projectListItem:hover {
+    background: var(--chat-input-option);
+}
+
+.projectListItemActive {
+    background: color-mix(in srgb, var(--td-brand-color) 10%, transparent);
+}
+
+.projectListItemActive .projectListItemName {
+    color: var(--td-brand-color);
+}
+
+.projectListItemName {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--td-text-color-primary);
+    font-size: 13px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.projectListItemMeta {
+    flex-shrink: 0;
+    color: var(--td-text-color-placeholder);
+    font-size: 11px;
+}
+
+.projectListHint {
+    padding: 8px 10px;
+    color: var(--td-text-color-placeholder);
+    font-size: 12px;
+}
+
+.projectListError {
+    display: flex;
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 4px;
+    margin: 2px 6px;
+    border-radius: 9px;
+    background: var(--td-error-color-1);
+    padding: 8px;
+    color: var(--td-error-color-7);
+    font-size: 12px;
+}
+
+.projectListError button {
+    border: 0;
+    background: transparent;
+    padding: 0;
+    color: var(--td-brand-color);
+    cursor: pointer;
+    font-size: 12px;
+}
+
+.projectDialogBody {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.projectDialogBody p {
+    margin: 0;
+    color: var(--td-text-color-secondary);
+    font-size: 13px;
+    line-height: 20px;
+}
+
+.projectFileActions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.projectFileSummary {
+    color: var(--td-text-color-secondary);
+    font-size: 12px;
+    line-height: 18px;
+}
+
+.projectFileList {
+    display: flex;
+    max-height: 140px;
+    flex-direction: column;
+    gap: 4px;
+    overflow-y: auto;
+    border: 1px solid var(--td-component-stroke);
+    border-radius: 10px;
+    background: var(--td-bg-color-secondarycontainer);
+    padding: 8px 10px;
+}
+
+.projectFileName {
+    overflow: hidden;
+    color: var(--td-text-color-secondary);
+    font-size: 12px;
+    line-height: 18px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .modeMenu {
@@ -797,7 +1367,15 @@
     }
 
     .skillPanel {
-        max-height: min(520px, calc(100dvh - 180px));
+        max-height: calc(100dvh - 160px);
+    }
+
+    .quickGrid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .skillGrid {
+        grid-template-columns: minmax(0, 1fr);
     }
 
     .skillRow:global(.t-button) :global(.t-button__text) {
@@ -813,9 +1391,40 @@
         grid-row: 1 / span 2;
     }
 
+    .skillComingSoon {
+        grid-column: 3;
+        grid-row: 1 / span 2;
+    }
+
     .itemCopy {
         flex-direction: column;
         gap: 2px;
+    }
+
+    .skillSearch {
+        padding: 11px 14px;
+    }
+
+    .paramButton:global(.t-button) {
+        max-width: 78px;
+        padding-inline: 5px;
+    }
+
+    .paramButtonLabel,
+    .paramChevron {
+        display: none;
+    }
+
+    .paramButtonValue {
+        max-width: 42px;
+    }
+
+    .recordingButton:global(.t-button) {
+        padding-inline: 7px;
+    }
+
+    .recordingButton:global(.t-button) :global(.t-button__text) {
+        gap: 3px;
     }
 }
 

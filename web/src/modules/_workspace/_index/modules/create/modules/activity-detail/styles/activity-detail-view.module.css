@@ -1,14 +1,32 @@
 .page {
+    position: relative;
     display: flex;
+    width: 100%;
+    max-width: 100%;
     height: calc(100dvh - 112px);
+    min-width: 0;
     min-height: 0;
     flex-direction: column;
     overflow: hidden;
 }
+.liveRegion {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    clip-path: inset(50%);
+    border: 0;
+    white-space: nowrap;
+}
 
 .scroller {
+    min-width: 0;
     min-height: 0;
     flex: 1 1 auto;
+    overflow-x: hidden;
     overflow-y: auto;
     padding: 0 4px 32px;
     overscroll-behavior: contain;
@@ -17,7 +35,8 @@
 
 .topBar {
     display: flex;
-    align-items: center;
+    min-width: 0;
+    align-items: flex-start;
     gap: 12px;
     padding: 4px 0 16px;
 }
@@ -33,6 +52,9 @@
     color: var(--td-text-color-secondary);
     background: var(--td-bg-color-container);
     cursor: pointer;
+    transition:
+        color 160ms ease,
+        background-color 160ms ease;
 }
 
 .backButton:hover {
@@ -40,73 +62,66 @@
     background: var(--td-bg-color-container-hover);
 }
 
-.pageTitle {
+.titleGroup {
+    display: flex;
     min-width: 0;
     flex: 1 1 auto;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.pageTitle {
+    min-width: 0;
     margin: 0;
+    overflow-wrap: anywhere;
     color: var(--td-text-color-primary);
     font-size: 20px;
     font-weight: 600;
     line-height: 28px;
 }
 
-.pendingBadge {
-    flex: 0 0 auto;
-    padding: 4px 10px;
-    border: 1px solid var(--td-component-stroke);
-    border-radius: 999px;
-    color: var(--td-text-color-placeholder);
-    background: var(--td-bg-color-container);
-    font-size: 12px;
-    line-height: 18px;
+.badgeRow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
 }
 
 .hero {
     position: relative;
     display: flex;
-    min-height: 240px;
+    width: 100%;
+    min-width: 0;
+    min-height: 220px;
     aspect-ratio: 16 / 6.5;
     align-items: center;
     justify-content: center;
-    flex-direction: column;
-    gap: 12px;
     overflow: hidden;
     margin-bottom: 24px;
     border: 1px solid var(--td-component-stroke);
     border-radius: 20px;
-    color: var(--td-text-color-placeholder);
     background: var(--td-bg-color-secondarycontainer);
 }
 
-.heroBadge {
-    position: absolute;
-    top: 18px;
-    left: 18px;
-    padding: 4px 10px;
-    border: 1px solid var(--td-component-stroke);
-    border-radius: 999px;
-    color: var(--td-text-color-secondary);
-    background: var(--td-bg-color-container);
-    font-size: 12px;
-    line-height: 18px;
+.heroImage {
+    object-fit: cover;
+    object-position: center;
 }
 
-.heroIcon {
+.heroFallback {
     display: grid;
-    width: 64px;
-    height: 64px;
+    width: 84px;
+    height: 84px;
     place-items: center;
     border: 1px solid var(--td-component-stroke);
-    border-radius: 18px;
+    border-radius: 22px;
+    color: var(--td-text-color-placeholder);
     background: var(--td-bg-color-container);
-}
-
-.heroLabel {
-    font-size: 13px;
 }
 
 .layout {
     display: grid;
+    min-width: 0;
     grid-template-columns: minmax(0, 1fr) 320px;
     align-items: start;
     gap: 20px;
@@ -130,9 +145,11 @@
 
 .panelHeader {
     display: flex;
+    min-width: 0;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: 8px 12px;
     margin-bottom: 16px;
 }
 
@@ -144,82 +161,208 @@
     line-height: 24px;
 }
 
-.sectionPending {
+.sectionHint {
+    margin: 0;
+    overflow-wrap: anywhere;
     color: var(--td-text-color-placeholder);
-    font-size: 11px;
-    line-height: 18px;
-}
-
-.introCopy {
-    display: flex;
-    flex-direction: column;
-    gap: 11px;
-}
-
-.skeletonLine {
-    display: block;
-    width: 100%;
-    height: 10px;
-    border-radius: 999px;
-    background: var(--td-bg-color-component);
-}
-
-.skeletonLineWide {
-    width: 76%;
-}
-
-.skeletonLineMedium {
-    width: 58%;
-}
-
-.skeletonLineShort {
-    width: 40%;
-}
-
-.steps {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 12px;
-}
-
-.stepCard {
-    display: flex;
-    min-width: 0;
-    flex-direction: column;
-    gap: 14px;
-    padding: 16px;
-    border: 1px solid var(--td-component-stroke);
-    border-radius: 12px;
-    background: var(--td-bg-color-secondarycontainer);
-}
-
-.stepNumber {
-    color: var(--td-brand-color);
     font-size: 12px;
-    font-weight: 600;
-    line-height: 18px;
+    line-height: 20px;
 }
 
-.stepCopy {
-    display: flex;
-    flex-direction: column;
-    gap: 9px;
+.introCopy,
+.rulesCopy {
+    margin: 0;
+    overflow-wrap: anywhere;
+    color: var(--td-text-color-secondary);
+    font-size: 13px;
+    line-height: 22px;
+    white-space: pre-wrap;
+}
+
+.rulesBlock {
+    margin-top: 18px;
+    padding-top: 16px;
+    border-top: 1px solid var(--td-component-stroke);
+}
+
+.rulesBlock h3 {
+    margin: 0 0 8px;
+    color: var(--td-text-color-primary);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 20px;
 }
 
 .worksGrid {
     display: grid;
+    min-width: 0;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 10px;
+    gap: 12px;
 }
 
 .workCard {
+    position: relative;
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid var(--td-component-stroke);
+    border-radius: 12px;
+    background: var(--td-bg-color-container);
+    transition:
+        border-color 160ms ease,
+        box-shadow 160ms ease;
+}
+
+.workCard:hover,
+.workCard:focus-within {
+    border-color: var(--td-brand-color);
+    box-shadow: var(--td-shadow-1);
+}
+
+.workCardLink {
+    position: absolute;
+    z-index: 2;
+    border-radius: inherit;
+    inset: 0;
+}
+
+.workThumb {
+    position: relative;
     display: grid;
-    aspect-ratio: 4 / 5;
+    aspect-ratio: 4 / 3;
+    place-items: center;
+    overflow: hidden;
+    border-bottom: 1px solid var(--td-component-stroke);
+    background: var(--td-bg-color-secondarycontainer);
+}
+
+.workThumbImage {
+    object-fit: cover;
+}
+
+.workThumbFallback {
+    display: grid;
+    width: 46px;
+    height: 46px;
     place-items: center;
     border: 1px solid var(--td-component-stroke);
-    border-radius: 10px;
+    border-radius: 12px;
     color: var(--td-text-color-placeholder);
-    background: var(--td-bg-color-secondarycontainer);
+    background: var(--td-bg-color-container);
+}
+
+.workCardBody {
+    display: flex;
+    min-width: 0;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 12px 12px;
+}
+
+.workCardTitle {
+    display: -webkit-box;
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    color: var(--td-text-color-primary);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 20px;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+}
+
+.workCardOwner {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--td-text-color-secondary);
+    font-size: 11px;
+    line-height: 18px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.workCardMeta {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.workCardTime {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--td-text-color-placeholder);
+    font-size: 11px;
+    line-height: 18px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.submissionsList {
+    display: flex;
+    margin: 0;
+    padding: 0;
+    flex-direction: column;
+    gap: 12px;
+    list-style: none;
+}
+
+.submissionRow {
+    display: flex;
+    min-width: 0;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 0;
+    border-top: 1px solid var(--td-component-stroke);
+}
+
+.submissionRow:first-child {
+    padding-top: 0;
+    border-top: 0;
+}
+
+.submissionCopy {
+    display: flex;
+    min-width: 0;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.submissionTitle {
+    overflow: hidden;
+    color: var(--td-text-color-primary);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 20px;
+    text-decoration: none;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.submissionTitle:hover {
+    color: var(--td-brand-color);
+}
+
+.submissionMeta {
+    overflow-wrap: anywhere;
+    color: var(--td-text-color-placeholder);
+    font-size: 12px;
+    line-height: 20px;
+}
+
+.submissionNote {
+    overflow-wrap: anywhere;
+    color: var(--td-text-color-secondary);
+    font-size: 12px;
+    line-height: 20px;
+    white-space: pre-wrap;
 }
 
 .infoList {
@@ -245,15 +388,17 @@
 }
 
 .infoValue {
-    width: 64px;
-    height: 8px;
-    flex: 0 0 auto;
+    max-width: 62%;
+    min-width: 0;
     margin-left: auto;
-    border-radius: 999px;
-    background: var(--td-bg-color-component);
+    overflow: hidden;
+    color: var(--td-text-color-secondary);
+    text-align: right;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
-.joinButton {
+.actionButton {
     display: inline-flex;
     width: 100%;
     height: 40px;
@@ -264,62 +409,247 @@
     border-radius: 10px;
     color: #fff;
     background: var(--td-brand-color);
-    cursor: default;
+    cursor: pointer;
     font: inherit;
     font-size: 13px;
     font-weight: 600;
-    opacity: 0.68;
 }
 
-.rewardList {
+.actionButton:hover {
+    background: var(--td-brand-color-hover);
+}
+
+.actionButton:disabled {
+    color: var(--td-text-color-disabled);
+    background: var(--td-bg-color-component-disabled);
+    cursor: not-allowed;
+}
+
+.statePanel {
+    display: flex;
+    min-height: 220px;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 10px;
+    padding: 32px 20px;
+    border: 1px dashed var(--td-component-stroke);
+    border-radius: 16px;
+    color: var(--td-text-color-secondary);
+    background: var(--td-bg-color-container);
+    text-align: center;
+}
+
+.statePanel[role="alert"] {
+    border-color: var(--td-error-color-3);
+}
+
+.statePanel[role="alert"] .stateIcon {
+    color: var(--td-error-color);
+    background: var(--td-error-color-1);
+}
+
+.stateIcon {
+    display: grid;
+    width: 46px;
+    height: 46px;
+    place-items: center;
+    border-radius: 12px;
+    color: var(--td-text-color-placeholder);
+    background: var(--td-bg-color-secondarycontainer);
+}
+
+.stateTitle {
+    color: var(--td-text-color-primary);
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 22px;
+}
+
+.stateCopy {
+    max-width: 520px;
+    overflow-wrap: anywhere;
+    color: var(--td-text-color-secondary);
+    font-size: 12px;
+    line-height: 20px;
+}
+
+.inlineState {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--td-text-color-secondary);
+    font-size: 12px;
+    line-height: 20px;
+}
+
+.errorNotice {
+    display: flex;
+    min-width: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 12px;
+    margin-top: 14px;
+    padding: 10px 12px;
+    border: 1px solid var(--td-error-color-3);
+    border-radius: 10px;
+    background: var(--td-error-color-1);
+    color: var(--td-error-color);
+    font-size: 12px;
+    line-height: 20px;
+}
+
+.errorNotice > span {
+    min-width: 0;
+    flex: 1 1 200px;
+    overflow-wrap: anywhere;
+}
+
+.loadMore {
+    display: flex;
+    justify-content: center;
+    margin-top: 16px;
+}
+
+.endState {
+    margin-top: 16px;
+    color: var(--td-text-color-placeholder);
+    font-size: 12px;
+    line-height: 20px;
+    text-align: center;
+}
+
+.dialogBody {
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 12px;
 }
 
-.rewardRow {
+.dialogHint {
+    margin: 0;
+    color: var(--td-text-color-placeholder);
+    font-size: 12px;
+    line-height: 20px;
+}
+
+.dialogError {
+    padding: 10px 12px;
+    border: 1px solid var(--td-error-color-3);
+    border-radius: 10px;
+    overflow-wrap: anywhere;
+    color: var(--td-error-color);
+    background: var(--td-error-color-1);
+    font-size: 12px;
+    line-height: 20px;
+}
+
+.dialogState {
+    display: flex;
+    min-height: 120px;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 10px;
+    padding: 20px;
+    border: 1px dashed var(--td-component-stroke);
+    border-radius: 12px;
+    overflow-wrap: anywhere;
+    color: var(--td-text-color-secondary);
+    font-size: 12px;
+    line-height: 20px;
+    text-align: center;
+}
+
+.candidateList {
+    display: flex;
+    max-height: 360px;
+    flex-direction: column;
+    gap: 8px;
+    overflow-y: auto;
+    padding-right: 4px;
+}
+
+.candidateRow {
     display: flex;
     min-width: 0;
     align-items: center;
     gap: 10px;
+    padding: 10px 12px;
+    border: 1px solid var(--td-component-stroke);
+    border-radius: 10px;
+    cursor: pointer;
 }
 
-.rewardIcon {
-    display: grid;
-    width: 32px;
-    height: 32px;
+.candidateRow:hover {
+    background: var(--td-bg-color-container-hover);
+}
+
+.candidateRadio {
+    width: 16px;
+    height: 16px;
     flex: 0 0 auto;
-    place-items: center;
-    border-radius: 9px;
-    color: var(--td-text-color-secondary);
-    background: var(--td-bg-color-secondarycontainer);
+    accent-color: var(--td-brand-color);
 }
 
-.rewardCopy {
+.candidateCopy {
     display: flex;
     min-width: 0;
     flex: 1 1 auto;
     flex-direction: column;
-    gap: 7px;
+    gap: 2px;
 }
 
-.platformList {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-}
-
-.platformRow {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 6px 10px;
-    border: 1px solid var(--td-component-stroke);
-    border-radius: 999px;
-    color: var(--td-text-color-secondary);
-    background: var(--td-bg-color-secondarycontainer);
-    font-size: 12px;
+.candidateTitle {
+    overflow: hidden;
+    color: var(--td-text-color-primary);
+    font-size: 13px;
     line-height: 20px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.candidateMeta {
+    overflow: hidden;
+    color: var(--td-text-color-placeholder);
+    font-size: 11px;
+    line-height: 18px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.dialogFooter {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+}
+
+.backButton:focus-visible,
+.actionButton:focus-visible,
+.submissionTitle:focus-visible {
+    outline: 2px solid var(--td-brand-color);
+    outline-offset: 2px;
+}
+
+.workCardLink:focus-visible {
+    outline: 2px solid var(--td-brand-color);
+    outline-offset: -2px;
+}
+
+.candidateRadio:focus-visible {
+    outline: 2px solid var(--td-brand-color);
+    outline-offset: 2px;
+}
+
+.candidateRow:has(.candidateRadio:focus-visible) {
+    border-color: var(--td-brand-color);
+}
+
+@media (max-width: 1279px) {
+    .worksGrid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
 }
 
 @media (max-width: 1023px) {
@@ -327,8 +657,10 @@
         grid-template-columns: minmax(0, 1fr);
     }
 
-    .worksGrid {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
+    .sideColumn {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        align-items: start;
     }
 }
 
@@ -351,29 +683,15 @@
         line-height: 26px;
     }
 
-    .pendingBadge {
-        display: none;
-    }
-
     .hero {
-        min-height: 170px;
+        min-height: 160px;
         margin-bottom: 16px;
         border-radius: 14px;
     }
 
-    .heroBadge {
-        top: 12px;
-        left: 12px;
-    }
-
-    .heroIcon {
-        width: 54px;
-        height: 54px;
-        border-radius: 15px;
-    }
-
     .mainColumn,
     .sideColumn {
+        display: flex;
         gap: 12px;
     }
 
@@ -382,22 +700,28 @@
         border-radius: 12px;
     }
 
-    .steps {
-        grid-template-columns: minmax(0, 1fr);
-    }
-
-    .stepCard {
-        flex-direction: row;
-        align-items: center;
-        gap: 16px;
-        padding: 13px;
-    }
-
-    .stepCopy {
-        flex: 1 1 auto;
-    }
-
     .worksGrid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+    }
+
+    .submissionRow {
+        flex-direction: column;
+        gap: 8px;
+    }
+
+    .statePanel {
+        min-height: 180px;
+        padding: 24px 16px;
+    }
+
+    .dialogFooter {
+        flex-wrap: wrap;
+    }
+}
+
+@media (max-width: 479px) {
+    .worksGrid {
+        grid-template-columns: minmax(0, 1fr);
     }
 }

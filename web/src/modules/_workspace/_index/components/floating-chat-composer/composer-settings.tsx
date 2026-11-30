@@ -7,23 +7,25 @@ import { Button, Slider, Switch, Tooltip } from "tdesign-react";
 import styles from "../../styles/floating-chat-composer.module.css";
 import {
     COMPOSER_BACKGROUND_OPTIONS,
-    COMPOSER_IMAGE_RATIO_OPTIONS,
-    COMPOSER_IMAGE_RESOLUTION_OPTIONS,
-    COMPOSER_MAX_DURATION,
-    COMPOSER_MIN_DURATION,
-    COMPOSER_RATIO_OPTIONS,
-    COMPOSER_RESOLUTION_OPTIONS,
     type ComposerMediaMode,
+    type ComposerModelOption,
     type ComposerSettingsValue,
     type ComposerToolMode,
+    composerDurationBounds,
+    composerHasParameter,
+    composerRatioOptions,
+    composerResolutionKey,
+    composerResolutionOptions,
 } from "./composer-types";
 
-const DURATION_MARKS = {
-    1: "1s",
-    5: "5s",
-    10: "10s",
-    15: "15s",
-};
+const DURATION_MARK_CANDIDATES = [1, 2, 4, 5, 10, 15, 30] as const;
+
+// 时长刻度只为当前模型的边界生成，避免滑块挤满所有可选秒数
+function durationMarks(min: number, max: number): Record<number, string> {
+    const values = new Set([min, ...DURATION_MARK_CANDIDATES.filter((value) => value >= min && value <= max), max]);
+
+    return Object.fromEntries([...values].sort((left, right) => left - right).map((value) => [value, `${value}s`]));
+}
 
 function ratioPreviewStyle(ratio: string): CSSProperties {
     const [width, height] = ratio.split(":").map(Number);
@@ -37,21 +39,38 @@ function ratioPreviewStyle(ratio: string): CSSProperties {
 
 type ComposerSettingsProps = {
     mediaMode: ComposerMediaMode;
+    model?: ComposerModelOption;
     onChange: (next: Partial<ComposerSettingsValue>) => void;
     toolMode: ComposerToolMode;
     value: ComposerSettingsValue;
 };
 
-export function ComposerSettings({ mediaMode, onChange, toolMode, value }: ComposerSettingsProps) {
-    const resolutionOptions = mediaMode === "image" ? COMPOSER_IMAGE_RESOLUTION_OPTIONS : COMPOSER_RESOLUTION_OPTIONS;
-    const ratioOptions = mediaMode === "image" ? COMPOSER_IMAGE_RATIO_OPTIONS : COMPOSER_RATIO_OPTIONS;
+export function ComposerSettings({ mediaMode, model, onChange, toolMode, value }: ComposerSettingsProps) {
+    const resolutionKey = composerResolutionKey(model, mediaMode);
+    const resolutionOptions = composerResolutionOptions(model, mediaMode);
+    const ratioOptions = composerRatioOptions(model, mediaMode, toolMode);
+    const durationBounds = composerDurationBounds(model, mediaMode);
+    const duration = Math.min(durationBounds.max, Math.max(durationBounds.min, value.duration));
+    const showResolution =
+        composerHasParameter(model, mediaMode, resolutionKey) && resolutionOptions.length > 0;
+    const showBackground = mediaMode === "image" && composerHasParameter(model, mediaMode, "background");
     const showRatio =
-        mediaMode === "image" ||
-        (toolMode !== "frame" && toolMode !== "edit" && toolMode !== "motion" && toolMode !== "continue");
+        composerHasParameter(model, mediaMode, "ratio") &&
+        ratioOptions.length > 0 &&
+        toolMode !== "frame" &&
+        toolMode !== "edit" &&
+        toolMode !== "motion" &&
+        toolMode !== "continue";
+    const showDuration =
+        mediaMode === "video" &&
+        composerHasParameter(model, mediaMode, "duration") &&
+        toolMode !== "edit" &&
+        toolMode !== "motion";
+    const showPreviewMode = mediaMode === "video" && composerHasParameter(model, mediaMode, "previewMode");
 
     return (
         <div className={`${styles.theme} ${styles.settingsPanel}`}>
-            {mediaMode === "video" ? (
+            {showPreviewMode ? (
                 <div className={styles.settingsHeader}>
                     <span className={styles.previewModeLabel}>
                         预览模式
@@ -69,33 +88,37 @@ export function ComposerSettings({ mediaMode, onChange, toolMode, value }: Compo
                     />
                 </div>
             ) : null}
-            <section className={styles.settingsCard}>
-                <span className={styles.settingsLabel}>分辨率</span>
-                <div
-                    aria-label="分辨率"
-                    className={`${styles.resolutionGrid} ${mediaMode === "image" ? styles.tripleOptionGrid : ""}`}
-                    role="radiogroup"
-                >
-                    {resolutionOptions.map((resolution) => {
-                        const active = resolution === value.resolution;
+            {showResolution ? (
+                <section className={styles.settingsCard}>
+                    <span className={styles.settingsLabel}>
+                        {resolutionKey === "size" ? "尺寸" : "分辨率"}
+                    </span>
+                    <div
+                        aria-label={resolutionKey === "size" ? "尺寸" : "分辨率"}
+                        className={`${styles.resolutionGrid} ${mediaMode === "image" ? styles.tripleOptionGrid : ""}`}
+                        role="radiogroup"
+                    >
+                        {resolutionOptions.map((resolution) => {
+                            const active = resolution === value.resolution;
 
-                        return (
-                            <Button
-                                aria-checked={active}
-                                className={`${styles.optionTile} ${active ? styles.optionTileActive : ""}`}
-                                key={resolution}
-                                onClick={() => onChange({ resolution })}
-                                role="radio"
-                                type="button"
-                                variant="text"
-                            >
-                                {resolution}
-                            </Button>
-                        );
-                    })}
-                </div>
-            </section>
-            {mediaMode === "image" ? (
+                            return (
+                                <Button
+                                    aria-checked={active}
+                                    className={`${styles.optionTile} ${active ? styles.optionTileActive : ""}`}
+                                    key={resolution}
+                                    onClick={() => onChange({ resolution })}
+                                    role="radio"
+                                    type="button"
+                                    variant="text"
+                                >
+                                    {resolution}
+                                </Button>
+                            );
+                        })}
+                    </div>
+                </section>
+            ) : null}
+            {showBackground ? (
                 <section className={styles.settingsCard}>
                     <span className={styles.settingsLabel}>背景</span>
                     <div
@@ -159,21 +182,21 @@ export function ComposerSettings({ mediaMode, onChange, toolMode, value }: Compo
                     </div>
                 </section>
             ) : null}
-            {mediaMode === "video" && toolMode !== "edit" && toolMode !== "motion" ? (
+            {showDuration ? (
                 <section className={`${styles.settingsCard} ${styles.durationCard}`}>
                     <div className={styles.settingsSectionHeader}>
                         <span className={styles.settingsLabel}>时长</span>
-                        <span className={styles.durationValue}>{value.duration}s</span>
+                        <span className={styles.durationValue}>{duration}s</span>
                     </div>
                     <Slider
                         aria-label="时长"
                         className={styles.durationSlider}
-                        marks={DURATION_MARKS}
-                        max={COMPOSER_MAX_DURATION}
-                        min={COMPOSER_MIN_DURATION}
-                        onChange={(duration) => onChange({ duration: Number(duration) })}
-                        step={1}
-                        value={value.duration}
+                        marks={durationMarks(durationBounds.min, durationBounds.max)}
+                        max={durationBounds.max}
+                        min={durationBounds.min}
+                        onChange={(nextDuration) => onChange({ duration: Number(nextDuration) })}
+                        step={durationBounds.step}
+                        value={duration}
                     />
                 </section>
             ) : null}

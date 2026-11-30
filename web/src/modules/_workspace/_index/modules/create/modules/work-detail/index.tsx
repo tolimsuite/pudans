@@ -1,199 +1,744 @@
 "use client";
 
-import Link from "next/link";
+import { useMemo, useState } from "react";
 
-import { SparklesIcon } from "lucide-react";
+import Image from "next/image";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
     AiImageIcon,
-    AudioIcon,
-    ChatHeartIcon,
-    ChevronDownIcon,
     ChevronLeftIcon,
     DownloadIcon,
-    EditIcon,
-    ExpandHorizontalIcon,
+    ErrorCircleIcon,
     FlagIcon,
-    HdIcon,
     HeartIcon,
-    ImageIcon,
-    PlayCircleIcon,
     RefreshIcon,
     ShareIcon,
     StarIcon,
-    ViewModuleIcon,
 } from "tdesign-icons-react";
+import { Loading, Tag } from "tdesign-react";
 
-import { INDEX_PAGE_KEYS, indexPageHref } from "@/routes/(_workspace)/(_index)/paths";
+import { useCopyToClipboard } from "@/hooks/ui/use-copy-to-clipboard";
+import { useMessagePrompt } from "@/hooks/ui/use-message-prompt";
+import { consoleErrorMessage } from "@/modules/_workspace/_console/composables/_errors";
+import { formatCount, formatDateTime } from "@/modules/_workspace/_console/composables/_format";
+import { useConsoleSession } from "@/modules/_workspace/_console/composables/_session";
+import { UserAvatar } from "@/modules/_workspace/_console/modules/identity/users/components/user-avatar";
+import {
+    DOWNLOAD_URL_STALE_TIME,
+    type WorkDetail,
+    type WorkRecord,
+    followCreator,
+    getRelatedWorks,
+    getWorkPlay,
+    getWorkView,
+    isWorkPlayNotReady,
+    remixWork,
+    resolveWorkKind,
+    setWorkFavorite,
+    setWorkLike,
+    shareWork,
+} from "@/modules/_workspace/_index/composables/_work";
+import { ExploreKindIcon } from "@/modules/_workspace/_index/modules/explore/components/explore-kind-icon";
+import {
+    type ExploreItem,
+    exploreKindLabel,
+    exploreStatusLabel,
+    exploreStatusTheme,
+} from "@/modules/_workspace/_index/modules/explore/composables/_explore";
+import {
+    collectCachedExploreItems,
+    findCachedExploreItem,
+    findExploreItemByWorkId,
+} from "@/modules/_workspace/_index/modules/explore/modules/explore-player/composables/_explore-player";
+import { INDEX_PAGE_KEYS, indexPageHref, indexWorkHref } from "@/routes/(_workspace)/(_index)/paths";
 
-import { RELATED_PLACEHOLDER_KEYS } from "./composables/_work-detail";
+import { ReportWorkDialog } from "./components/report-work-dialog";
+import { hasAiGenerationEvidence, resolveWorkPrompt, workVisibilityLabel } from "./composables/_work-detail";
 import styles from "./styles/work-detail-view.module.css";
 
-const REACTION_ACTIONS = [
-    { icon: <HeartIcon size={17} />, label: "点赞" },
-    { icon: <DownloadIcon size={17} />, label: "下载" },
-    { icon: <StarIcon size={17} />, label: "收藏" },
-    { icon: <ShareIcon size={17} />, label: "分享" },
-    { icon: <FlagIcon size={17} />, label: "举报" },
-];
-
-const EDIT_ACTIONS = [
-    { icon: <HdIcon size={17} />, label: "AI 画质增强" },
-    { icon: <RefreshIcon size={17} />, label: "续写" },
-    { icon: <ExpandHorizontalIcon size={17} />, label: "视频扩幅" },
-    { icon: <EditIcon size={17} />, label: "编辑" },
-    { icon: <ChatHeartIcon size={17} />, label: "口型同步" },
-    { icon: <AudioIcon size={17} />, label: "音效" },
-    { icon: <ViewModuleIcon size={17} />, label: "视频深度图" },
-];
+const DETAIL_IMAGE_SIZES = "(max-width: 1023px) 100vw, 70vw";
+const RELATED_IMAGE_SIZES = "72px";
+const WORK_VIEW_QUERY_KEY = (name: string) => ["index", "work", "view", name] as const;
 
 type WorkDetailViewProps = {
     name: string;
 };
 
+function isShareCancelled(error: unknown): boolean {
+    return typeof error === "object" && error !== null && "name" in error && error.name === "AbortError";
+}
+
+function backToCreate(router: ReturnType<typeof useRouter>) {
+    if (window.history.length > 1) {
+        router.back();
+        return;
+    }
+
+    router.push(indexPageHref(INDEX_PAGE_KEYS.create));
+}
+
+// 作品详情始终按路由名请求，避免使用列表中的旧数据展示过期审核状态。
 export function WorkDetailView({ name }: WorkDetailViewProps) {
-    return (
-        <section aria-labelledby="work-detail-title" className={styles.page} data-work-id={name}>
-            <h1 className="sr-only" id="work-detail-title">
-                作品播放页
-            </h1>
-            <div className={styles.scroller}>
+    const router = useRouter();
+    const queryClient = useQueryClient();
+    const prompt = useMessagePrompt();
+    const sessionQuery = useConsoleSession();
+    const { copy } = useCopyToClipboard();
+    const [reportOpen, setReportOpen] = useState(false);
+    const [sharing, setSharing] = useState(false);
+
+    const viewQuery = useQuery({
+        queryFn: () => getWorkView(name),
+        queryKey: WORK_VIEW_QUERY_KEY(name),
+        retry: 1,
+        staleTime: 30 * 1000,
+    });
+    const detail = viewQuery.data;
+    const work = detail?.work;
+    const cachedFeedItem = work?.id ? findCachedExploreItem(queryClient, work.id) : undefined;
+    const feedItemQuery = useQuery({
+        enabled: Boolean(work?.id) && !cachedFeedItem,
+        queryFn: () => findExploreItemByWorkId(work?.id ?? name),
+        queryKey: ["index", "explore", "work-feed-item", work?.id ?? name],
+        staleTime: Infinity,
+    });
+    const feedItem = cachedFeedItem ?? feedItemQuery.data ?? undefined;
+    const playQuery = useQuery({
+        enabled: viewQuery.isSuccess,
+        queryFn: () => getWorkPlay(name),
+        queryKey: ["index", "work", "play", name],
+        retry: false,
+        staleTime: DOWNLOAD_URL_STALE_TIME,
+    });
+    const relatedQuery = useQuery({
+        enabled: viewQuery.isSuccess,
+        queryFn: () => getRelatedWorks(name),
+        queryKey: ["index", "work", "related", name],
+        staleTime: 60 * 1000,
+    });
+    const relatedFeedMap = useMemo(() => {
+        const map = new Map<string, ExploreItem>();
+        const relatedIds = new Set((relatedQuery.data?.items ?? []).map((item) => item.id).filter(Boolean));
+
+        collectCachedExploreItems(queryClient).forEach((item) => {
+            if (item.workId && relatedIds.has(item.workId)) {
+                map.set(item.workId, item);
+            }
+        });
+
+        return map;
+    }, [queryClient, relatedQuery.data]);
+
+    const likeMutation = useMutation({
+        mutationFn: (active: boolean) => setWorkLike(name, active),
+        onMutate: async (active) => {
+            const queryKey = WORK_VIEW_QUERY_KEY(name);
+            await queryClient.cancelQueries({ queryKey });
+            const previous = queryClient.getQueryData<WorkDetail>(queryKey);
+
+            if (previous) {
+                queryClient.setQueryData<WorkDetail>(queryKey, {
+                    ...previous,
+                    liked: active,
+                    likeCount: Math.max(0, previous.likeCount + (active ? 1 : -1)),
+                });
+            }
+
+            return previous;
+        },
+        onError: (error, _active, previous) => {
+            if (previous) {
+                queryClient.setQueryData<WorkDetail>(WORK_VIEW_QUERY_KEY(name), (current) =>
+                    current ? { ...current, liked: previous.liked, likeCount: previous.likeCount } : previous,
+                );
+            }
+            prompt.error({ content: consoleErrorMessage(error, "点赞失败，请稍后重试。") });
+        },
+        onSuccess: (result) => {
+            const queryKey = WORK_VIEW_QUERY_KEY(name);
+            queryClient.setQueryData<WorkDetail>(queryKey, (current) =>
+                current ? { ...current, liked: result.active, likeCount: result.count } : current,
+            );
+        },
+    });
+    const favoriteMutation = useMutation({
+        mutationFn: (active: boolean) => setWorkFavorite(name, active),
+        onMutate: async (active) => {
+            const queryKey = WORK_VIEW_QUERY_KEY(name);
+            await queryClient.cancelQueries({ queryKey });
+            const previous = queryClient.getQueryData<WorkDetail>(queryKey);
+
+            if (previous) {
+                queryClient.setQueryData<WorkDetail>(queryKey, {
+                    ...previous,
+                    favorited: active,
+                    favoriteCount: Math.max(0, previous.favoriteCount + (active ? 1 : -1)),
+                });
+            }
+
+            return previous;
+        },
+        onError: (error, _active, previous) => {
+            if (previous) {
+                queryClient.setQueryData<WorkDetail>(WORK_VIEW_QUERY_KEY(name), (current) =>
+                    current
+                        ? { ...current, favorited: previous.favorited, favoriteCount: previous.favoriteCount }
+                        : previous,
+                );
+            }
+            prompt.error({ content: consoleErrorMessage(error, "收藏失败，请稍后重试。") });
+        },
+        onSuccess: (result) => {
+            const queryKey = WORK_VIEW_QUERY_KEY(name);
+            queryClient.setQueryData<WorkDetail>(queryKey, (current) =>
+                current ? { ...current, favorited: result.active, favoriteCount: result.count } : current,
+            );
+        },
+    });
+    const shareMutation = useMutation({
+        mutationFn: () => shareWork(name),
+        onSuccess: (result) => {
+            queryClient.setQueryData<WorkDetail>(WORK_VIEW_QUERY_KEY(name), (current) =>
+                current ? { ...current, shareCount: result.shareCount } : current,
+            );
+        },
+    });
+    const remixMutation = useMutation({
+        mutationFn: () => remixWork(name),
+    });
+    const followMutation = useMutation({
+        mutationFn: (creatorId: string) => followCreator(creatorId),
+        onError: (error) => prompt.error({ content: consoleErrorMessage(error, "关注失败，请稍后重试。") }),
+        onSuccess: (result) => {
+            queryClient.setQueryData<WorkDetail>(WORK_VIEW_QUERY_KEY(name), (current) =>
+                current ? { ...current, creatorFollowed: result.following } : current,
+            );
+            prompt.success("已关注创作者。");
+        },
+    });
+
+    const liked = detail?.liked ?? false;
+    const likeCount = detail?.likeCount ?? work?.likeCount ?? 0;
+    const favorited = detail?.favorited ?? false;
+    const favoriteCount = detail?.favoriteCount ?? work?.favoriteCount ?? 0;
+    const shareCount = detail?.shareCount ?? work?.shareCount ?? 0;
+    const remixCount = detail?.remixCount ?? work?.remixCount ?? 0;
+    const following = detail?.creatorFollowed ?? false;
+    const ownWork = Boolean(sessionQuery.data?.username && work?.ownerId === sessionQuery.data.username);
+    const kind = work ? resolveWorkKind(work, feedItem?.kind ?? undefined, playQuery.data?.downloadUrl) : undefined;
+    const title = work?.title?.trim() || "未命名作品";
+    const authorName =
+        feedItem?.authorName?.trim() ||
+        (ownWork ? sessionQuery.data?.displayName || sessionQuery.data?.username : undefined) ||
+        "创作者";
+    const authorMeta = "创作者";
+    const promptText = work ? resolveWorkPrompt(work.metadata) : undefined;
+    const aiGenerated = work ? hasAiGenerationEvidence(work.metadata) : false;
+    const description = work?.description?.trim() || "暂无作品简介。";
+    const downloadUrl = playQuery.data?.downloadUrl;
+
+    const copyPrompt = async () => {
+        if (!promptText) {
+            return;
+        }
+
+        const copied = await copy(promptText);
+
+        if (copied) {
+            prompt.success("提示词已复制。");
+        } else {
+            prompt.error("复制失败，请手动选择内容后复制。");
+        }
+    };
+
+    const handleShare = async () => {
+        if (sharing) {
+            return;
+        }
+
+        setSharing(true);
+
+        try {
+            const shareUrl = window.location.href;
+            let sharedNatively = false;
+
+            if (typeof navigator.share === "function") {
+                try {
+                    await navigator.share({ title, url: shareUrl });
+                    sharedNatively = true;
+                } catch (error) {
+                    if (isShareCancelled(error)) {
+                        return;
+                    }
+                }
+            }
+
+            if (!sharedNatively) {
+                const copied = await copy(shareUrl);
+
+                if (!copied) {
+                    prompt.error("复制分享链接失败，请手动复制浏览器地址。");
+                    return;
+                }
+            }
+
+            try {
+                await shareMutation.mutateAsync();
+                prompt.success(sharedNatively ? "分享成功。" : "分享链接已复制。");
+            } catch (error) {
+                prompt.warning(
+                    `${sharedNatively ? "分享成功" : "链接已复制"}，但分享次数记录失败：${consoleErrorMessage(error)}`,
+                );
+            }
+        } finally {
+            setSharing(false);
+        }
+    };
+
+    const handleRemix = async () => {
+        try {
+            const result = await remixMutation.mutateAsync();
+
+            queryClient.setQueryData<WorkDetail>(WORK_VIEW_QUERY_KEY(name), (current) =>
+                current ? { ...current, remixCount: result.sourceRemixCount } : current,
+            );
+            prompt.success(`已创建草稿「${result.work.title?.trim() || "未命名作品"}」。`);
+
+            if (!result.work.id) {
+                prompt.warning("草稿已创建，但未取得作品编号，请从作品中查看。");
+                return;
+            }
+
+            router.push(indexWorkHref(result.work.id));
+        } catch (error) {
+            prompt.error({ content: consoleErrorMessage(error, "做同款失败，请稍后重试。") });
+        }
+    };
+
+    if (viewQuery.isPending) {
+        return (
+            <section aria-labelledby="work-detail-title" className={styles.page}>
+                <h1 className="sr-only" id="work-detail-title">
+                    作品播放页
+                </h1>
                 <div className={styles.topBar}>
-                    <Link
+                    <button
                         aria-label="返回创作页"
                         className={styles.backButton}
-                        href={indexPageHref(INDEX_PAGE_KEYS.create)}
+                        onClick={() => backToCreate(router)}
+                        type="button"
                     >
-                        <ChevronLeftIcon size={22} />
-                    </Link>
-                    <span className={styles.pendingBadge}>作品详情接口待接入</span>
+                        <ChevronLeftIcon size={20} />
+                    </button>
+                    <span className={styles.topBarName}>作品</span>
                 </div>
+                <div className={styles.detailState} role="status">
+                    <Loading loading size="24px" />
+                    <span>正在加载作品…</span>
+                </div>
+            </section>
+        );
+    }
+
+    if (viewQuery.isError || !work) {
+        return (
+            <section aria-labelledby="work-detail-title" className={styles.page}>
+                <h1 className="sr-only" id="work-detail-title">
+                    作品播放页
+                </h1>
+                <div className={styles.topBar}>
+                    <button
+                        aria-label="返回创作页"
+                        className={styles.backButton}
+                        onClick={() => backToCreate(router)}
+                        type="button"
+                    >
+                        <ChevronLeftIcon size={20} />
+                    </button>
+                    <span className={styles.topBarName}>作品</span>
+                </div>
+                <div className={styles.detailState} role="alert">
+                    <span aria-hidden className={styles.mediaIcon}>
+                        <ErrorCircleIcon size={26} />
+                    </span>
+                    <strong className={styles.mediaStateTitle}>作品加载失败</strong>
+                    <span>{viewQuery.error ? consoleErrorMessage(viewQuery.error) : "作品不存在或暂不可见。"}</span>
+                    <button className={styles.mediaStateButton} onClick={() => void viewQuery.refetch()} type="button">
+                        <RefreshIcon size={16} />
+                        重试
+                    </button>
+                </div>
+            </section>
+        );
+    }
+
+    return (
+        <section aria-labelledby="work-detail-title" className={styles.page} data-work-id={name}>
+            <div className={styles.scroller}>
+                <header className={styles.topBar}>
+                    <button
+                        aria-label="返回创作页"
+                        className={styles.backButton}
+                        onClick={() => backToCreate(router)}
+                        type="button"
+                    >
+                        <ChevronLeftIcon size={20} />
+                    </button>
+                    <span className={styles.topBarTitle}>
+                        <span className={styles.topBarKicker}>作品</span>
+                        <span className={styles.topBarName}>{title}</span>
+                    </span>
+                    {downloadUrl ? (
+                        <a
+                            aria-label="下载作品文件"
+                            className={`${styles.reactionButton} ${styles.reactionLink}`}
+                            download={title}
+                            href={downloadUrl}
+                        >
+                            <DownloadIcon size={17} />
+                            <span className={styles.downloadText}>下载</span>
+                        </a>
+                    ) : null}
+                </header>
 
                 <div className={styles.layout}>
                     <div className={styles.primaryColumn}>
-                        <div aria-label="作品播放区域，接口待接入" className={styles.mediaStage} role="img">
-                            <span className={styles.mediaIcon}>
-                                <PlayCircleIcon size={34} />
-                            </span>
-                            <span className={styles.mediaLabel}>播放接口待接入</span>
+                        <div
+                            aria-label="作品播放区域"
+                            className={styles.mediaStage}
+                            data-kind={kind ?? "unknown"}
+                            role="region"
+                        >
+                            {playQuery.isPending ? (
+                                <div className={styles.mediaState} role="status">
+                                    <Loading loading size="22px" />
+                                    <span>正在加载播放文件…</span>
+                                </div>
+                            ) : playQuery.isError ? (
+                                <div className={styles.mediaState} role="alert">
+                                    <span aria-hidden className={styles.mediaIcon}>
+                                        <ErrorCircleIcon size={28} />
+                                    </span>
+                                    <strong className={styles.mediaStateTitle}>暂时无法播放</strong>
+                                    <span>
+                                        {isWorkPlayNotReady(playQuery.error)
+                                            ? "作品暂无可播放的文件。"
+                                            : consoleErrorMessage(playQuery.error, "播放文件加载失败，请稍后重试。")}
+                                    </span>
+                                    <button
+                                        className={styles.mediaStateButton}
+                                        onClick={() => void playQuery.refetch()}
+                                        type="button"
+                                    >
+                                        <RefreshIcon size={16} />
+                                        重试
+                                    </button>
+                                </div>
+                            ) : downloadUrl ? (
+                                kind === "video" ? (
+                                    <video
+                                        aria-label={`${title} 视频播放器`}
+                                        className={styles.mediaVideo}
+                                        controls
+                                        playsInline
+                                        poster={feedItem?.thumbnailUrl?.trim() || undefined}
+                                        preload="metadata"
+                                        src={downloadUrl}
+                                    />
+                                ) : kind === "image" ? (
+                                    <Image
+                                        alt={title}
+                                        className={styles.mediaImage}
+                                        fill
+                                        sizes={DETAIL_IMAGE_SIZES}
+                                        src={downloadUrl}
+                                        unoptimized
+                                    />
+                                ) : kind === "audio" ? (
+                                    <div className={styles.audioStage}>
+                                        <span aria-hidden className={styles.audioIcon}>
+                                            <ExploreKindIcon kind="audio" size={40} />
+                                        </span>
+                                        <div className={styles.audioCopy}>
+                                            <strong>{title}</strong>
+                                            <span>{authorName}</span>
+                                        </div>
+                                        <audio
+                                            aria-label={`${title} 音频播放器`}
+                                            className={styles.audioPlayer}
+                                            controls
+                                            preload="metadata"
+                                            src={downloadUrl}
+                                        />
+                                    </div>
+                                ) : (
+                                    <div className={styles.mediaState}>
+                                        <span aria-hidden className={styles.mediaIcon}>
+                                            <ExploreKindIcon kind={kind} size={30} />
+                                        </span>
+                                        <strong className={styles.mediaStateTitle}>暂不支持在线预览</strong>
+                                        <span>该作品类型无法在浏览器中直接播放，可下载文件后查看。</span>
+                                        <a className={styles.mediaStateButton} download={title} href={downloadUrl}>
+                                            <DownloadIcon size={16} />
+                                            下载文件
+                                        </a>
+                                    </div>
+                                )
+                            ) : (
+                                <div className={styles.mediaState}>
+                                    <span aria-hidden className={styles.mediaIcon}>
+                                        <ExploreKindIcon kind={kind} size={30} />
+                                    </span>
+                                    <strong className={styles.mediaStateTitle}>暂无可播放文件</strong>
+                                    <span>作品没有可用的播放文件。</span>
+                                </div>
+                            )}
                         </div>
+
                         <div aria-label="作品互动" className={styles.reactionBar} role="group">
-                            {REACTION_ACTIONS.map((action) => (
-                                <button
-                                    aria-disabled="true"
-                                    className={styles.reactionButton}
-                                    key={action.label}
-                                    title="作品详情接口待接入"
-                                    type="button"
-                                >
-                                    {action.icon}
-                                    {action.label}
-                                </button>
-                            ))}
                             <button
-                                aria-disabled="true"
-                                className={styles.watermarkButton}
-                                title="作品详情接口待接入"
+                                aria-label={liked ? "取消点赞" : "点赞"}
+                                aria-pressed={liked}
+                                className={`${styles.reactionButton} ${liked ? styles.reactionActive : ""}`}
+                                disabled={likeMutation.isPending}
+                                onClick={() => likeMutation.mutate(!liked)}
                                 type="button"
                             >
-                                移除 AI 生成水印
-                                <span aria-hidden className={styles.switchTrack}>
-                                    <span className={styles.switchThumb} />
-                                </span>
+                                <HeartIcon size={18} />
+                                <span>点赞</span>
+                                <span className={styles.reactionCount}>{formatCount(likeCount)}</span>
+                            </button>
+                            <button
+                                aria-label={favorited ? "取消收藏" : "收藏"}
+                                aria-pressed={favorited}
+                                className={`${styles.reactionButton} ${favorited ? styles.reactionActive : ""}`}
+                                disabled={favoriteMutation.isPending}
+                                onClick={() => favoriteMutation.mutate(!favorited)}
+                                type="button"
+                            >
+                                <StarIcon size={18} />
+                                <span>收藏</span>
+                                <span className={styles.reactionCount}>{formatCount(favoriteCount)}</span>
+                            </button>
+                            <button
+                                aria-label="分享作品"
+                                className={styles.reactionButton}
+                                disabled={sharing || shareMutation.isPending}
+                                onClick={() => void handleShare()}
+                                type="button"
+                            >
+                                <ShareIcon size={18} />
+                                <span>分享</span>
+                                <span className={styles.reactionCount}>{formatCount(shareCount)}</span>
+                            </button>
+                            <button
+                                aria-label="做同款"
+                                className={styles.reactionButton}
+                                disabled={remixMutation.isPending}
+                                onClick={() => void handleRemix()}
+                                type="button"
+                            >
+                                <RefreshIcon size={18} />
+                                <span>做同款</span>
+                                <span className={styles.reactionCount}>{formatCount(remixCount)}</span>
+                            </button>
+                            <button
+                                aria-label="举报作品"
+                                className={`${styles.reactionButton} ${styles.reactionDanger}`}
+                                onClick={() => setReportOpen(true)}
+                                type="button"
+                            >
+                                <FlagIcon size={18} />
+                                <span>举报</span>
                             </button>
                         </div>
                     </div>
 
                     <aside aria-label="作品信息" className={styles.infoColumn}>
+                        <div className={styles.detailHeader}>
+                            <div className={styles.badgeRow}>
+                                {kind ? (
+                                    <Tag size="small" theme="default" variant="light">
+                                        <span className={styles.kindTag}>
+                                            <ExploreKindIcon kind={kind} size={13} />
+                                            {exploreKindLabel(kind)}
+                                        </span>
+                                    </Tag>
+                                ) : null}
+                                <Tag size="small" theme={exploreStatusTheme(work.status)} variant="light">
+                                    {exploreStatusLabel(work.status)}
+                                </Tag>
+                                {work.visibility ? (
+                                    <Tag size="small" theme="default" variant="light">
+                                        {workVisibilityLabel(work.visibility)}
+                                    </Tag>
+                                ) : null}
+                            </div>
+                            <h1 className={styles.workTitle} id="work-detail-title">
+                                {title}
+                            </h1>
+                            <p className={styles.workDescription}>{description}</p>
+                        </div>
+
                         <div className={styles.creatorRow}>
-                            <span aria-hidden className={styles.avatar} />
+                            <UserAvatar name={authorName} size={40} />
                             <span className={styles.creatorCopy}>
-                                <span className={styles.skeletonLineMedium} />
-                                <span className={styles.skeletonLineShort} />
+                                <span className={styles.creatorName}>{authorName}</span>
+                                <span className={styles.creatorMeta}>{authorMeta}</span>
                             </span>
-                            <span className={styles.aiBadge}>
-                                <AiImageIcon size={14} />
-                                AI 生成
+                            <span className={styles.creatorActions}>
+                                {aiGenerated ? (
+                                    <span className={styles.aiBadge}>
+                                        <AiImageIcon size={14} />
+                                        AI 生成
+                                    </span>
+                                ) : null}
+                                {ownWork ? (
+                                    <span className={styles.ownBadge}>我的作品</span>
+                                ) : work.ownerId ? (
+                                    following ? (
+                                        <span className={styles.followingBadge}>已关注</span>
+                                    ) : (
+                                        <button
+                                            className={styles.followButton}
+                                            disabled={followMutation.isPending}
+                                            onClick={() => followMutation.mutate(work.ownerId ?? "")}
+                                            type="button"
+                                        >
+                                            关注
+                                        </button>
+                                    )
+                                ) : null}
                             </span>
                         </div>
 
-                        <section className={styles.promptCard}>
-                            <div className={styles.promptHeader}>
-                                <strong>提示词</strong>
-                                <button
-                                    aria-disabled="true"
-                                    className={styles.copyButton}
-                                    title="作品详情接口待接入"
-                                    type="button"
-                                >
-                                    待接入
-                                </button>
+                        <dl className={styles.stats}>
+                            <div className={styles.statItem}>
+                                <dt>浏览</dt>
+                                <dd>{formatCount(detail?.viewCount ?? work.viewCount ?? 0)}</dd>
                             </div>
-                            <div aria-hidden className={styles.promptCopy}>
-                                <span className={styles.skeletonLineWide} />
-                                <span className={styles.skeletonLineFull} />
-                                <span className={styles.skeletonLineMedium} />
+                            <div className={styles.statItem}>
+                                <dt>点赞</dt>
+                                <dd>{formatCount(likeCount)}</dd>
                             </div>
-                            <span aria-hidden className={styles.referenceThumb}>
-                                <ImageIcon size={20} />
-                            </span>
-                            <button
-                                aria-disabled="true"
-                                className={styles.detailsToggle}
-                                title="作品详情接口待接入"
-                                type="button"
-                            >
-                                详情
-                                <ChevronDownIcon size={16} />
-                            </button>
+                            <div className={styles.statItem}>
+                                <dt>收藏</dt>
+                                <dd>{formatCount(favoriteCount)}</dd>
+                            </div>
+                            <div className={styles.statItem}>
+                                <dt>分享</dt>
+                                <dd>{formatCount(shareCount)}</dd>
+                            </div>
+                            <div className={styles.statItem}>
+                                <dt>二创</dt>
+                                <dd>{formatCount(remixCount)}</dd>
+                            </div>
+                        </dl>
+
+                        <dl className={styles.metaList}>
+                            <div>
+                                <dt>发布时间</dt>
+                                <dd>{formatDateTime(work.publishedAt ?? work.createdAt)}</dd>
+                            </div>
+                            <div>
+                                <dt>作品编号</dt>
+                                <dd className={styles.mono}>{work.id ?? "—"}</dd>
+                            </div>
+                        </dl>
+
+                        {promptText ? (
+                            <section className={styles.promptCard}>
+                                <div className={styles.promptHeader}>
+                                    <strong>提示词</strong>
+                                    <button
+                                        className={`${styles.copyButton} ${styles.copyButtonInteractive}`}
+                                        onClick={() => void copyPrompt()}
+                                        type="button"
+                                    >
+                                        复制
+                                    </button>
+                                </div>
+                                <p className={styles.promptText}>{promptText}</p>
+                            </section>
+                        ) : null}
+
+                        <section aria-label="相关作品" className={styles.relatedRail}>
+                            <div className={styles.relatedHeader}>
+                                <strong>相关作品</strong>
+                                <span>{relatedQuery.data?.items?.length ?? 0} 个</span>
+                            </div>
+                            {relatedQuery.isPending ? (
+                                <div className={styles.relatedState} role="status">
+                                    <Loading loading size="16px" />
+                                    正在加载相关作品…
+                                </div>
+                            ) : relatedQuery.isError ? (
+                                <div className={styles.relatedState} role="alert">
+                                    <span>{consoleErrorMessage(relatedQuery.error, "相关作品加载失败。")}</span>
+                                    <button
+                                        className={styles.relatedRetry}
+                                        onClick={() => void relatedQuery.refetch()}
+                                        type="button"
+                                    >
+                                        重试
+                                    </button>
+                                </div>
+                            ) : (relatedQuery.data?.items?.length ?? 0) === 0 ? (
+                                <div className={styles.relatedState}>
+                                    {relatedQuery.data?.emptyState || "暂无相关作品。"}
+                                </div>
+                            ) : (
+                                <div className={styles.relatedList}>
+                                    {(relatedQuery.data?.items ?? []).map((item) =>
+                                        item.id ? (
+                                            <RelatedWork
+                                                feedItem={relatedFeedMap.get(item.id)}
+                                                key={item.id}
+                                                work={item}
+                                            />
+                                        ) : null,
+                                    )}
+                                </div>
+                            )}
                         </section>
-
-                        <div className={styles.sectionHeader}>编辑</div>
-                        <div className={styles.editGrid}>
-                            {EDIT_ACTIONS.map((action) => (
-                                <button
-                                    aria-disabled="true"
-                                    className={styles.editButton}
-                                    key={action.label}
-                                    title="作品详情接口待接入"
-                                    type="button"
-                                >
-                                    {action.icon}
-                                    {action.label}
-                                </button>
-                            ))}
-                        </div>
-
-                        <div className={styles.createBlock}>
-                            <div className={styles.sectionHeader}>创建</div>
-                            <div className={styles.createActions}>
-                                <button
-                                    aria-disabled="true"
-                                    className={styles.retryButton}
-                                    title="作品详情接口待接入"
-                                    type="button"
-                                >
-                                    <RefreshIcon size={17} />
-                                    重试
-                                </button>
-                                <Link className={styles.primaryAction} href={indexPageHref(INDEX_PAGE_KEYS.create)}>
-                                    <SparklesIcon size={17} />
-                                    做同款
-                                </Link>
-                            </div>
-                        </div>
-                    </aside>
-
-                    <aside aria-label="关联作品" className={styles.relatedRail}>
-                        <div aria-hidden className={styles.relatedList}>
-                            {RELATED_PLACEHOLDER_KEYS.map((key) => (
-                                <span className={styles.relatedThumb} key={key}>
-                                    <ImageIcon size={18} />
-                                </span>
-                            ))}
-                        </div>
                     </aside>
                 </div>
             </div>
+
+            <ReportWorkDialog name={name} onClose={() => setReportOpen(false)} open={reportOpen} />
         </section>
+    );
+}
+
+function RelatedWork({ feedItem, work }: { feedItem?: ExploreItem; work: WorkRecord }) {
+    const title = work.title?.trim() || "未命名作品";
+    const thumbnailUrl =
+        feedItem?.thumbnailUrl?.trim() || (feedItem?.kind === "image" ? feedItem.playbackUrl?.trim() : undefined);
+    const kind = resolveWorkKind(work, feedItem?.kind ?? undefined);
+
+    return (
+        <Link aria-label={`打开相关作品 ${title}`} className={styles.relatedItem} href={indexWorkHref(work.id ?? "")}>
+            <span className={styles.relatedThumb}>
+                {thumbnailUrl ? (
+                    <Image
+                        alt=""
+                        className={styles.relatedImage}
+                        fill
+                        sizes={RELATED_IMAGE_SIZES}
+                        src={thumbnailUrl}
+                        unoptimized
+                    />
+                ) : (
+                    <ExploreKindIcon kind={kind} size={18} />
+                )}
+            </span>
+            <span className={styles.relatedCopy}>
+                <span className={styles.relatedTitle}>{title}</span>
+                <span className={styles.relatedMeta}>{kind ? exploreKindLabel(kind) : "素材"}</span>
+            </span>
+        </Link>
     );
 }
