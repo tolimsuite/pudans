@@ -4,6 +4,8 @@
     --quota-panel-shadow: 0 18px 48px rgb(15 23 42 / 16%), 0 2px 10px rgb(15 23 42 / 8%);
     --quota-pill-bg: rgb(0 0 0 / 5%);
     --quota-ring-track: rgb(0 0 0 / 18%);
+    --quota-status-live: #16a34a;
+    --quota-status-warning: #d97706;
     --quota-track: rgb(0 0 0 / 10%);
     color-scheme: light;
 }
@@ -14,6 +16,8 @@
     --quota-panel-shadow: 0 22px 52px rgb(0 0 0 / 42%), 0 2px 10px rgb(0 0 0 / 26%);
     --quota-pill-bg: rgb(255 255 255 / 8%);
     --quota-ring-track: rgb(255 255 255 / 22%);
+    --quota-status-live: #4ade80;
+    --quota-status-warning: #fbbf24;
     --quota-track: rgb(255 255 255 / 14%);
     color-scheme: dark;
 }
@@ -62,13 +66,21 @@
         stroke-dashoffset 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+.ringValueIdle {
+    stroke: var(--quota-ring-track);
+}
+
 :global(.dark) .ringValue {
     stroke: hsl(var(--quota-hue) 68% 58%);
 }
 
+:global(.dark) .ringValueIdle {
+    stroke: var(--quota-ring-track);
+}
+
 .panel {
-    width: min(408px, calc(100vw - 24px));
-    padding: 18px 18px 16px;
+    width: min(448px, calc(100vw - 24px));
+    padding: 18px 20px 16px;
 }
 
 .header {
@@ -110,10 +122,18 @@
     background: var(--td-text-color-placeholder);
 }
 
+.statusDotLive {
+    background: var(--quota-status-live);
+}
+
+.statusDotUnavailable {
+    background: var(--quota-status-warning);
+}
+
 .limits {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 14px;
+    gap: 16px;
 }
 
 .meter {
@@ -148,7 +168,7 @@
     line-height: 20px;
 }
 
-.meterValuePending {
+.meterValueMuted {
     color: var(--td-text-color-placeholder);
     font-weight: 500;
 }

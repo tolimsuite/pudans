@@ -236,7 +236,6 @@
     justify-content: center;
     flex-direction: column;
     margin-top: 10px;
-    border: 1px dashed var(--td-component-stroke);
     border-radius: var(--td-radius-large);
     background: var(--td-bg-color-secondarycontainer);
     padding: 16px 12px;
@@ -306,6 +305,83 @@
 
 .index-sidebar__conversation-meta {
     flex-shrink: 0;
+    color: var(--td-text-color-placeholder);
+    font: var(--td-font-body-extra-small);
+}
+
+.index-sidebar__project-group {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.index-sidebar__project-header {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    align-items: center;
+    gap: 6px;
+    border: 0;
+    border-radius: var(--td-radius-medium);
+    background: transparent;
+    padding: 7px 8px;
+    color: var(--td-text-color-primary);
+    cursor: pointer;
+    text-align: left;
+}
+
+.index-sidebar__project-header:hover {
+    background: var(--td-bg-color-container-hover);
+}
+
+.index-sidebar__project-chevron {
+    width: 10px;
+    flex-shrink: 0;
+    color: var(--td-text-color-placeholder);
+    font-size: 10px;
+}
+
+.index-sidebar__project-icon {
+    flex-shrink: 0;
+    color: var(--td-text-color-secondary);
+    font-size: 13px;
+}
+
+.index-sidebar__project-name {
+    min-width: 0;
+    flex: 1 1 auto;
+    overflow: hidden;
+    font: var(--td-font-body-small);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.index-sidebar__project-count {
+    flex-shrink: 0;
+    color: var(--td-text-color-placeholder);
+    font: var(--td-font-body-extra-small);
+}
+
+.index-sidebar__project-sessions {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 3px;
+    margin-left: 16px;
+    padding-left: 6px;
+}
+
+.index-sidebar__project-empty {
+    margin-left: 16px;
+    padding: 6px 0 6px 12px;
+    color: var(--td-text-color-placeholder);
+    font: var(--td-font-body-extra-small);
+}
+
+.index-sidebar__conversation-section-label {
+    margin-top: 8px;
+    padding: 4px 9px;
     color: var(--td-text-color-placeholder);
     font: var(--td-font-body-extra-small);
 }
