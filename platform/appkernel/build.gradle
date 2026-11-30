@@ -25,6 +25,8 @@ dependencies {
         api libs.guava
         api libs.json.patch
         api libs.langchain4j.mcp
+        api libs.langchain4j.community.dashscope
+        api libs.dashscope.sdk.java
         api libs.okhttp
         api libs.bundles.resilience4j
         api libs.twofactor.auth

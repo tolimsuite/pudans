@@ -118,7 +118,7 @@ src/styles/_global.css       全局样式与布局
 | 审计       | `?security=audit`                       | 实时态势、趋势、热力图、分布、活跃用户与日志详情              |
 | 链路       | `?security=traces`                      | 链路态势、趋势、热力图、步骤/耗时分布、链路列表与回放         |
 | 回溯       | `?security=replay`                      | 可回溯态势、趋势、热力图、分布、最近链路回放、归档日志与详情  |
-| Webhook    | `?system=webhooks`                      | 列表、新建/编辑、删除                                         |
+| Webhook    | `?system=webhooks`                      | 通用与飞书 Webhook 的列表、新建/编辑、删除                    |
 | 配置字典   | `?system=config-maps`                   | 列表、键值新建/编辑、删除                                     |
 | 密钥管理   | `?security=secrets`                     | 列表、键值新建、删除（内容不回显）                            |
 | 注解设置   | `?system=annotations`                   | 按 `targetRef` 查询、详情                                     |

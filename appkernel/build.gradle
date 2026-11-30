@@ -63,6 +63,8 @@ dependencies {
         libs.langchain4j.open.ai,
         libs.langchain4j.anthropic,
         libs.langchain4j.mcp,
+        libs.langchain4j.community.dashscope,
+        libs.dashscope.sdk.java,
         libs.webauthn4j,
         libs.guava,
         libs.json.patch,
