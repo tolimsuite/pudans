@@ -6,30 +6,35 @@
     min-height: 0;
     flex-direction: column;
     overflow: hidden;
-    color: #fff;
-    background: #000;
+    color: #f5f6f8;
+    background: #050506;
 }
 
-.filmstrip {
+.topBar {
     display: flex;
-    height: 96px;
+    height: 64px;
     flex: 0 0 auto;
     align-items: center;
-    gap: 10px;
-    padding: 12px 16px;
+    gap: 14px;
+    padding: 0 22px;
+    border-bottom: 1px solid rgb(255 255 255 / 8%);
+    background: #0a0a0c;
 }
 
 .backButton {
     display: inline-grid;
-    width: 36px;
-    height: 36px;
+    width: 38px;
+    height: 38px;
     flex: 0 0 auto;
     place-items: center;
-    border: 1px solid rgb(255 255 255 / 18%);
-    border-radius: 9px;
-    color: rgb(255 255 255 / 78%);
-    background: rgb(255 255 255 / 6%);
+    border: 1px solid rgb(255 255 255 / 16%);
+    border-radius: 11px;
+    color: rgb(255 255 255 / 76%);
+    background: rgb(255 255 255 / 5%);
     cursor: pointer;
+    transition:
+        color 160ms ease,
+        background-color 160ms ease;
 }
 
 .backButton:hover {
@@ -37,409 +42,713 @@
     background: rgb(255 255 255 / 12%);
 }
 
-.thumbRail {
-    display: grid;
-    grid-template-columns: repeat(9, minmax(0, 1fr));
-    min-width: 0;
-    flex: 1 1 auto;
-    gap: 8px;
-    overflow: hidden;
-    scrollbar-width: none;
-}
-
-.thumbRail::-webkit-scrollbar {
-    display: none;
-}
-
-.thumb {
-    position: relative;
-    display: flex;
-    width: 100%;
-    min-width: 0;
-    aspect-ratio: 16 / 9;
-    align-items: center;
-    justify-content: center;
-    gap: 7px;
-    overflow: hidden;
-    padding: 8px;
-    border: 1px solid rgb(255 255 255 / 14%);
-    border-radius: 8px;
-    color: rgb(255 255 255 / 34%);
-    background: #111113;
-    cursor: default;
-}
-
-.thumbActive {
-    border-color: rgb(255 255 255 / 80%);
-    color: rgb(255 255 255 / 72%);
-    background: #1b1b1f;
-    box-shadow: 0 0 0 1px rgb(255 255 255 / 24%);
-}
-
-.thumbCopy {
+.topBarTitle {
     display: flex;
     min-width: 0;
-    flex: 1 1 auto;
     flex-direction: column;
-    gap: 5px;
+    gap: 1px;
 }
 
-.thumbTitle,
-.thumbMeta {
-    display: block;
-    height: 6px;
-    border-radius: 999px;
-    background: rgb(255 255 255 / 13%);
+.topBarKicker {
+    color: rgb(255 255 255 / 40%);
+    font-size: 10px;
+    letter-spacing: 0.16em;
+    line-height: 16px;
+    text-transform: uppercase;
 }
 
-.thumbTitle {
-    width: 76%;
+.topBarName {
+    overflow: hidden;
+    color: #fff;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 22px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
-.thumbMeta {
-    width: 46%;
+.topBarActions {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
 }
 
-.stageArea {
+.downloadLink {
+    display: inline-flex;
+    height: 36px;
+    align-items: center;
+    gap: 7px;
+    padding: 0 14px;
+    border: 1px solid rgb(255 255 255 / 16%);
+    border-radius: 10px;
+    color: rgb(255 255 255 / 82%);
+    background: rgb(255 255 255 / 5%);
+    font-size: 13px;
+    line-height: 1;
+    text-decoration: none;
+    transition:
+        color 160ms ease,
+        background-color 160ms ease;
+}
+
+.downloadLink:hover {
+    color: #fff;
+    background: rgb(255 255 255 / 12%);
+}
+
+.body {
+    display: grid;
+    min-height: 0;
+    flex: 1 1 auto;
+    grid-template-columns: minmax(0, 1fr) 392px;
+}
+
+.stageColumn {
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+    flex-direction: column;
+    background: #000;
+}
+
+.stage {
+    position: relative;
     display: flex;
     min-height: 0;
     flex: 1 1 auto;
     align-items: center;
     justify-content: center;
-    padding: 4px 32px 36px;
+    overflow: hidden;
+    padding: 28px;
+    background: radial-gradient(circle at 50% 38%, rgb(255 255 255 / 4%), transparent 55%), #000;
 }
 
-.player {
-    position: relative;
+.mediaVideo {
+    width: 100%;
+    height: 100%;
+    max-height: 100%;
+    background: #000;
+    object-fit: contain;
+}
+
+.mediaImage {
+    object-fit: contain;
+}
+
+.mediaState {
     display: flex;
-    width: min(100%, 1280px);
-    aspect-ratio: 16 / 9;
-    max-height: calc(100dvh - 200px);
+    max-width: 440px;
     align-items: center;
     justify-content: center;
-    overflow: hidden;
-    border: 1px solid #232326;
-    background: #08080a;
+    flex-direction: column;
+    gap: 12px;
+    padding: 28px;
+    color: rgb(255 255 255 / 58%);
+    font-size: 13px;
+    line-height: 21px;
+    text-align: center;
 }
 
-.pendingBadge {
-    position: absolute;
-    z-index: 2;
-    top: 16px;
-    left: 16px;
-    padding: 4px 9px;
-    border: 1px solid rgb(255 255 255 / 16%);
-    border-radius: 999px;
-    color: rgb(255 255 255 / 46%);
-    background: rgb(0 0 0 / 48%);
-    font-size: 11px;
-    line-height: 18px;
+.mediaIcon {
+    display: grid;
+    width: 58px;
+    height: 58px;
+    place-items: center;
+    border: 1px solid rgb(255 255 255 / 12%);
+    border-radius: 18px;
+    color: rgb(255 255 255 / 48%);
+    background: rgb(255 255 255 / 4%);
 }
 
-.playbackState {
+.audioStage {
     display: flex;
+    width: min(100%, 560px);
     align-items: center;
     flex-direction: column;
-    gap: 10px;
-    color: rgb(255 255 255 / 36%);
+    gap: 22px;
+    padding: 40px 32px;
+    border: 1px solid rgb(255 255 255 / 10%);
+    border-radius: 24px;
+    background: radial-gradient(circle at 50% 0%, rgb(84 111 255 / 20%), transparent 64%), #0b0b0e;
 }
 
-.playbackIcon {
+.audioIcon {
     display: grid;
-    width: 68px;
-    height: 68px;
+    width: 96px;
+    height: 96px;
     place-items: center;
     border: 1px solid rgb(255 255 255 / 14%);
     border-radius: 50%;
-    background: rgb(255 255 255 / 5%);
+    color: #fff;
+    background: rgb(255 255 255 / 6%);
 }
 
-.playbackLabel {
-    font-size: 12px;
-}
-
-.overlay {
-    position: absolute;
-    z-index: 3;
-    right: 0;
-    bottom: 0;
-    left: 0;
-    padding: 18px 20px 12px;
-    background: rgb(0 0 0 / 78%);
-}
-
-.metaRow {
+.audioCopy {
     display: flex;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: 20px;
+    align-items: center;
+    flex-direction: column;
+    gap: 4px;
+    text-align: center;
 }
 
-.metaCopy {
+.audioCopy strong {
+    color: #fff;
+    font-size: 17px;
+    line-height: 24px;
+}
+
+.audioCopy span {
+    color: rgb(255 255 255 / 48%);
+    font-size: 12px;
+    line-height: 20px;
+}
+
+.audioPlayer {
+    width: 100%;
+}
+
+.actionBar {
+    display: flex;
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 14px 24px 18px;
+    border-top: 1px solid rgb(255 255 255 / 8%);
+    background: #0a0a0c;
+}
+
+.actionButton {
+    display: inline-flex;
+    height: 40px;
+    align-items: center;
+    gap: 7px;
+    padding: 0 16px;
+    border: 1px solid rgb(255 255 255 / 14%);
+    border-radius: 999px;
+    color: rgb(255 255 255 / 72%);
+    background: rgb(255 255 255 / 5%);
+    cursor: pointer;
+    font: inherit;
+    font-size: 13px;
+    line-height: 1;
+    transition:
+        color 160ms ease,
+        border-color 160ms ease,
+        background-color 160ms ease;
+}
+
+.actionButton:hover:not(:disabled) {
+    color: #fff;
+    border-color: rgb(255 255 255 / 28%);
+    background: rgb(255 255 255 / 10%);
+}
+
+.actionButtonActive {
+    color: #fff;
+    border-color: rgb(255 255 255 / 34%);
+    background: rgb(255 255 255 / 13%);
+}
+
+.actionButton:disabled {
+    cursor: progress;
+    opacity: 0.6;
+}
+
+.actionCount {
+    color: rgb(255 255 255 / 46%);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+
+.infoPanel {
+    min-height: 0;
+    overflow-y: auto;
+    padding: 28px 26px 36px;
+    border-left: 1px solid rgb(255 255 255 / 8%);
+    background: #0b0b0e;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+}
+
+.infoHeader {
     display: flex;
     min-width: 0;
     flex-direction: column;
-    gap: 10px;
+    gap: 12px;
+}
+
+.badgeRow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.kindTag {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
 }
 
 .title {
-    overflow: hidden;
+    margin: 0;
     color: #fff;
-    font-size: 22px;
-    font-weight: 600;
-    line-height: 30px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    font-size: 24px;
+    font-weight: 650;
+    line-height: 32px;
+    word-break: break-word;
 }
 
 .authorRow {
     display: flex;
     min-width: 0;
     align-items: center;
-    gap: 8px;
+    gap: 10px;
+    margin-top: 22px;
+    padding-bottom: 18px;
+    border-bottom: 1px solid rgb(255 255 255 / 8%);
 }
 
-.avatar {
-    width: 26px;
-    height: 26px;
-    flex: 0 0 auto;
-    border-radius: 50%;
-    background: rgb(255 255 255 / 18%);
+.authorCopy {
+    display: flex;
+    min-width: 0;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 2px;
 }
 
 .authorName {
     overflow: hidden;
-    color: rgb(255 255 255 / 72%);
+    color: rgb(255 255 255 / 88%);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 20px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.authorMeta {
+    color: rgb(255 255 255 / 38%);
+    font-size: 11px;
+    line-height: 18px;
+}
+
+.followButton {
+    height: 30px;
+    flex: 0 0 auto;
+    padding: 0 14px;
+    border: 1px solid rgb(255 255 255 / 22%);
+    border-radius: 8px;
+    color: #fff;
+    background: rgb(255 255 255 / 8%);
+    cursor: pointer;
+    font: inherit;
+    font-size: 12px;
+    line-height: 28px;
+}
+
+.followButton:hover:not(:disabled) {
+    background: rgb(255 255 255 / 14%);
+}
+
+.followButton:disabled {
+    cursor: progress;
+    opacity: 0.6;
+}
+
+.followingBadge,
+.ownBadge {
+    flex: 0 0 auto;
+    padding: 3px 10px;
+    border: 1px solid rgb(255 255 255 / 12%);
+    border-radius: 999px;
+    color: rgb(255 255 255 / 50%);
+    font-size: 11px;
+    line-height: 18px;
+}
+
+.ownBadge {
+    color: rgb(126 168 255 / 82%);
+    border-color: rgb(126 168 255 / 26%);
+    background: rgb(84 111 255 / 10%);
+}
+
+.description {
+    margin: 18px 0 0;
+    color: rgb(255 255 255 / 62%);
+    font-size: 13px;
+    line-height: 22px;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.stats {
+    display: grid;
+    margin: 22px 0 0;
+    padding: 14px 0;
+    border-top: 1px solid rgb(255 255 255 / 8%);
+    border-bottom: 1px solid rgb(255 255 255 / 8%);
+    gap: 8px;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.statItem {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    flex-direction: column;
+    gap: 5px;
+    padding: 8px 4px;
+    border-radius: 8px;
+    background: rgb(255 255 255 / 3%);
+}
+
+.statItem dt {
+    color: rgb(255 255 255 / 38%);
+    font-size: 10px;
+    line-height: 16px;
+}
+
+.statItem dd {
+    margin: 0;
+    color: #fff;
+    font-size: 15px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 20px;
+}
+
+.metaList {
+    display: flex;
+    margin: 20px 0 0;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.metaList > div {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+}
+
+.metaList dt {
+    flex: 0 0 auto;
+    color: rgb(255 255 255 / 36%);
+    font-size: 12px;
+    line-height: 20px;
+}
+
+.metaList dd {
+    overflow: hidden;
+    margin: 0;
+    color: rgb(255 255 255 / 68%);
     font-size: 12px;
     line-height: 20px;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-.followButton {
-    height: 26px;
-    flex: 0 0 auto;
-    padding: 0 11px;
-    border: 1px solid rgb(255 255 255 / 20%);
-    border-radius: 7px;
-    color: #fff;
-    background: rgb(255 255 255 / 10%);
-    cursor: default;
-    font: inherit;
+.mono {
+    font-family: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     font-size: 11px;
-    line-height: 24px;
 }
 
-.metaActions {
+.relatedSection {
+    margin-top: 28px;
+    padding-top: 22px;
+    border-top: 1px solid rgb(255 255 255 / 8%);
+}
+
+.relatedHeader {
     display: flex;
-    flex: 0 0 auto;
     align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+}
+
+.relatedHeader strong {
+    color: #fff;
+    font-size: 14px;
+    line-height: 22px;
+}
+
+.relatedHeader span {
+    color: rgb(255 255 255 / 36%);
+    font-size: 11px;
+    line-height: 18px;
+}
+
+.relatedState {
+    display: flex;
+    min-height: 64px;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px;
+    border: 1px dashed rgb(255 255 255 / 12%);
+    border-radius: 10px;
+    color: rgb(255 255 255 / 40%);
+    font-size: 12px;
+    line-height: 20px;
+    text-align: center;
+}
+
+.relatedRetry {
+    padding: 0;
+    border: 0;
+    color: rgb(126 168 255 / 92%);
+    background: transparent;
+    cursor: pointer;
+    font: inherit;
+    font-size: 12px;
+    line-height: 20px;
+}
+
+.relatedList {
+    display: flex;
+    flex-direction: column;
     gap: 8px;
 }
 
-.actionButton,
-.controlButton {
-    display: inline-grid;
-    place-items: center;
-    border: 1px solid rgb(255 255 255 / 16%);
-    border-radius: 50%;
-    color: rgb(255 255 255 / 82%);
-    background: rgb(255 255 255 / 7%);
-    cursor: default;
-}
-
-.actionButton {
-    width: 38px;
-    height: 38px;
-}
-
-.controls {
+.relatedItem {
     display: flex;
     min-width: 0;
     align-items: center;
     gap: 10px;
-    margin-top: 14px;
+    padding: 7px;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    color: inherit;
+    text-decoration: none;
+    transition:
+        border-color 160ms ease,
+        background-color 160ms ease;
 }
 
-.controlButton {
-    width: 30px;
-    height: 30px;
-    flex: 0 0 auto;
-    border-color: transparent;
-    background: transparent;
+.relatedItem:hover {
+    border-color: rgb(255 255 255 / 10%);
+    background: rgb(255 255 255 / 4%);
 }
 
-.time {
-    flex: 0 0 auto;
-    color: rgb(255 255 255 / 66%);
-    font-size: 11px;
-    font-variant-numeric: tabular-nums;
-    line-height: 18px;
-}
-
-.progressTrack {
+.relatedThumb {
     position: relative;
-    display: block;
-    height: 3px;
-    flex: 1 1 auto;
-    border-radius: 999px;
-    background: rgb(255 255 255 / 20%);
-}
-
-.progressThumb {
-    position: absolute;
-    top: 50%;
-    left: 0;
-    width: 9px;
-    height: 9px;
-    border-radius: 50%;
-    background: #fff;
-    transform: translate(-2px, -50%);
-}
-
-.qualityButton {
+    display: grid;
+    width: 64px;
+    height: 40px;
     flex: 0 0 auto;
-    padding: 0 4px;
-    border: 0;
-    color: rgb(255 255 255 / 72%);
-    background: transparent;
-    cursor: default;
+    place-items: center;
+    overflow: hidden;
+    border-radius: 7px;
+    color: rgb(255 255 255 / 38%);
+    background: rgb(255 255 255 / 6%);
+}
+
+.relatedImage {
+    object-fit: cover;
+}
+
+.relatedCopy {
+    display: flex;
+    min-width: 0;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.relatedTitle {
+    overflow: hidden;
+    color: rgb(255 255 255 / 82%);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 18px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.relatedMeta {
+    color: rgb(255 255 255 / 34%);
+    font-size: 10px;
+    line-height: 16px;
+}
+
+.stateArea {
+    display: flex;
+    min-height: 0;
+    flex: 1 1 auto;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 12px;
+    padding: 40px 24px;
+    color: rgb(255 255 255 / 62%);
+    font-size: 13px;
+    line-height: 21px;
+    text-align: center;
+}
+
+.stateIcon {
+    display: grid;
+    width: 64px;
+    height: 64px;
+    place-items: center;
+    border: 1px solid rgb(255 255 255 / 12%);
+    border-radius: 20px;
+    color: rgb(255 255 255 / 46%);
+    background: rgb(255 255 255 / 4%);
+}
+
+.stateTitle {
+    color: #fff;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 24px;
+}
+
+.stateButton {
+    display: inline-flex;
+    height: 34px;
+    align-items: center;
+    gap: 6px;
+    margin-top: 4px;
+    padding: 0 14px;
+    border: 1px solid rgb(255 255 255 / 18%);
+    border-radius: 9px;
+    color: rgb(255 255 255 / 82%);
+    background: rgb(255 255 255 / 6%);
+    cursor: pointer;
     font: inherit;
-    font-size: 11px;
-    line-height: 20px;
+    font-size: 12px;
+    line-height: 1;
+    text-decoration: none;
+}
+
+.stateButton:hover {
+    color: #fff;
+    background: rgb(255 255 255 / 12%);
+}
+
+.backButton:focus-visible,
+.downloadLink:focus-visible,
+.actionButton:focus-visible,
+.followButton:focus-visible,
+.relatedItem:focus-visible,
+.relatedRetry:focus-visible,
+.stateButton:focus-visible {
+    outline: 2px solid rgb(126 168 255 / 92%);
+    outline-offset: 2px;
 }
 
 @media (max-width: 1023px) {
-    .filmstrip {
-        height: 84px;
-        padding: 10px 12px;
-    }
-
-    .thumb {
-        width: 112px;
-        flex: 0 0 112px;
-    }
-
-    .thumbRail {
+    .body {
         display: flex;
-        overflow-x: auto;
+        flex-direction: column;
+        overflow-y: auto;
     }
 
-    .stageArea {
-        padding: 2px 16px 20px;
+    .stageColumn {
+        min-height: min(58vh, 620px);
+        flex: 0 0 auto;
+    }
+
+    .infoPanel {
+        overflow: visible;
+        border-top: 1px solid rgb(255 255 255 / 8%);
+        border-left: 0;
     }
 }
 
 @media (max-width: 767px) {
-    .filmstrip {
-        height: 72px;
-        gap: 7px;
-        padding: 8px 10px;
+    .topBar {
+        height: 56px;
+        gap: 10px;
+        padding: 0 12px;
     }
 
     .backButton {
-        width: 32px;
-        height: 32px;
-        border-radius: 8px;
+        width: 34px;
+        height: 34px;
+        border-radius: 9px;
     }
 
-    .thumbRail {
-        gap: 6px;
-    }
-
-    .thumb {
-        width: 96px;
-        flex: 0 0 96px;
-        gap: 5px;
-        padding: 6px;
-    }
-
-    .stageArea {
-        padding: 0 8px 14px;
-    }
-
-    .player {
-        max-height: calc(100dvh - 120px);
-        border-radius: 4px;
-    }
-
-    .pendingBadge {
-        top: 8px;
-        left: 8px;
-        padding: 3px 7px;
-        font-size: 10px;
-    }
-
-    .playbackIcon {
-        width: 48px;
-        height: 48px;
-    }
-
-    .playbackState {
-        position: absolute;
-        top: 48px;
-        left: 50%;
-        transform: translateX(-50%);
-    }
-
-    .playbackLabel {
+    .topBarKicker {
         display: none;
     }
 
-    .overlay {
-        padding: 10px 10px 7px;
-    }
-
-    .metaRow {
-        gap: 10px;
-    }
-
-    .metaCopy {
-        gap: 6px;
-    }
-
-    .title {
-        font-size: 14px;
+    .topBarName {
+        font-size: 13px;
         line-height: 20px;
     }
 
-    .avatar {
-        width: 20px;
-        height: 20px;
+    .downloadLink {
+        width: 34px;
+        height: 34px;
+        justify-content: center;
+        padding: 0;
+        border-radius: 9px;
     }
 
-    .authorName {
-        font-size: 10px;
-        line-height: 18px;
+    .downloadText {
+        display: none;
     }
 
-    .followButton {
-        height: 22px;
-        padding-inline: 8px;
-        font-size: 10px;
-        line-height: 20px;
+    .stageColumn {
+        min-height: 44vh;
+    }
+
+    .stage {
+        padding: 12px;
+    }
+
+    .audioStage {
+        gap: 16px;
+        padding: 26px 18px;
+        border-radius: 18px;
+    }
+
+    .audioIcon {
+        width: 72px;
+        height: 72px;
+    }
+
+    .actionBar {
+        justify-content: flex-start;
+        gap: 8px;
+        padding: 12px;
     }
 
     .actionButton {
-        width: 30px;
-        height: 30px;
+        height: 36px;
+        padding: 0 12px;
+        font-size: 12px;
     }
 
-    .controls {
-        gap: 5px;
-        margin-top: 7px;
+    .infoPanel {
+        padding: 20px 16px 30px;
     }
 
-    .controlButton {
-        width: 24px;
-        height: 24px;
+    .title {
+        font-size: 20px;
+        line-height: 28px;
     }
 
-    .time {
-        font-size: 9px;
+    .stats {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
     }
+}
 
-    .qualityButton {
-        display: none;
+@media (prefers-reduced-motion: reduce) {
+    .backButton,
+    .downloadLink,
+    .actionButton,
+    .relatedItem {
+        transition: none;
     }
 }
