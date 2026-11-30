@@ -1,196 +1,631 @@
 "use client";
 
+import { type ReactNode, useMemo, useState } from "react";
+
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 
+import { type InfiniteData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
     CalendarIcon,
     CheckCircleIcon,
     ChevronLeftIcon,
-    DesktopIcon,
-    GiftIcon,
+    ErrorCircleIcon,
     ImageIcon,
-    MobileIcon,
-    ShareIcon,
     TimeIcon,
-    UserIcon,
 } from "tdesign-icons-react";
+import { Button, Loading, Tag } from "tdesign-react";
 
-import { INDEX_PAGE_KEYS, indexPageHref } from "@/routes/(_workspace)/(_index)/paths";
+import { GlobalDialog } from "@/components/ui";
+import { useMessagePrompt } from "@/hooks/ui/use-message-prompt";
+import { consoleErrorMessage } from "@/modules/_workspace/_console/composables/_errors";
+import { formatDateTime } from "@/modules/_workspace/_console/composables/_format";
+import { useConsoleSession } from "@/modules/_workspace/_console/composables/_session";
+import { type WorkRecord } from "@/modules/_workspace/_index/composables/_work";
+import {
+    exploreStatusLabel,
+    exploreStatusTheme,
+} from "@/modules/_workspace/_index/modules/explore/composables/_explore";
+import { INDEX_PAGE_KEYS, indexExploreWorkHref, indexPageHref } from "@/routes/(_workspace)/(_index)/paths";
 
-import { INTRO_LINE_KEYS, REWARD_KEYS, STEP_KEYS, WORK_KEYS } from "./composables/_activity-detail";
+import { AssetCoverImage } from "../../components/asset-cover-image";
+import {
+    type ActivityWorkPage,
+    activityCandidateWorksQueryKey,
+    activityQueryKey,
+    activitySubmissionsQueryKey,
+    activityVisibilityLabel,
+    activityWorkTitle,
+    activityWorksQueryKey,
+    getActivityView,
+    isSubmissionEligible,
+    listActivityWorks,
+    listMyActivitySubmissions,
+    listSubmissionCandidates,
+    submitActivityWork,
+} from "./composables/_activity-detail";
 import styles from "./styles/activity-detail-view.module.css";
+
+const HERO_SIZES = "(max-width: 1023px) 100vw, 70vw";
+const WORK_THUMB_SIZES = "(max-width: 767px) 42vw, (max-width: 1279px) 28vw, 18vw";
+
+type ActivityErrorPanelProps = {
+    action?: ReactNode;
+    copy: string;
+    icon?: ReactNode;
+    title: string;
+};
+
+function ActivityErrorPanel({ action, copy, icon, title }: ActivityErrorPanelProps) {
+    return (
+        <div className={styles.statePanel} role="alert">
+            <span aria-hidden className={styles.stateIcon}>
+                {icon ?? <ErrorCircleIcon size={24} />}
+            </span>
+            <span className={styles.stateTitle}>{title}</span>
+            <span className={styles.stateCopy}>{copy}</span>
+            {action}
+        </div>
+    );
+}
+
+type ActivityWorkCardProps = {
+    ownerLabel: string;
+    work: WorkRecord;
+};
+
+function ActivityWorkCard({ ownerLabel, work }: ActivityWorkCardProps) {
+    const title = activityWorkTitle(work);
+
+    return (
+        <article className={styles.workCard}>
+            {work.id ? (
+                <Link
+                    aria-label={`打开作品 ${title}`}
+                    className={styles.workCardLink}
+                    href={indexExploreWorkHref(work.id)}
+                />
+            ) : null}
+            <div className={styles.workThumb}>
+                <AssetCoverImage
+                    assetId={work.coverAssetId ?? work.primaryAssetId}
+                    className={styles.workThumbImage}
+                    fallback={
+                        <span aria-hidden className={styles.workThumbFallback}>
+                            <ImageIcon size={26} />
+                        </span>
+                    }
+                    sizes={WORK_THUMB_SIZES}
+                />
+            </div>
+            <div className={styles.workCardBody}>
+                <h3 className={styles.workCardTitle} title={title}>
+                    {title}
+                </h3>
+                <span className={styles.workCardOwner} title={ownerLabel}>
+                    {ownerLabel}
+                </span>
+                <span className={styles.workCardMeta}>
+                    <span className={styles.workCardTime}>
+                        {work.publishedAt ? formatDateTime(work.publishedAt) : "发布时间未知"}
+                    </span>
+                    <Tag size="small" theme={exploreStatusTheme(work.status)} variant="light">
+                        {exploreStatusLabel(work.status)}
+                    </Tag>
+                </span>
+            </div>
+        </article>
+    );
+}
+
+type SubmitWorkDialogProps = {
+    activityName: string;
+    onClose: () => void;
+    onSubmitted: () => void;
+};
+
+function SubmitWorkDialog({ activityName, onClose, onSubmitted }: SubmitWorkDialogProps) {
+    const prompt = useMessagePrompt();
+    const queryClient = useQueryClient();
+    const sessionQuery = useConsoleSession();
+    const [selectedWorkId, setSelectedWorkId] = useState("");
+    const creator = sessionQuery.data?.username?.trim() ?? "";
+    const candidatesQuery = useQuery({
+        enabled: Boolean(creator),
+        queryFn: () => listSubmissionCandidates(creator),
+        queryKey: activityCandidateWorksQueryKey(creator),
+        retry: false,
+        staleTime: 60_000,
+    });
+    const candidates = useMemo(
+        () =>
+            (candidatesQuery.data?.items ?? []).filter(
+                (work): work is WorkRecord & { id: string } => work.ownerId === creator && isSubmissionEligible(work),
+            ),
+        [candidatesQuery.data?.items, creator],
+    );
+    const submitMutation = useMutation({
+        mutationFn: () => submitActivityWork(activityName, selectedWorkId),
+        onSuccess: () => {
+            prompt.success("作品已提交，等待审核。");
+            void queryClient.invalidateQueries({ queryKey: activitySubmissionsQueryKey(activityName) });
+            onSubmitted();
+        },
+    });
+    const submitError = submitMutation.isError
+        ? consoleErrorMessage(submitMutation.error, "投稿失败，请稍后重试。")
+        : null;
+
+    const handleClose = () => {
+        if (submitMutation.isPending) {
+            return;
+        }
+        onClose();
+    };
+
+    return (
+        <GlobalDialog
+            confirmLoading={submitMutation.isPending}
+            footer={
+                <div className={styles.dialogFooter}>
+                    <Button disabled={submitMutation.isPending} onClick={handleClose} variant="outline">
+                        取消
+                    </Button>
+                    <Button
+                        disabled={!selectedWorkId || submitMutation.isPending}
+                        loading={submitMutation.isPending}
+                        onClick={() => submitMutation.mutate()}
+                    >
+                        提交投稿
+                    </Button>
+                </div>
+            }
+            onClose={handleClose}
+            open
+            title="投稿作品"
+        >
+            <div className={styles.dialogBody}>
+                <p className={styles.dialogHint}>仅显示当前账号已加载的作品</p>
+                {submitError ? (
+                    <div className={styles.dialogError} role="alert">
+                        {submitError}
+                    </div>
+                ) : null}
+                {sessionQuery.isPending ? (
+                    <div className={styles.dialogState}>
+                        <Loading loading size="18px" />
+                        <span>正在读取当前账号…</span>
+                    </div>
+                ) : !creator ? (
+                    <div className={styles.dialogState} role="alert">
+                        <span>
+                            {sessionQuery.error
+                                ? consoleErrorMessage(sessionQuery.error, "登录信息不可用，暂时无法筛选你的作品。")
+                                : "登录信息不可用，暂时无法筛选你的作品。"}
+                        </span>
+                    </div>
+                ) : candidatesQuery.isPending ? (
+                    <div className={styles.dialogState}>
+                        <Loading loading size="18px" />
+                        <span>正在加载可投稿作品…</span>
+                    </div>
+                ) : candidatesQuery.isError ? (
+                    <div className={styles.dialogState} role="alert">
+                        <span>{consoleErrorMessage(candidatesQuery.error, "可投稿作品加载失败。")}</span>
+                        <Button onClick={() => void candidatesQuery.refetch()} size="small" variant="outline">
+                            重试
+                        </Button>
+                    </div>
+                ) : candidates.length === 0 ? (
+                    <div className={styles.dialogState}>
+                        <span>当前已加载的作品中没有可投稿作品。</span>
+                    </div>
+                ) : (
+                    <div aria-label="选择要投稿的作品" className={styles.candidateList} role="radiogroup">
+                        {candidates.map((work) => {
+                            const title = activityWorkTitle(work);
+
+                            return (
+                                <label className={styles.candidateRow} key={work.id}>
+                                    <input
+                                        checked={selectedWorkId === work.id}
+                                        className={styles.candidateRadio}
+                                        name="activity-submission-work"
+                                        onChange={() => {
+                                            setSelectedWorkId(work.id);
+                                            submitMutation.reset();
+                                        }}
+                                        type="radio"
+                                        value={work.id}
+                                    />
+                                    <span className={styles.candidateCopy}>
+                                        <span className={styles.candidateTitle} title={title}>
+                                            {title}
+                                        </span>
+                                        <span className={styles.candidateMeta}>
+                                            {work.publishedAt ? formatDateTime(work.publishedAt) : "发布时间未知"}
+                                        </span>
+                                    </span>
+                                    <Tag size="small" theme={exploreStatusTheme(work.status)} variant="light">
+                                        {exploreStatusLabel(work.status)}
+                                    </Tag>
+                                </label>
+                            );
+                        })}
+                    </div>
+                )}
+            </div>
+        </GlobalDialog>
+    );
+}
+
+function backToCreate(router: ReturnType<typeof useRouter>) {
+    if (window.history.length > 1) {
+        router.back();
+        return;
+    }
+
+    router.push(indexPageHref(INDEX_PAGE_KEYS.create));
+}
 
 type ActivityDetailViewProps = {
     name: string;
 };
 
+// 活动名同时作为接口路径和查询键，进入页面后并行读取活动、作品和我的投稿。
 export function ActivityDetailView({ name }: ActivityDetailViewProps) {
     const router = useRouter();
+    const [dialogOpen, setDialogOpen] = useState(false);
+    const sessionQuery = useConsoleSession();
+    const viewerName = sessionQuery.data?.username?.trim() ?? "";
+    const viewerDisplayName = sessionQuery.data?.displayName?.trim() ?? "";
+    const activityQuery = useQuery({
+        queryFn: () => getActivityView(name),
+        queryKey: activityQueryKey(name),
+        retry: 1,
+        staleTime: 5 * 60 * 1000,
+    });
+    const activity = activityQuery.data;
+    const worksQuery = useInfiniteQuery<
+        ActivityWorkPage,
+        Error,
+        InfiniteData<ActivityWorkPage, string | null>,
+        readonly ["index", "activity", "works", string],
+        string | null
+    >({
+        queryKey: activityWorksQueryKey(name),
+        queryFn: ({ pageParam }) => listActivityWorks(name, pageParam),
+        initialPageParam: null,
+        getNextPageParam: (lastPage) => lastPage.nextCursor ?? null,
+        enabled: activityQuery.isSuccess,
+    });
+    const submissionsQuery = useQuery({
+        enabled: activityQuery.isSuccess,
+        queryFn: () => listMyActivitySubmissions(name),
+        queryKey: activitySubmissionsQueryKey(name),
+        retry: false,
+    });
+    const works = useMemo(() => worksQuery.data?.pages.flatMap((page) => page.items ?? []) ?? [], [worksQuery.data]);
+    const submissions = submissionsQuery.data?.items ?? [];
+    const workTitleMap = useMemo(() => {
+        const map = new Map<string, string>();
+
+        works.forEach((work) => {
+            if (work.id && work.title?.trim()) {
+                map.set(work.id, work.title.trim());
+            }
+        });
+
+        return map;
+    }, [works]);
+    const title = activity?.title?.trim() || "创作活动";
+    const visibilityLabel = activityVisibilityLabel(activity?.visibility);
+    const worksEmptyState = worksQuery.data?.pages[0]?.emptyState ?? "该活动还没有公开作品。";
+    const submissionsEmptyState = submissionsQuery.data?.emptyState ?? "你还没有投稿该活动。";
+    const liveMessage = activityQuery.isPending
+        ? "正在加载活动详情。"
+        : !activity
+          ? ""
+          : worksQuery.isFetchingNextPage
+            ? "正在加载更多活动作品。"
+            : worksQuery.isPending
+              ? "正在加载活动作品。"
+              : submissionsQuery.isPending
+                ? "正在加载我的投稿。"
+                : "";
 
     return (
         <section aria-labelledby="activity-detail-title" className={styles.page} data-activity-id={name}>
+            <span aria-live="polite" className={styles.liveRegion} role="status">
+                {liveMessage}
+            </span>
             <div className={styles.scroller}>
                 <div className={styles.topBar}>
                     <button
-                        aria-label="返回创作活动"
+                        aria-label="返回创作页"
                         className={styles.backButton}
-                        onClick={() => {
-                            if (window.history.length > 1) {
-                                router.back();
-                                return;
-                            }
-
-                            router.push(indexPageHref(INDEX_PAGE_KEYS.create));
-                        }}
+                        onClick={() => backToCreate(router)}
                         type="button"
                     >
                         <ChevronLeftIcon size={22} />
                     </button>
-                    <h1 className={styles.pageTitle} id="activity-detail-title">
-                        创作活动
-                    </h1>
-                    <span className={styles.pendingBadge}>活动详情接口待接入</span>
-                </div>
-
-                <div aria-label="活动主视觉，接口待接入" className={styles.hero} role="img">
-                    <span className={styles.heroBadge}>创作活动</span>
-                    <span className={styles.heroIcon}>
-                        <CalendarIcon size={34} />
-                    </span>
-                    <span className={styles.heroLabel}>活动主视觉接口待接入</span>
-                </div>
-
-                <div className={styles.layout}>
-                    <div className={styles.mainColumn}>
-                        <section className={styles.panel}>
-                            <div className={styles.panelHeader}>
-                                <h2>活动介绍</h2>
-                                <span className={styles.sectionPending}>接口待接入</span>
+                    <div className={styles.titleGroup}>
+                        <h1 className={styles.pageTitle} id="activity-detail-title">
+                            {title}
+                        </h1>
+                        {activity ? (
+                            <div className={styles.badgeRow}>
+                                {activity.official === true ? (
+                                    <Tag size="small" theme="primary" variant="light">
+                                        官方活动
+                                    </Tag>
+                                ) : null}
+                                <Tag size="small" theme={exploreStatusTheme(activity.status)} variant="light">
+                                    {exploreStatusLabel(activity.status)}
+                                </Tag>
+                                {visibilityLabel ? (
+                                    <Tag size="small" theme="default" variant="light">
+                                        {visibilityLabel}
+                                    </Tag>
+                                ) : null}
                             </div>
-                            <div aria-hidden className={styles.introCopy}>
-                                {INTRO_LINE_KEYS.map((key, index) => (
-                                    <span
-                                        className={`${styles.skeletonLine} ${
-                                            index === INTRO_LINE_KEYS.length - 1 ? styles.skeletonLineShort : ""
-                                        }`}
-                                        key={key}
-                                    />
-                                ))}
-                            </div>
-                        </section>
-
-                        <section className={styles.panel}>
-                            <div className={styles.panelHeader}>
-                                <h2>参与方式</h2>
-                                <span className={styles.sectionPending}>接口待接入</span>
-                            </div>
-                            <div className={styles.steps}>
-                                {STEP_KEYS.map((key, index) => (
-                                    <div className={styles.stepCard} key={key}>
-                                        <span className={styles.stepNumber}>{String(index + 1).padStart(2, "0")}</span>
-                                        <span aria-hidden className={styles.stepCopy}>
-                                            <span className={`${styles.skeletonLine} ${styles.skeletonLineMedium}`} />
-                                            <span className={`${styles.skeletonLine} ${styles.skeletonLineWide}`} />
-                                        </span>
-                                    </div>
-                                ))}
-                            </div>
-                        </section>
-
-                        <section className={styles.panel}>
-                            <div className={styles.panelHeader}>
-                                <h2>活动作品</h2>
-                                <span className={styles.sectionPending}>作品接口待接入</span>
-                            </div>
-                            <div aria-hidden className={styles.worksGrid}>
-                                {WORK_KEYS.map((key) => (
-                                    <span className={styles.workCard} key={key}>
-                                        <ImageIcon size={20} />
-                                    </span>
-                                ))}
-                            </div>
-                        </section>
+                        ) : null}
                     </div>
-
-                    <aside aria-label="活动信息" className={styles.sideColumn}>
-                        <section className={styles.panel}>
-                            <div className={styles.panelHeader}>
-                                <h2>活动信息</h2>
-                            </div>
-                            <div className={styles.infoList}>
-                                <div className={styles.infoRow}>
-                                    <CalendarIcon size={17} />
-                                    <span>活动时间</span>
-                                    <span aria-hidden className={styles.infoValue} />
-                                </div>
-                                <div className={styles.infoRow}>
-                                    <TimeIcon size={17} />
-                                    <span>投稿截止</span>
-                                    <span aria-hidden className={styles.infoValue} />
-                                </div>
-                                <div className={styles.infoRow}>
-                                    <UserIcon size={17} />
-                                    <span>主办方</span>
-                                    <span aria-hidden className={styles.infoValue} />
-                                </div>
-                                <div className={styles.infoRow}>
-                                    <ShareIcon size={17} />
-                                    <span>投稿平台</span>
-                                    <span aria-hidden className={styles.infoValue} />
-                                </div>
-                            </div>
-                            <button
-                                aria-disabled="true"
-                                className={styles.joinButton}
-                                title="创作活动接口待接入"
-                                type="button"
-                            >
-                                <CheckCircleIcon size={17} />
-                                参与活动
-                            </button>
-                        </section>
-
-                        <section className={styles.panel}>
-                            <div className={styles.panelHeader}>
-                                <h2>活动奖励</h2>
-                            </div>
-                            <div className={styles.rewardList}>
-                                {REWARD_KEYS.map((key, index) => (
-                                    <div className={styles.rewardRow} key={key}>
-                                        <span className={styles.rewardIcon}>
-                                            <GiftIcon size={18} />
-                                        </span>
-                                        <span aria-hidden className={styles.rewardCopy}>
-                                            <span
-                                                className={`${styles.skeletonLine} ${
-                                                    index === 0 ? styles.skeletonLineWide : styles.skeletonLineMedium
-                                                }`}
-                                            />
-                                            <span className={`${styles.skeletonLine} ${styles.skeletonLineShort}`} />
-                                        </span>
-                                    </div>
-                                ))}
-                            </div>
-                        </section>
-
-                        <section className={styles.panel}>
-                            <div className={styles.panelHeader}>
-                                <h2>投稿方式</h2>
-                            </div>
-                            <div className={styles.platformList}>
-                                <span className={styles.platformRow}>
-                                    <DesktopIcon size={18} />
-                                    网页端
-                                </span>
-                                <span className={styles.platformRow}>
-                                    <MobileIcon size={18} />
-                                    移动端
-                                </span>
-                            </div>
-                        </section>
-                    </aside>
                 </div>
+
+                {activityQuery.isPending ? (
+                    <div className={styles.statePanel}>
+                        <Loading loading size="24px" />
+                        <span className={styles.stateCopy}>正在加载活动详情…</span>
+                    </div>
+                ) : activityQuery.isError || !activity ? (
+                    <ActivityErrorPanel
+                        action={
+                            <Button onClick={() => void activityQuery.refetch()} size="small" variant="outline">
+                                重试
+                            </Button>
+                        }
+                        copy={
+                            activityQuery.error
+                                ? consoleErrorMessage(activityQuery.error, "活动不存在或暂不可见。")
+                                : "活动不存在或暂不可见。"
+                        }
+                        title="活动加载失败"
+                    />
+                ) : (
+                    <>
+                        <div className={styles.hero}>
+                            <AssetCoverImage
+                                assetId={activity.coverAssetId}
+                                className={styles.heroImage}
+                                fallback={
+                                    <span aria-hidden className={styles.heroFallback}>
+                                        <CalendarIcon size={40} />
+                                    </span>
+                                }
+                                priority
+                                sizes={HERO_SIZES}
+                            />
+                        </div>
+
+                        <div className={styles.layout}>
+                            <div className={styles.mainColumn}>
+                                <section aria-labelledby="activity-intro-heading" className={styles.panel}>
+                                    <div className={styles.panelHeader}>
+                                        <h2 id="activity-intro-heading">活动介绍</h2>
+                                    </div>
+                                    {activity.description?.trim() ? (
+                                        <p className={styles.introCopy}>{activity.description}</p>
+                                    ) : (
+                                        <p className={styles.sectionHint}>活动暂未填写介绍。</p>
+                                    )}
+                                    {activity.rules?.trim() ? (
+                                        <div className={styles.rulesBlock}>
+                                            <h3>参与规则</h3>
+                                            <p className={styles.rulesCopy}>{activity.rules}</p>
+                                        </div>
+                                    ) : null}
+                                </section>
+
+                                <section aria-labelledby="activity-works-heading" className={styles.panel}>
+                                    <div className={styles.panelHeader}>
+                                        <h2 id="activity-works-heading">活动作品</h2>
+                                        {works.length > 0 ? (
+                                            <span className={styles.sectionHint}>已加载 {works.length} 件</span>
+                                        ) : null}
+                                    </div>
+                                    {worksQuery.isError && works.length === 0 ? (
+                                        <ActivityErrorPanel
+                                            action={
+                                                <Button
+                                                    onClick={() => void worksQuery.refetch()}
+                                                    size="small"
+                                                    variant="outline"
+                                                >
+                                                    重试
+                                                </Button>
+                                            }
+                                            copy={consoleErrorMessage(worksQuery.error, "活动作品加载失败。")}
+                                            icon={<ErrorCircleIcon size={22} />}
+                                            title="活动作品加载失败"
+                                        />
+                                    ) : worksQuery.isPending ? (
+                                        <div className={styles.inlineState}>
+                                            <Loading loading size="18px" />
+                                            <span>正在加载活动作品…</span>
+                                        </div>
+                                    ) : works.length === 0 ? (
+                                        <p className={styles.sectionHint}>{worksEmptyState}</p>
+                                    ) : (
+                                        <>
+                                            <div className={styles.worksGrid}>
+                                                {works.map((work, index) => (
+                                                    <ActivityWorkCard
+                                                        key={work.id ?? `activity-work-${index}`}
+                                                        ownerLabel={
+                                                            viewerName && work.ownerId === viewerName
+                                                                ? viewerDisplayName || "我的作品"
+                                                                : "创作者"
+                                                        }
+                                                        work={work}
+                                                    />
+                                                ))}
+                                            </div>
+                                            {worksQuery.isError ? (
+                                                <div className={styles.errorNotice} role="alert">
+                                                    <span>
+                                                        {consoleErrorMessage(worksQuery.error, "后续作品加载失败。")}
+                                                    </span>
+                                                    <Button
+                                                        onClick={() => void worksQuery.fetchNextPage()}
+                                                        size="small"
+                                                        variant="outline"
+                                                    >
+                                                        重试
+                                                    </Button>
+                                                </div>
+                                            ) : null}
+                                            {worksQuery.hasNextPage && !worksQuery.isError ? (
+                                                <div className={styles.loadMore}>
+                                                    <Button
+                                                        loading={worksQuery.isFetchingNextPage}
+                                                        onClick={() => void worksQuery.fetchNextPage()}
+                                                        size="small"
+                                                        variant="outline"
+                                                    >
+                                                        加载更多
+                                                    </Button>
+                                                </div>
+                                            ) : !worksQuery.isError ? (
+                                                <div className={styles.endState}>已展示全部作品</div>
+                                            ) : null}
+                                        </>
+                                    )}
+                                </section>
+                            </div>
+
+                            <aside aria-label="活动信息" className={styles.sideColumn}>
+                                <section aria-labelledby="activity-info-heading" className={styles.panel}>
+                                    <div className={styles.panelHeader}>
+                                        <h2 id="activity-info-heading">活动信息</h2>
+                                    </div>
+                                    <div className={styles.infoList}>
+                                        <div className={styles.infoRow}>
+                                            <CalendarIcon aria-hidden size={17} />
+                                            <span>活动开始</span>
+                                            <span className={styles.infoValue}>
+                                                {activity.startsAt ? formatDateTime(activity.startsAt) : "未设置"}
+                                            </span>
+                                        </div>
+                                        <div className={styles.infoRow}>
+                                            <TimeIcon aria-hidden size={17} />
+                                            <span>活动结束</span>
+                                            <span className={styles.infoValue}>
+                                                {activity.endsAt ? formatDateTime(activity.endsAt) : "未设置"}
+                                            </span>
+                                        </div>
+                                        {activity.categoryKey?.trim() ? (
+                                            <div className={styles.infoRow}>
+                                                <span>活动分类</span>
+                                                <span className={styles.infoValue}>{activity.categoryKey}</span>
+                                            </div>
+                                        ) : null}
+                                    </div>
+                                    <button
+                                        className={styles.actionButton}
+                                        onClick={() => setDialogOpen(true)}
+                                        type="button"
+                                    >
+                                        <CheckCircleIcon aria-hidden size={17} />
+                                        投稿作品
+                                    </button>
+                                </section>
+
+                                <section aria-labelledby="activity-submissions-heading" className={styles.panel}>
+                                    <div className={styles.panelHeader}>
+                                        <h2 id="activity-submissions-heading">我的投稿</h2>
+                                        {submissions.length > 0 ? (
+                                            <span className={styles.sectionHint}>{submissions.length} 条</span>
+                                        ) : null}
+                                    </div>
+                                    {submissionsQuery.isPending ? (
+                                        <div className={styles.inlineState}>
+                                            <Loading loading size="18px" />
+                                            <span>正在加载我的投稿…</span>
+                                        </div>
+                                    ) : submissionsQuery.isError ? (
+                                        <ActivityErrorPanel
+                                            action={
+                                                <Button
+                                                    onClick={() => void submissionsQuery.refetch()}
+                                                    size="small"
+                                                    variant="outline"
+                                                >
+                                                    重试
+                                                </Button>
+                                            }
+                                            copy={consoleErrorMessage(submissionsQuery.error, "我的投稿加载失败。")}
+                                            icon={<ErrorCircleIcon size={22} />}
+                                            title="我的投稿加载失败"
+                                        />
+                                    ) : submissions.length === 0 ? (
+                                        <p className={styles.sectionHint}>{submissionsEmptyState}</p>
+                                    ) : (
+                                        <ul className={styles.submissionsList}>
+                                            {submissions.map((submission) => {
+                                                const workTitle =
+                                                    workTitleMap.get(submission.workId) ??
+                                                    `作品 ${submission.workId.slice(0, 8)}`;
+
+                                                return (
+                                                    <li className={styles.submissionRow} key={submission.id}>
+                                                        <span className={styles.submissionCopy}>
+                                                            <Link
+                                                                className={styles.submissionTitle}
+                                                                href={indexExploreWorkHref(submission.workId)}
+                                                            >
+                                                                {workTitle}
+                                                            </Link>
+                                                            <span className={styles.submissionMeta}>
+                                                                {submission.submittedAt
+                                                                    ? `提交于 ${formatDateTime(submission.submittedAt)}`
+                                                                    : "提交时间未知"}
+                                                                {submission.reviewedAt
+                                                                    ? ` · 审核于 ${formatDateTime(submission.reviewedAt)}`
+                                                                    : ""}
+                                                            </span>
+                                                            {submission.reviewNote?.trim() ? (
+                                                                <span className={styles.submissionNote}>
+                                                                    审核说明：{submission.reviewNote.trim()}
+                                                                </span>
+                                                            ) : null}
+                                                        </span>
+                                                        <Tag
+                                                            size="small"
+                                                            theme={exploreStatusTheme(submission.status)}
+                                                            variant="light"
+                                                        >
+                                                            {exploreStatusLabel(submission.status)}
+                                                        </Tag>
+                                                    </li>
+                                                );
+                                            })}
+                                        </ul>
+                                    )}
+                                </section>
+                            </aside>
+                        </div>
+                    </>
+                )}
             </div>
+
+            {dialogOpen ? (
+                <SubmitWorkDialog
+                    activityName={name}
+                    onClose={() => setDialogOpen(false)}
+                    onSubmitted={() => setDialogOpen(false)}
+                />
+            ) : null}
         </section>
     );
 }

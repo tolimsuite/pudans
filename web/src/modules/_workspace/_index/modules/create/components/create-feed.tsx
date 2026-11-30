@@ -1,184 +1,797 @@
 "use client";
 
-import Link from "next/link";
+import { type ReactNode, useRef, useState } from "react";
+
+import Image from "next/image";
 
 import { useQuery } from "@tanstack/react-query";
-import { AiImageIcon, BrowseGalleryIcon, CalendarIcon, FileIcon } from "tdesign-icons-react";
-import { Tag } from "tdesign-react";
+import { ArrowRightIcon, BrowseGalleryIcon, CalendarIcon, FileIcon } from "tdesign-icons-react";
+import { Button, Loading, Tag } from "tdesign-react";
 
+import { GlobalDialog } from "@/components/ui/global-dialog";
+import { useMessagePrompt } from "@/hooks/ui/use-message-prompt";
 import { consoleErrorMessage } from "@/modules/_workspace/_console/composables/_errors";
-import { formatCount } from "@/modules/_workspace/_console/composables/_format";
+import type { Activity, GenerationTask, Template } from "@/modules/_workspace/_console/modules/dans/composables/_dans";
+import { ExploreKindIcon } from "@/modules/_workspace/_index/modules/explore/components/explore-kind-icon";
+import { type ExploreItem, listExploreFeed } from "@/modules/_workspace/_index/modules/explore/composables/_explore";
+
 import {
-    type Activity,
-    type Template,
-    type Work,
-    listActivities,
-    listExploreWorks,
-    listTemplates,
-} from "@/modules/_workspace/_console/modules/dans/composables/_dans";
-import { indexActivityHref, indexWorkHref } from "@/routes/(_workspace)/(_index)/paths";
-
-import { CREATE_SECTIONS, type CreateSection } from "../composables/_create";
+    COMPOSER_BACKGROUND_OPTIONS,
+    type ComposerBackground,
+    type ComposerMediaMode,
+    type ComposerModelOption,
+    type ComposerTemplatePreset,
+    composerDurationBounds,
+    composerRatioOptions,
+    composerResolutionOptions,
+} from "../../../components/floating-chat-composer/composer-types";
+import { CREATE_SECTIONS, type CreateMediaFilter, type CreateSection } from "../composables/_create";
 import { useCreationTasks } from "../composables/_generation";
+import { listPublicActivities, listPublicTemplates } from "../composables/_public-content";
 import styles from "../styles/create-view.module.css";
-import { CreateGenerationStatus, CreateGenerationTiles } from "./create-generation-results";
-
-const STATUS_LABELS: Record<string, string> = {
-    approved: "审核通过",
-    draft: "草稿",
-    published: "已上架",
-    rejected: "审核拒绝",
-};
-
-function statusLabel(status?: string): string {
-    return status ? (STATUS_LABELS[status] ?? status) : "未知";
-}
+import { AssetCoverImage } from "./asset-cover-image";
+import { CreateShowcaseFeed } from "./create-showcase-feed";
 
 function FeedNotice({ error }: { error: unknown }) {
+    // 错误提示复用统一解析，保留后端返回的可读文案。
     return <div className={styles.feedNotice}>{consoleErrorMessage(error)}</div>;
 }
 
-function DiscoverFeed() {
-    const tasksQuery = useCreationTasks();
+type FeedStateProps = {
+    copy: string;
+    icon: ReactNode;
+    title: string;
+};
+
+function FeedState({ copy, icon, title }: FeedStateProps) {
+    // 空态与加载态共用布局，减少切换时的视觉跳变。
+    return (
+        <div className={styles.feedState}>
+            <span aria-hidden className={styles.feedStateIcon}>
+                {icon}
+            </span>
+            <span className={styles.feedStateTitle}>{title}</span>
+            <span className={styles.feedStateCopy}>{copy}</span>
+        </div>
+    );
+}
+
+function DiscoverFeed({
+    mediaType,
+    publishable,
+    showcaseItems,
+    showcaseTasks,
+}: {
+    mediaType: CreateMediaFilter;
+    publishable?: boolean;
+    showcaseItems?: readonly ExploreItem[];
+    showcaseTasks?: readonly GenerationTask[];
+}) {
+    // 作品与生成任务共享同一个网格，状态卡片排在前列便于查看进度。
     const worksQuery = useQuery({
-        queryFn: () => listExploreWorks(100),
-        queryKey: ["index", "creation", "works"],
+        enabled: !showcaseItems && !showcaseTasks,
+        queryFn: () => listExploreFeed(mediaType, null, 100),
+        queryKey: ["index", "creation", "public-works", mediaType],
     });
-    const tasks = tasksQuery.data ?? [];
-    const works = worksQuery.data?.items ?? [];
-    const error = tasksQuery.error ?? worksQuery.error;
+    const tasksQuery = useCreationTasks(24, !showcaseItems && !showcaseTasks);
+    const normalizedMediaType = mediaType.toLowerCase();
+    const works = (worksQuery.data?.items ?? []).filter((item): item is ExploreItem & { workId: string } =>
+        Boolean(item.workId),
+    );
+    const showcase =
+        showcaseItems?.filter((item) => mediaType === "ALL" || item.kind?.toLowerCase() === normalizedMediaType) ?? [];
+    const tasks = (showcaseTasks ?? tasksQuery.data ?? []).filter(
+        (task) => mediaType === "ALL" || task.mediaType?.toLowerCase() === normalizedMediaType,
+    );
+    const error = worksQuery.error ?? tasksQuery.error;
+    const loading =
+        !showcaseItems &&
+        !showcaseTasks &&
+        (worksQuery.isLoading || (tasksQuery.isLoading && showcase.length === 0 && works.length === 0));
+    const hasContent = showcase.length > 0 || works.length > 0 || tasks.length > 0;
+    const feedItems = showcaseItems ? showcase : works;
 
     return (
         <>
             {error ? <FeedNotice error={error} /> : null}
-            <CreateGenerationStatus tasks={tasks} />
-            <div className={styles.discoverMasonry}>
-                <CreateGenerationTiles tasks={tasks} />
-                {works.map((work) => (
-                    <WorkTile key={work.id} work={work} />
-                ))}
-            </div>
+            {loading ? (
+                <FeedState
+                    copy="正在读取你的生成任务。"
+                    icon={<Loading loading size="18px" />}
+                    title="正在加载创作内容"
+                />
+            ) : !hasContent ? (
+                error ? null : (
+                    <FeedState
+                        copy="在下方输入框描述创意，生成的作品会出现在这里。"
+                        icon={<BrowseGalleryIcon size={22} />}
+                        title="还没有创作内容"
+                    />
+                )
+            ) : (
+                <CreateShowcaseFeed
+                    heading={showcaseItems ? "我的作品" : "公开作品"}
+                    items={feedItems}
+                    localRetry={Boolean(showcaseTasks)}
+                    mediaType={mediaType}
+                    publishable={publishable}
+                    tasks={tasks}
+                />
+            )}
         </>
     );
 }
 
-function WorkTile({ work }: { work: Work }) {
-    const title = work.title ?? "未命名作品";
+type TemplateModels = Partial<Record<ComposerMediaMode, readonly ComposerModelOption[]>>;
+
+type TemplateParameter = {
+    key: string;
+    label: string;
+    value: string;
+};
+
+const TEMPLATE_COVER_FALLBACKS: Record<string, string> = {
+    "brand-story": "/demo/templates/brand-story.jpg",
+    ecommerce: "/demo/templates/ecommerce.jpg",
+    event: "/demo/templates/event.jpg",
+    podcast: "/demo/templates/podcast.jpg",
+    social: "/demo/templates/social.jpg",
+};
+
+const TEMPLATE_MEDIA_FALLBACKS: Record<string, string> = {
+    audio: TEMPLATE_COVER_FALLBACKS.podcast,
+    image: TEMPLATE_COVER_FALLBACKS.ecommerce,
+    video: TEMPLATE_COVER_FALLBACKS["brand-story"],
+};
+
+// 公开模板只返回归属方素材 ID，前台无法直接读取时用同分类实拍图兜底。
+function templateCover(template: Template): { fallback: boolean; url: string } {
+    const previewUrl = templateString(template.metadata?.previewUrl);
+
+    if (previewUrl) {
+        return { fallback: false, url: previewUrl };
+    }
+
+    return { fallback: true, url: templateFallbackCover(template) };
+}
+
+function templateFallbackCover(template: Template): string {
+    const categoryCover = template.categoryKey ? TEMPLATE_COVER_FALLBACKS[template.categoryKey] : undefined;
+    const mediaCover = template.mediaType ? TEMPLATE_MEDIA_FALLBACKS[template.mediaType] : undefined;
+
+    return categoryCover ?? mediaCover ?? TEMPLATE_COVER_FALLBACKS.ecommerce;
+}
+
+function templateString(value: unknown): string | undefined {
+    return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+function templateNumber(value: unknown): number | undefined {
+    return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function templatePrompt(template: Template): string {
+    return templateString(template.prompt) ?? "";
+}
+
+function templateModelId(template: Template): string | undefined {
+    return templateString(template.settings?.modelId) ?? templateString(template.metadata?.modelId);
+}
+
+function templateModelLabel(template: Template, modelsByMediaMode: TemplateModels): string {
+    const modelId = templateModelId(template);
+
+    if (!modelId) {
+        return "未标注";
+    }
+
+    const options = [...(modelsByMediaMode.image ?? []), ...(modelsByMediaMode.video ?? [])];
+
+    return options.find((option) => option.id === modelId)?.label ?? "该模型暂不可用";
+}
+
+function templateParameters(template: Template): TemplateParameter[] {
+    const settings = template.settings ?? {};
+    const parameters: TemplateParameter[] = [];
+    const duration = templateNumber(settings.duration);
+
+    if (template.mediaType === "video" && duration) {
+        parameters.push({ key: "duration", label: "时长", value: `${duration} 秒` });
+    }
+
+    const ratio = templateString(settings.ratio);
+
+    if (ratio) {
+        parameters.push({ key: "ratio", label: "比例", value: ratio });
+    }
+
+    const resolution = templateString(settings.resolution);
+
+    if (resolution) {
+        parameters.push({ key: "resolution", label: "分辨率", value: resolution });
+    }
+
+    const quantity = templateNumber(settings.quantity);
+
+    if (quantity && quantity > 1) {
+        parameters.push({ key: "quantity", label: "数量", value: `${quantity} 张` });
+    }
+
+    return parameters.slice(0, 4);
+}
+
+function templateMediaMode(template: Template): "image" | "video" | null {
+    return template.mediaType === "image" || template.mediaType === "video" ? template.mediaType : null;
+}
+
+function isComposerBackground(value: string): value is ComposerBackground {
+    return COMPOSER_BACKGROUND_OPTIONS.some((option) => option.value === value);
+}
+
+// 只带入目标模型声明过的比例、分辨率与时长，避免模板参数越界覆盖默认值。
+function templateComposerSettings(
+    template: Template,
+    mediaMode: "image" | "video",
+    modelsByMediaMode: TemplateModels,
+): ComposerTemplatePreset["settings"] {
+    const settings = template.settings ?? {};
+    const modelId = templateModelId(template);
+    const model = (modelsByMediaMode[mediaMode] ?? []).find((option) => option.id === modelId) ?? modelId;
+    const result: NonNullable<ComposerTemplatePreset["settings"]> = {};
+    const ratio = templateString(settings.ratio);
+
+    if (ratio && composerRatioOptions(model, mediaMode).includes(ratio)) {
+        result.ratio = ratio;
+    }
+
+    const resolution = templateString(settings.resolution);
+
+    if (resolution && composerResolutionOptions(model, mediaMode).includes(resolution)) {
+        result.resolution = resolution;
+    }
+
+    if (mediaMode === "video") {
+        const duration = templateNumber(settings.duration);
+        const bounds = composerDurationBounds(model, mediaMode);
+
+        if (duration && duration >= bounds.min && duration <= bounds.max) {
+            result.duration = duration;
+        }
+    }
+
+    const background = templateString(settings.background);
+
+    if (background && isComposerBackground(background)) {
+        result.background = background;
+    }
+
+    return result;
+}
+
+function canUseTemplate(template: Template): boolean {
+    return templateMediaMode(template) !== null && templatePrompt(template).length > 0;
+}
+
+function templatePresetOf(template: Template, modelsByMediaMode: TemplateModels): ComposerTemplatePreset | null {
+    const mediaMode = templateMediaMode(template);
+    const prompt = templatePrompt(template);
+
+    if (!mediaMode || !prompt) {
+        return null;
+    }
+
+    return {
+        key: crypto.randomUUID(),
+        mediaMode,
+        modelId: templateModelId(template),
+        prompt,
+        settings: templateComposerSettings(template, mediaMode, modelsByMediaMode),
+    };
+}
+
+function TemplateCover({
+    action,
+    large = false,
+    template,
+    title,
+}: {
+    action?: boolean;
+    large?: boolean;
+    template: Template;
+    title: string;
+}) {
+    const cover = templateCover(template);
+    const videoUrl =
+        large && template.mediaType === "video" ? templateString(template.metadata?.previewVideoUrl) : undefined;
+    const [failedUrl, setFailedUrl] = useState<string | null>(null);
+    const [videoFailed, setVideoFailed] = useState(false);
+    const failed = failedUrl === cover.url;
+    const src = failed ? templateFallbackCover(template) : cover.url;
+    const sample = cover.fallback || failed;
+    const showVideo = Boolean(videoUrl) && !videoFailed;
 
     return (
-        <article className={`${styles.feedTile} ${styles.workTile}`}>
-            <Link aria-label={`打开作品 ${title}`} className={styles.feedTileLink} href={indexWorkHref(work.id)} />
-            <div aria-hidden className={styles.feedTileVisual}>
-                <span className={styles.feedTileGlyph}>
-                    <BrowseGalleryIcon size={24} />
+        <span className={large ? styles.templatePreviewCover : styles.templateCover}>
+            {showVideo ? (
+                <video
+                    aria-label={`${title} 视频预览`}
+                    autoPlay
+                    className={styles.templateCoverVideo}
+                    controls
+                    loop
+                    muted
+                    onError={() => setVideoFailed(true)}
+                    playsInline
+                    poster={src}
+                    preload="metadata"
+                    src={videoUrl}
+                />
+            ) : (
+                <Image
+                    alt={`${title} 预览封面`}
+                    className={styles.templateCoverImage}
+                    fill
+                    onError={() => setFailedUrl(cover.url)}
+                    sizes={large ? "min(960px, 100vw)" : "(max-width: 767px) 100vw, (max-width: 1279px) 50vw, 33vw"}
+                    src={src}
+                    unoptimized
+                />
+            )}
+            <span aria-hidden className={styles.templateCoverShade} />
+            <span className={styles.templateMediaBadge}>
+                <ExploreKindIcon kind={template.mediaType} size={12} />
+                {mediaTypeLabel(template.mediaType)}
+            </span>
+            {sample ? <span className={styles.templateSampleBadge}>示例封面</span> : null}
+            {action ? (
+                <span aria-hidden className={styles.templateHoverAction}>
+                    <ArrowRightIcon size={15} />
+                    使用此模板
                 </span>
-                <span className={styles.feedTileLabel}>{title}</span>
-            </div>
-            <div className={styles.feedTileMeta}>
-                <span className={styles.feedTileByline}>
-                    <Tag size="small" theme={work.status === "published" ? "success" : "default"} variant="light">
-                        {statusLabel(work.status)}
-                    </Tag>
-                    <span>{formatCount(work.viewCount)} 次浏览</span>
-                </span>
-                <span className={styles.feedTileByline}>{formatCount(work.likeCount)} 次点赞</span>
-            </div>
-        </article>
+            ) : null}
+        </span>
     );
 }
 
-function TemplateFeed() {
+function TemplateFeed({
+    category,
+    extraTemplates,
+    modelsByMediaMode,
+    onUseTemplate,
+}: {
+    category: string | null;
+    extraTemplates?: readonly Template[];
+    modelsByMediaMode: TemplateModels;
+    onUseTemplate: (preset: ComposerTemplatePreset) => void;
+}) {
+    // 分类进入查询键，切换分类立即命中独立缓存。
     const query = useQuery({
-        queryFn: () => listTemplates(100),
-        queryKey: ["index", "creation", "templates"],
+        queryFn: () => listPublicTemplates(100, category),
+        queryKey: ["index", "creation", "templates", category],
     });
-    const templates = query.data?.items ?? [];
+    const localTemplates = (extraTemplates ?? []).filter(
+        (template) => category === null || template.categoryKey === category,
+    );
+    const templates = [...localTemplates, ...(query.data ?? [])];
+    const triggerRef = useRef<HTMLButtonElement | null>(null);
+    const restoreFocusRef = useRef(true);
+    const [selectedTemplate, setSelectedTemplate] = useState<Template | null>(null);
+    const selectedTemplateCanUse = selectedTemplate ? canUseTemplate(selectedTemplate) : false;
+
+    function openTemplate(template: Template, trigger: HTMLButtonElement) {
+        triggerRef.current = trigger;
+        restoreFocusRef.current = true;
+        setSelectedTemplate(template);
+    }
+
+    function closeTemplate() {
+        setSelectedTemplate(null);
+
+        if (restoreFocusRef.current) {
+            window.setTimeout(() => triggerRef.current?.focus(), 0);
+        }
+    }
+
+    function applySelectedTemplate() {
+        if (!selectedTemplate) {
+            return;
+        }
+
+        const preset = templatePresetOf(selectedTemplate, modelsByMediaMode);
+
+        if (!preset) {
+            return;
+        }
+
+        restoreFocusRef.current = false;
+        setSelectedTemplate(null);
+        onUseTemplate(preset);
+    }
 
     return (
         <>
             {query.isError ? <FeedNotice error={query.error} /> : null}
-            <div className={`${styles.masonry} ${styles.templateMasonry}`}>
-                {templates.map((template) => (
-                    <TemplateTile key={template.id} template={template} />
-                ))}
-            </div>
+            {query.isLoading && templates.length === 0 ? (
+                <FeedState
+                    copy="正在读取可用的创作模板。"
+                    icon={<Loading loading size="18px" />}
+                    title="正在加载模板"
+                />
+            ) : templates.length === 0 ? (
+                query.isError ? null : (
+                    <FeedState
+                        copy={category === null ? "模板发布后会出现在这里。" : "切换其他分类查看可用模板。"}
+                        icon={<FileIcon size={22} />}
+                        title="暂无可用模板"
+                    />
+                )
+            ) : (
+                <div className={`${styles.templateGrid} ${styles.contentMasonry}`}>
+                    {templates.map((template) => (
+                        <TemplateTile
+                            key={template.id}
+                            modelsByMediaMode={modelsByMediaMode}
+                            onOpen={openTemplate}
+                            template={template}
+                        />
+                    ))}
+                </div>
+            )}
+            <GlobalDialog
+                footer={
+                    <div className={styles.templateDialogFooter}>
+                        <Button onClick={closeTemplate} size="large" variant="outline">
+                            关闭
+                        </Button>
+                        <Button
+                            disabled={!selectedTemplateCanUse}
+                            onClick={applySelectedTemplate}
+                            size="large"
+                            theme="primary"
+                        >
+                            立即使用
+                        </Button>
+                    </div>
+                }
+                onClose={closeTemplate}
+                open={selectedTemplate !== null}
+                title="模板预览"
+                width="min(960px, calc(100vw - 32px))"
+            >
+                {selectedTemplate ? (
+                    <TemplatePreview
+                        canUse={canUseTemplate(selectedTemplate)}
+                        modelsByMediaMode={modelsByMediaMode}
+                        template={selectedTemplate}
+                    />
+                ) : null}
+            </GlobalDialog>
         </>
     );
 }
 
-function TemplateTile({ template }: { template: Template }) {
+function TemplateTile({
+    modelsByMediaMode,
+    onOpen,
+    template,
+}: {
+    modelsByMediaMode: TemplateModels;
+    onOpen: (template: Template, trigger: HTMLButtonElement) => void;
+    template: Template;
+}) {
     const title = template.title ?? template.name ?? "未命名模板";
+    const description = template.description ?? "暂无描述";
+    const parameters = templateParameters(template);
 
     return (
-        <article className={styles.feedTile}>
-            <div aria-hidden className={styles.feedTileVisual}>
-                <span className={styles.feedTileGlyph}>
-                    <TemplateGlyph mediaType={template.mediaType} />
-                </span>
-                <span className={styles.feedTileLabel}>{title}</span>
-            </div>
-            <div className={styles.feedTileMeta}>
-                <span className={styles.feedTileDescription}>{template.description ?? "暂无描述"}</span>
-                <span className={styles.feedTileByline}>
-                    <Tag size="small" theme={template.status === "published" ? "success" : "default"} variant="light">
-                        {statusLabel(template.status)}
-                    </Tag>
-                    <span>{template.mediaType ?? "未知类型"}</span>
-                </span>
+        <article className={styles.templateCard} data-testid="creation-template">
+            <button
+                aria-label={`预览模板 ${title}`}
+                className={styles.templateCardLink}
+                onClick={(event) => onOpen(template, event.currentTarget)}
+                type="button"
+            />
+            <TemplateCover action template={template} title={title} />
+            <div className={styles.templateBody}>
+                <h3 className={styles.templateTitle}>{title}</h3>
+                <p className={styles.templateDescription}>{description}</p>
+                {parameters.length > 0 ? (
+                    <div aria-label="支持参数" className={styles.templateParameters}>
+                        {parameters.map((parameter) => (
+                            <span className={styles.templateParameter} key={parameter.key}>
+                                <span>{parameter.label}</span>
+                                <b>{parameter.value}</b>
+                            </span>
+                        ))}
+                    </div>
+                ) : null}
+                <div className={styles.templateModel}>
+                    <span>使用模型</span>
+                    <b>{templateModelLabel(template, modelsByMediaMode)}</b>
+                </div>
             </div>
         </article>
     );
 }
 
-function TemplateGlyph({ mediaType }: { mediaType?: string }) {
-    return mediaType === "image" || mediaType === "video" ? <AiImageIcon size={24} /> : <FileIcon size={24} />;
+function TemplatePreview({
+    canUse,
+    modelsByMediaMode,
+    template,
+}: {
+    canUse: boolean;
+    modelsByMediaMode: TemplateModels;
+    template: Template;
+}) {
+    // 预览展示封面、关键参数和原始 Prompt，确认后由输入框接管编辑。
+    const title = template.title ?? template.name ?? "未命名模板";
+    const prompt = templatePrompt(template);
+    const parameters = templateParameters(template);
+
+    return (
+        <div className={styles.templatePreview}>
+            <TemplateCover large template={template} title={title} />
+            <div className={styles.templatePreviewHeading}>
+                <div>
+                    <h3 className={styles.templatePreviewTitle}>{title}</h3>
+                    <p className={styles.templatePreviewDescription}>{template.description ?? "暂无描述"}</p>
+                </div>
+                <Tag size="small" theme="primary" variant="light">
+                    {mediaTypeLabel(template.mediaType)}
+                </Tag>
+            </div>
+            <dl className={styles.templatePreviewFacts}>
+                <div>
+                    <dt>使用模型</dt>
+                    <dd>{templateModelLabel(template, modelsByMediaMode)}</dd>
+                </div>
+                <div>
+                    <dt>支持参数</dt>
+                    <dd>
+                        {parameters.length > 0 ? (
+                            <span className={styles.templatePreviewParameters}>
+                                {parameters.map((parameter) => (
+                                    <span className={styles.templatePreviewParameter} key={parameter.key}>
+                                        {parameter.label} {parameter.value}
+                                    </span>
+                                ))}
+                            </span>
+                        ) : (
+                            "未标注"
+                        )}
+                    </dd>
+                </div>
+            </dl>
+            <div className={styles.templatePrompt}>
+                <span>预设 Prompt</span>
+                {prompt ? <pre>{prompt}</pre> : <p>该模板暂未提供预设 Prompt。</p>}
+            </div>
+            {!canUse ? (
+                <div className={styles.templatePreviewNotice}>
+                    {prompt ? "该模板类型暂不支持一键使用。" : "该模板暂未提供预设 Prompt，无法一键带入。"}
+                </div>
+            ) : null}
+        </div>
+    );
+}
+
+const MEDIA_TYPE_LABELS: Record<string, string> = {
+    audio: "音频",
+    image: "图片",
+    text: "文本",
+    video: "视频",
+};
+
+function mediaTypeLabel(mediaType?: string): string {
+    return mediaType ? (MEDIA_TYPE_LABELS[mediaType] ?? mediaType) : "未填写";
 }
 
 function ActivityFeed() {
+    // 活动一次性拉取已发布列表，数量上限由服务端约束。
     const query = useQuery({
-        queryFn: () => listActivities(100),
+        queryFn: () => listPublicActivities(100),
         queryKey: ["index", "creation", "activities"],
     });
-    const activities = query.data?.items ?? [];
+    const activities = query.data ?? [];
+    const [selectedActivity, setSelectedActivity] = useState<Activity | null>(null);
+    const triggerRef = useRef<HTMLButtonElement | null>(null);
+    const restoreFocusRef = useRef(true);
+    const prompt = useMessagePrompt();
+
+    function openActivity(activity: Activity, trigger: HTMLButtonElement) {
+        triggerRef.current = trigger;
+        restoreFocusRef.current = true;
+        setSelectedActivity(activity);
+    }
+
+    function closeActivity() {
+        setSelectedActivity(null);
+
+        if (restoreFocusRef.current) {
+            window.setTimeout(() => triggerRef.current?.focus(), 0);
+        }
+    }
+
+    function joinActivity() {
+        restoreFocusRef.current = false;
+        setSelectedActivity(null);
+        prompt.success("已加入活动，快去创作吧！");
+    }
 
     return (
         <>
             {query.isError ? <FeedNotice error={query.error} /> : null}
-            <div className={styles.activityGrid}>
-                {activities.map((activity) => (
-                    <ActivityTile activity={activity} key={activity.id} />
-                ))}
-            </div>
+            {query.isLoading ? (
+                <FeedState
+                    copy="正在读取已发布的创作活动。"
+                    icon={<Loading loading size="18px" />}
+                    title="正在加载创作活动"
+                />
+            ) : activities.length === 0 ? (
+                query.isError ? null : (
+                    <FeedState copy="活动发布后会出现在这里。" icon={<CalendarIcon size={22} />} title="暂无创作活动" />
+                )
+            ) : (
+                <div className={`${styles.discoverMasonry} ${styles.contentMasonry} ${styles.activityMasonry}`}>
+                    {activities.map((activity) => (
+                        <ActivityTile activity={activity} key={activity.id} onOpen={openActivity} />
+                    ))}
+                </div>
+            )}
+            <ActivityDialog activity={selectedActivity} onClose={closeActivity} onJoin={joinActivity} />
         </>
     );
 }
 
-function ActivityTile({ activity }: { activity: Activity }) {
+function ActivityTile({
+    activity,
+    onOpen,
+}: {
+    activity: Activity;
+    onOpen: (activity: Activity, trigger: HTMLButtonElement) => void;
+}) {
     const title = activity.title ?? "未命名活动";
+    const ended = activityEnded(activity);
+    const category = activity.categoryKey?.trim() || "主题征集";
 
     return (
-        <article className={styles.activityCard}>
-            <Link
-                aria-label={`打开创作活动 ${title}`}
-                className={styles.activityCardLink}
-                href={indexActivityHref(activity.id)}
-            />
-            <span aria-hidden className={styles.activityCover}>
-                <CalendarIcon size={28} />
-            </span>
-            <span className={styles.activityBody}>
-                <span className={styles.activityTitle}>{title}</span>
-                <span className={styles.activityDescription}>{activity.description ?? "暂无描述"}</span>
-                <span className={styles.activityMeta}>
-                    <Tag size="small" theme={activity.status === "published" ? "success" : "default"} variant="light">
-                        {statusLabel(activity.status)}
-                    </Tag>
-                    <span>
-                        {formatDate(activity.startsAt)} - {formatDate(activity.endsAt)}
+        <article
+            className={styles.activityCard}
+            data-activity-state={ended ? "ended" : "ongoing"}
+            data-testid="creation-activity"
+        >
+            <button
+                aria-label={`查看活动 ${title}`}
+                className={styles.activityCardButton}
+                onClick={(event) => onOpen(activity, event.currentTarget)}
+                type="button"
+            >
+                <span className={`${styles.activityPoster} ${ended ? styles.activityPosterEnded : ""}`}>
+                    <AssetCoverImage
+                        assetId={activity.coverAssetId}
+                        className={styles.activityPosterImage}
+                        fallback={
+                            <span aria-hidden className={styles.activityPosterFallback}>
+                                <CalendarIcon size={34} />
+                            </span>
+                        }
+                        sizes="(max-width: 767px) 100vw, (max-width: 1279px) 50vw, 33vw"
+                    />
+                    <span aria-hidden className={styles.activityPosterShade} />
+                    <span className={styles.activityPosterTopline}>
+                        {activity.official ? <span className={styles.activityOfficialBadge}>官方活动</span> : null}
+                        <Tag size="small" theme={ended ? "default" : "success"} variant="light">
+                            {ended ? "已结束" : "进行中"}
+                        </Tag>
                     </span>
+                    <span className={styles.activityPosterTitle}>{title}</span>
                 </span>
-            </span>
+                <span className={styles.activityBody}>
+                    <span className={styles.activityBodyMeta}>
+                        <span>{category}</span>
+                        <span>
+                            {formatDate(activity.startsAt)} - {formatDate(activity.endsAt)}
+                        </span>
+                    </span>
+                    <span className={styles.activityDescription}>{activity.description ?? "暂无描述"}</span>
+                </span>
+            </button>
         </article>
+    );
+}
+
+function activityEnded(activity: Activity): boolean {
+    const endsAt = activity.endsAt ? Date.parse(activity.endsAt) : Number.NaN;
+
+    return Number.isFinite(endsAt) && endsAt < Date.now();
+}
+
+function ActivityDialog({
+    activity,
+    onClose,
+    onJoin,
+}: {
+    activity: Activity | null;
+    onClose: () => void;
+    onJoin: () => void;
+}) {
+    // 详情沿用弹窗展示完整规则与奖品，结束后只关闭不允许参与。
+    const ended = activity ? activityEnded(activity) : false;
+    const title = activity?.title ?? "活动详情";
+
+    return (
+        <GlobalDialog
+            footer={
+                <div className={styles.activityDialogFooter}>
+                    <Button
+                        block
+                        disabled={ended}
+                        onClick={ended ? undefined : onJoin}
+                        size="large"
+                        theme={ended ? "default" : "primary"}
+                    >
+                        {ended ? "活动已结束" : "立即参与"}
+                    </Button>
+                </div>
+            }
+            onClose={onClose}
+            open={activity !== null}
+            title={title}
+            width="min(880px, calc(100vw - 32px))"
+        >
+            {activity ? (
+                <div className={styles.activityDialog}>
+                    <div className={styles.activityDialogHero}>
+                        <AssetCoverImage
+                            assetId={activity.coverAssetId}
+                            className={`${styles.activityDialogHeroImage} ${
+                                ended ? styles.activityDialogHeroImageEnded : ""
+                            }`}
+                            fallback={
+                                <span aria-hidden className={styles.activityPosterFallback}>
+                                    <CalendarIcon size={40} />
+                                </span>
+                            }
+                            priority
+                            sizes="min(880px, 100vw)"
+                        />
+                        <span aria-hidden className={styles.activityDialogHeroShade} />
+                        <div className={styles.activityDialogHeroCopy}>
+                            <span className={styles.activityDialogBadges}>
+                                {activity.official ? (
+                                    <span className={styles.activityOfficialBadge}>官方活动</span>
+                                ) : null}
+                                <Tag size="small" theme={ended ? "default" : "success"} variant="light">
+                                    {ended ? "已结束" : "进行中"}
+                                </Tag>
+                            </span>
+                            <h3>{title}</h3>
+                            <p>{activity.description ?? "暂无描述"}</p>
+                        </div>
+                    </div>
+                    <div className={styles.activityDialogMeta}>
+                        <div>
+                            <span>活动时间</span>
+                            <b>
+                                {formatDate(activity.startsAt)} - {formatDate(activity.endsAt)}
+                            </b>
+                        </div>
+                        <div>
+                            <span>活动类型</span>
+                            <b>{activity.categoryKey?.trim() || "主题征集"}</b>
+                        </div>
+                    </div>
+                    <section className={styles.activityDialogSection}>
+                        <h4>活动规则</h4>
+                        <p>{activity.rules ?? "活动规则正在补充中，请以主办方最新公告为准。"}</p>
+                    </section>
+                    <section className={styles.activityDialogSection}>
+                        <h4>奖品设置</h4>
+                        <p>{activity.prizes ?? "活动奖品将在评审结束后统一发放。"}</p>
+                    </section>
+                </div>
+            ) : null}
+        </GlobalDialog>
     );
 }
 
@@ -195,15 +808,48 @@ function formatDate(value?: string): string {
 }
 
 type CreateFeedProps = {
+    category: string | null;
+    extraTemplates?: readonly Template[];
+    mediaType: CreateMediaFilter;
+    modelsByMediaMode: TemplateModels;
+    onUseTemplate: (preset: ComposerTemplatePreset) => void;
+    publishable?: boolean;
     section: CreateSection;
+    showcaseItems?: readonly ExploreItem[];
+    showcaseTasks?: readonly GenerationTask[];
 };
 
-export function CreateFeed({ section }: CreateFeedProps) {
+export function CreateFeed({
+    category,
+    extraTemplates,
+    mediaType,
+    modelsByMediaMode,
+    onUseTemplate,
+    publishable,
+    section,
+    showcaseItems,
+    showcaseTasks,
+}: CreateFeedProps) {
+    // 分区决定数据源，模板与活动各自使用独立查询。
     if (section === CREATE_SECTIONS.templates) {
-        return <TemplateFeed />;
+        return (
+            <TemplateFeed
+                category={category}
+                extraTemplates={extraTemplates}
+                modelsByMediaMode={modelsByMediaMode}
+                onUseTemplate={onUseTemplate}
+            />
+        );
     }
     if (section === CREATE_SECTIONS.activities) {
         return <ActivityFeed />;
     }
-    return <DiscoverFeed />;
+    return (
+        <DiscoverFeed
+            mediaType={mediaType}
+            publishable={publishable}
+            showcaseItems={showcaseItems}
+            showcaseTasks={showcaseTasks}
+        />
+    );
 }

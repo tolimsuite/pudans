@@ -2,118 +2,156 @@
 
 import { useState } from "react";
 
-import { Check, ChevronRight, Diamond, Workflow } from "lucide-react";
+import { Check, ChevronRight, LoaderCircle, RefreshCw, Workflow } from "lucide-react";
 import { Button, Popup } from "tdesign-react";
 
 import styles from "../../styles/ai-chat-composer.module.css";
+import type { AiChatModelChoice, AiReasoningChoice } from "./chat-input-catalog";
+import { ChatInputModelIcon } from "./chat-input-model-icon";
 
-type ReasoningLevel = "high" | "low" | "medium";
-
-type ModelOption = {
-    badge?: string;
-    id: string;
-    label: string;
-    price?: string;
+export type ChatInputModelMenuProps = {
+    error: boolean;
+    loading: boolean;
+    models: readonly AiChatModelChoice[];
+    onChange: (modelId: string) => void;
+    onReasoningChange: (reasoning: string | undefined) => void;
+    onRetry: () => void;
+    reasoning?: string;
+    reasoningOptions: readonly AiReasoningChoice[];
+    selectedModel: AiChatModelChoice | null;
 };
 
-const MODELS: readonly ModelOption[] = [
-    { id: "auto", label: "自动", price: "小额免费" },
-    { badge: "限时优惠", id: "dans-2.1-lite", label: "DANS 2.1 Lite", price: "0.01x" },
-    { id: "dans-2.1-pro", label: "DANS 2.1 Pro", price: "0.65x" },
-    { badge: "新上线", id: "glm-5.4", label: "GLM 5.4", price: "0.80x" },
-    { id: "kimi-k3.1-pro", label: "Kimi K3.1 Pro", price: "0.95x" },
-    { id: "kimi-k3.1-pro-fast", label: "Kimi K3.1 Pro 高速", price: "1.44x" },
-    { id: "kimi-k3", label: "Kimi K3", price: "1.48x" },
-    { id: "glm-5.3", label: "GLM 5.3", price: "0.80x" },
-    { id: "glm-5.3-flash", label: "GLM 5.3 Flash", price: "0.08x" },
-];
-
-const REASONING_OPTIONS: ReadonlyArray<{ label: string; value: ReasoningLevel }> = [
-    { label: "低", value: "low" },
-    { label: "中", value: "medium" },
-    { label: "高", value: "high" },
-];
-
-export function ChatInputModelMenu() {
+export function ChatInputModelMenu({
+    error,
+    loading,
+    models,
+    onChange,
+    onReasoningChange,
+    onRetry,
+    reasoning,
+    reasoningOptions,
+    selectedModel,
+}: ChatInputModelMenuProps) {
     const [open, setOpen] = useState(false);
     const [reasoningOpen, setReasoningOpen] = useState(false);
-    const [selectedModel, setSelectedModel] = useState("auto");
-    const [reasoning, setReasoning] = useState<ReasoningLevel>("low");
-    const activeModel = MODELS.find((model) => model.id === selectedModel) ?? MODELS[0];
-    const activeReasoning = REASONING_OPTIONS.find((option) => option.value === reasoning) ?? REASONING_OPTIONS[0];
+    const activeReasoning =
+        selectedModel?.supportsReasoning && reasoningOptions.length > 0
+            ? (reasoningOptions.find((option) => option.value === reasoning) ?? reasoningOptions[0])
+            : null;
+    const triggerLabel = selectedModel?.label ?? (loading ? "模型加载中" : error ? "模型加载失败" : "暂无可用模型");
+    const ariaLabel = activeReasoning
+        ? `模型：${selectedModel?.label ?? triggerLabel}，推理强度：${activeReasoning.label}`
+        : `模型：${selectedModel?.label ?? triggerLabel}`;
 
     return (
         <Popup
             content={
                 <div className={styles.modelMenu}>
                     <div className={styles.modelList}>
-                        {MODELS.map((model) => (
+                        {models.length > 0 ? (
+                            models.map((model) => (
+                                <Button
+                                    className={styles.modelOption}
+                                    disabled={model.placeholder}
+                                    key={model.id}
+                                    onClick={() => {
+                                        if (model.placeholder) {
+                                            return;
+                                        }
+
+                                        onChange(model.id);
+                                        setOpen(false);
+                                    }}
+                                    title={model.description ?? model.logicalName}
+                                    type="button"
+                                    variant="text"
+                                >
+                                    <span aria-hidden className={styles.modelIcon}>
+                                        <ChatInputModelIcon provider={model.provider} />
+                                    </span>
+                                    <span className={styles.modelName}>{model.label}</span>
+                                    {model.badge ? <span className={styles.modelBadge}>{model.badge}</span> : null}
+                                    {model.id === selectedModel?.id ? (
+                                        <Check className={styles.modelCheck} size={18} strokeWidth={1.8} />
+                                    ) : null}
+                                </Button>
+                            ))
+                        ) : loading ? (
+                            <Button className={styles.modelOption} disabled type="button" variant="text">
+                                <LoaderCircle className={styles.modelIcon} size={16} strokeWidth={1.8} />
+                                <span className={styles.modelName}>正在加载可用模型</span>
+                            </Button>
+                        ) : error ? (
                             <Button
                                 className={styles.modelOption}
-                                key={model.id}
-                                onClick={() => {
-                                    setSelectedModel(model.id);
-                                    setOpen(false);
-                                }}
+                                onClick={onRetry}
+                                title="模型目录加载失败，请重试"
                                 type="button"
                                 variant="text"
                             >
-                                <Diamond className={styles.modelIcon} size={16} strokeWidth={1.4} />
-                                <span className={styles.modelName}>{model.label}</span>
-                                {model.badge ? <span className={styles.modelBadge}>{model.badge}</span> : null}
-                                {model.price ? (
-                                    <span
-                                        className={`${styles.modelPrice} ${
-                                            model.id === "auto" ? styles.modelPriceAuto : ""
-                                        }`}
-                                    >
-                                        {model.price}
-                                    </span>
-                                ) : null}
-                                {model.id === selectedModel ? (
-                                    <Check className={styles.modelCheck} size={18} strokeWidth={1.8} />
-                                ) : null}
+                                <RefreshCw className={styles.modelIcon} size={16} strokeWidth={1.8} />
+                                <span className={styles.modelName}>模型目录加载失败，请重试</span>
                             </Button>
-                        ))}
+                        ) : (
+                            <Button className={styles.modelOption} disabled type="button" variant="text">
+                                <span aria-hidden className={styles.modelIcon}>
+                                    <ChatInputModelIcon provider="auto" />
+                                </span>
+                                <span className={styles.modelName}>暂无可用模型</span>
+                            </Button>
+                        )}
                     </div>
 
-                    <div className={styles.modelDivider} />
+                    {activeReasoning ? (
+                        <>
+                            <div className={styles.modelDivider} />
 
-                    <div className={styles.reasoningWrap}>
-                        <Button
-                            className={styles.reasoningButton}
-                            onClick={() => setReasoningOpen((current) => !current)}
-                            type="button"
-                            variant="text"
-                        >
-                            <Workflow size={16} strokeWidth={1.4} />
-                            <span className={styles.reasoningLabel}>推理强度</span>
-                            <span className={styles.reasoningValue}>{activeReasoning.label}</span>
-                            <ChevronRight className={styles.reasoningArrow} size={15} strokeWidth={1.8} />
-                        </Button>
+                            <div className={styles.reasoningWrap}>
+                                <Button
+                                    className={styles.reasoningButton}
+                                    onClick={() => setReasoningOpen((current) => !current)}
+                                    type="button"
+                                    variant="text"
+                                >
+                                    <Workflow size={16} strokeWidth={1.4} />
+                                    <span className={styles.reasoningLabel}>推理强度</span>
+                                    <span className={styles.reasoningValue}>{activeReasoning.label}</span>
+                                    <ChevronRight className={styles.reasoningArrow} size={15} strokeWidth={1.8} />
+                                </Button>
 
-                        {reasoningOpen ? (
-                            <div className={styles.reasoningMenu}>
-                                {REASONING_OPTIONS.map((option) => (
-                                    <Button
-                                        className={`${styles.reasoningOption} ${
-                                            option.value === reasoning ? styles.reasoningOptionActive : ""
-                                        }`}
-                                        key={option.value}
-                                        onClick={() => {
-                                            setReasoning(option.value);
-                                            setReasoningOpen(false);
-                                        }}
-                                        type="button"
-                                        variant="text"
-                                    >
-                                        {option.label}
-                                        {option.value === reasoning ? <Check size={17} strokeWidth={1.8} /> : null}
-                                    </Button>
-                                ))}
+                                {reasoningOpen ? (
+                                    <div className={styles.reasoningMenu}>
+                                        {reasoningOptions.map((option) => (
+                                            <Button
+                                                className={`${styles.reasoningOption} ${
+                                                    option.value === activeReasoning.value
+                                                        ? styles.reasoningOptionActive
+                                                        : ""
+                                                }`}
+                                                key={option.value}
+                                                onClick={() => {
+                                                    onReasoningChange(option.value);
+                                                    setReasoningOpen(false);
+                                                }}
+                                                type="button"
+                                                variant="text"
+                                            >
+                                                <span>
+                                                    {option.label}
+                                                    {option.standard ? (
+                                                        <span className={styles.modelBadge}>标准</span>
+                                                    ) : null}
+                                                </span>
+                                                {option.value === activeReasoning.value ? (
+                                                    <Check size={17} strokeWidth={1.8} />
+                                                ) : null}
+                                            </Button>
+                                        ))}
+                                    </div>
+                                ) : null}
                             </div>
-                        ) : null}
-                    </div>
+                        </>
+                    ) : null}
                 </div>
             }
             onVisibleChange={(visible) => {
@@ -128,14 +166,12 @@ export function ChatInputModelMenu() {
             trigger="click"
             visible={open}
         >
-            <Button
-                aria-label={`模型：${activeModel.label}，推理强度：${activeReasoning.label}`}
-                className={styles.modelButton}
-                type="button"
-                variant="text"
-            >
-                {activeModel.label}
-                <span className={styles.modelButtonReasoning}>{activeReasoning.label}</span>
+            <Button aria-label={ariaLabel} className={styles.modelButton} type="button" variant="text">
+                <span aria-hidden className={styles.modelButtonIcon}>
+                    <ChatInputModelIcon provider={selectedModel?.provider ?? ""} />
+                </span>
+                {triggerLabel}
+                {activeReasoning ? <span className={styles.modelButtonReasoning}>{activeReasoning.label}</span> : null}
                 <ChevronRight className={styles.modeArrow} size={14} strokeWidth={1.8} />
             </Button>
         </Popup>

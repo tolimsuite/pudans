@@ -1,6 +1,5 @@
 .theme {
     --composer-radius: 18px;
-    --composer-advanced-badge: linear-gradient(135deg, #ff9a5c, #f548c1);
     --composer-ambient: rgb(24 28 40 / 10%);
     --composer-bg: #fff;
     --composer-border: rgb(0 0 0 / 8%);
@@ -469,6 +468,25 @@
     background: var(--composer-option-bg);
 }
 
+.audioSettingsButton:global(.t-button) {
+    padding-inline: 9px 7px;
+}
+
+.audioAdvancedButton:global(.t-button) {
+    width: 32px;
+    min-width: 32px;
+    height: 32px;
+    padding: 0;
+    border-radius: 50%;
+    color: var(--composer-muted);
+    background: var(--composer-option-bg);
+}
+
+.audioAdvancedButton:global(.t-button):hover {
+    color: var(--composer-text);
+    background: var(--composer-option-hover);
+}
+
 .audioControl:global(.t-button) :global(.t-button__text) {
     display: inline-flex;
     align-items: center;
@@ -621,6 +639,497 @@
     font-size: 12px;
 }
 
+.audioAdvancedDialog {
+    --audio-accent: #615df0;
+    --audio-accent-border: rgb(97 93 240 / 42%);
+    --audio-accent-soft: rgb(97 93 240 / 8%);
+    display: flex;
+    height: min(680px, calc(100dvh - 140px));
+    min-height: 420px;
+    flex-direction: column;
+    overflow: hidden;
+    color: var(--composer-text);
+    background: transparent;
+}
+
+:global(.dark) .audioAdvancedDialog {
+    --audio-accent: #9c99ff;
+    --audio-accent-border: rgb(156 153 255 / 52%);
+    --audio-accent-soft: rgb(156 153 255 / 16%);
+}
+
+.audioAdvancedTabs {
+    flex: 0 0 auto;
+    padding: 10px 24px 0;
+    border-bottom: 1px solid var(--composer-border);
+}
+
+.audioAdvancedTabs :global(.t-tabs__header) {
+    margin-bottom: 0;
+}
+
+.audioAdvancedTabs :global(.t-tabs__nav-item) {
+    font-size: 13px;
+}
+
+.audioAdvancedTabs :global(.t-tabs__nav-item-wrapper) {
+    height: 38px;
+    margin-right: 22px;
+    margin-left: 0;
+    padding: 0;
+}
+
+.audioAdvancedTabs :global(.t-tabs__nav-item.t-size-m) {
+    height: 38px;
+    line-height: 38px;
+}
+
+.audioAdvancedTabs :global(.t-tabs__nav-item-text-wrapper) {
+    font-size: 13px;
+}
+
+.audioAdvancedTabs :global(.t-tabs__bar) {
+    height: 2px;
+    border-radius: 2px;
+}
+
+.audioAdvancedBody {
+    display: flex;
+    min-height: 0;
+    flex: 1 1 auto;
+    flex-direction: column;
+    overflow-x: hidden;
+    overflow-y: auto;
+    padding: 18px 24px 24px;
+    overscroll-behavior: contain;
+}
+
+.audioAdvancedBody::-webkit-scrollbar {
+    width: 5px;
+}
+
+.audioAdvancedBody::-webkit-scrollbar-thumb {
+    border-radius: 999px;
+    background: var(--composer-track);
+}
+
+.audioAdvancedSection + .audioAdvancedSection {
+    margin-top: 22px;
+}
+
+.audioAdvancedSectionHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.audioAdvancedSectionTitle {
+    margin: 0;
+    color: var(--composer-text);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 20px;
+}
+
+.audioAdvancedCount {
+    color: var(--composer-faint);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+}
+
+.audioAdvancedHelp {
+    display: inline-flex;
+    align-items: center;
+    color: var(--composer-faint);
+    cursor: help;
+}
+
+.audioVoiceGrid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-top: 12px;
+}
+
+.audioVoiceCard {
+    display: flex;
+    min-width: 0;
+    min-height: 58px;
+    align-items: center;
+    gap: 2px;
+    padding: 8px 8px 8px 10px;
+    border: 1px solid var(--composer-border);
+    border-radius: 14px;
+    background: transparent;
+    transition:
+        border-color 0.18s ease,
+        background-color 0.18s ease,
+        box-shadow 0.18s ease;
+}
+
+.audioVoiceCard:hover {
+    border-color: var(--audio-accent-border);
+    background: var(--audio-accent-soft);
+}
+
+.audioVoiceCardActive {
+    border-color: var(--audio-accent);
+    background: var(--audio-accent-soft);
+    box-shadow: 0 0 0 2px var(--audio-accent-soft);
+}
+
+.audioVoiceCardMain {
+    display: flex;
+    min-width: 0;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: 10px;
+    padding: 0;
+    border: 0;
+    color: inherit;
+    background: transparent;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.audioVoiceCardMain:focus-visible {
+    outline: 2px solid var(--audio-accent);
+    outline-offset: 3px;
+    border-radius: 9px;
+}
+
+.audioVoiceCard .audioVoiceAvatar {
+    width: 38px;
+    min-width: 38px;
+    height: 38px;
+    font-size: 14px;
+}
+
+.audioVoiceCardText {
+    display: flex;
+    min-width: 0;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.audioVoiceCardName {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 4px;
+    overflow: hidden;
+    color: var(--composer-text);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 18px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.audioVoiceCardMeta {
+    overflow: hidden;
+    color: var(--composer-muted);
+    font-size: 11px;
+    line-height: 16px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.audioVoiceCardCheck {
+    flex: 0 0 auto;
+    color: var(--audio-accent);
+}
+
+.audioVoicePreview:global(.t-button) {
+    width: 28px;
+    min-width: 28px;
+    height: 28px;
+    flex: 0 0 auto;
+    color: var(--composer-muted);
+}
+
+.audioVoicePreview:global(.t-button):hover {
+    color: var(--audio-accent);
+    background: var(--audio-accent-soft);
+}
+
+.audioVoicePreview:global(.t-button):disabled {
+    color: var(--composer-faint);
+    opacity: 0.45;
+}
+
+.audioBackgroundInput:global(.t-textarea) {
+    width: 100%;
+    margin-top: 10px;
+}
+
+.audioBackgroundInput :global(.t-textarea__inner) {
+    min-height: 84px !important;
+    padding: 12px 14px;
+    border: 1px solid var(--composer-border);
+    border-radius: 14px;
+    color: var(--composer-text);
+    background: transparent;
+    font-size: 13px;
+    line-height: 20px;
+    resize: none;
+}
+
+.audioBackgroundInput :global(.t-textarea__inner):hover {
+    border-color: var(--composer-mode-border);
+}
+
+.audioBackgroundInput :global(.t-textarea__inner):focus {
+    border-color: var(--audio-accent-border);
+    box-shadow: 0 0 0 3px var(--audio-accent-soft);
+}
+
+.audioBackgroundInput :global(.t-textarea__inner)::placeholder {
+    color: var(--composer-faint);
+}
+
+.audioLanguageSelect:global(.t-select) {
+    width: 100%;
+    margin-top: 10px;
+}
+
+.audioLanguageSelect :global(.t-input) {
+    height: 42px;
+    border-color: var(--composer-border);
+    border-radius: 12px;
+    background: transparent;
+}
+
+.audioLanguageSelect :global(.t-input):hover {
+    border-color: var(--composer-mode-border);
+}
+
+.audioLanguageSelect :global(.t-input__inner) {
+    color: var(--composer-text);
+    font-size: 13px;
+}
+
+.audioAdvancedSettings {
+    margin-top: 22px;
+    padding-top: 20px;
+    border-top: 1px solid var(--composer-border);
+}
+
+.audioAdvancedSettings .audioSettingsHeader span:last-child {
+    color: var(--audio-accent);
+}
+
+.audioSettingsEmbedded {
+    width: 100%;
+    padding: 0;
+    border: 0;
+    color: var(--composer-text);
+    background: transparent;
+    box-shadow: none;
+    backdrop-filter: none;
+}
+
+.audioPreviewElement {
+    display: none;
+}
+
+.audioClone {
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+}
+
+.audioCloneSection {
+    min-width: 0;
+}
+
+.audioCloneCard {
+    margin-top: 10px;
+    padding: 14px;
+    border: 1px solid var(--composer-border);
+    border-radius: 14px;
+    background: transparent;
+}
+
+.audioCloneCardHeader {
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+}
+
+.audioCloneIcon {
+    display: inline-flex;
+    width: 36px;
+    min-width: 36px;
+    height: 36px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 10px;
+    color: var(--composer-text);
+    background: var(--composer-card-bg);
+}
+
+.audioCloneCardText {
+    display: flex;
+    min-width: 0;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 6px;
+    color: var(--composer-text);
+}
+
+.audioCloneCardText strong {
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 18px;
+}
+
+.audioCloneCardText small {
+    color: var(--composer-muted);
+    font-size: 11px;
+    line-height: 17px;
+}
+
+.audioCloneRecordButton:global(.t-button) {
+    height: 38px;
+    margin-top: 14px;
+    border: 0;
+    border-radius: 999px;
+    color: #fff;
+    background: #151515;
+    font-size: 12px;
+}
+
+.audioCloneRecordButton:global(.t-button):hover {
+    color: #fff;
+    background: #303030;
+}
+
+.audioCloneRecordContent {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+}
+
+.audioCloneRecordingDot {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #fff;
+}
+
+.audioCloneUpload {
+    display: flex;
+    width: 100%;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 0;
+    border: 0;
+    color: inherit;
+    background: transparent;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.audioCloneUpload:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.audioCloneUpload:focus-visible {
+    outline: 2px solid var(--audio-accent);
+    outline-offset: 3px;
+    border-radius: 10px;
+}
+
+.audioCloneFileInput {
+    display: none;
+}
+
+.audioCloneFile {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+    padding: 7px 7px 7px 12px;
+    border-radius: 12px;
+    background: var(--composer-card-bg);
+}
+
+.audioCloneFileName {
+    min-width: 0;
+    flex: 1 1 auto;
+    overflow: hidden;
+    color: var(--composer-text);
+    font-size: 12px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.audioCloneFileSize {
+    flex: 0 0 auto;
+    color: var(--composer-faint);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+}
+
+.audioCloneNameField {
+    position: relative;
+    margin-top: 10px;
+}
+
+.audioCloneNameField :global(.t-input) {
+    height: 42px;
+    padding-right: 58px;
+    border-color: var(--composer-border);
+    border-radius: 12px;
+    background: transparent;
+}
+
+.audioCloneNameField :global(.t-input__inner) {
+    color: var(--composer-text);
+    font-size: 13px;
+}
+
+.audioCloneNameField > span {
+    position: absolute;
+    top: 50%;
+    right: 14px;
+    color: var(--composer-faint);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    transform: translateY(-50%);
+    pointer-events: none;
+}
+
+.audioCloneSection :global(.t-input) {
+    border-color: var(--composer-border);
+    border-radius: 12px;
+    background: transparent;
+}
+
+.audioCloneSection :global(.t-input__inner) {
+    color: var(--composer-text);
+    font-size: 13px;
+}
+
+.audioCloneSection :global(.t-input__inner)::placeholder {
+    color: var(--composer-faint);
+}
+
+.audioCloneSubmit:global(.t-button) {
+    height: 40px;
+    margin-top: 2px;
+    border-radius: 12px;
+    font-size: 13px;
+}
+
 .audioTagPanel {
     display: flex;
     width: min(392px, calc(100vw - 24px));
@@ -754,35 +1263,6 @@
     height: 12px;
 }
 
-.advancedButton:global(.t-button) {
-    height: 32px;
-    padding-inline: 12px;
-    border: 1px solid var(--composer-border);
-    border-radius: 999px;
-    color: var(--composer-muted);
-    background: var(--composer-option-bg);
-}
-
-.advancedButton:global(.t-button):hover {
-    color: var(--composer-text);
-    background: var(--composer-option-hover);
-}
-
-.advancedButton:global(.t-button) :global(.t-button__text) {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 12px;
-}
-
-.advancedBadge {
-    width: 6px;
-    height: 6px;
-    border-radius: 2px;
-    background: var(--composer-advanced-badge);
-    transform: rotate(45deg);
-}
-
 .toolbarActions {
     display: flex;
     flex-shrink: 0;
@@ -879,7 +1359,6 @@
 }
 
 .settingsPopup :global(.t-popup__content),
-.advancedPopup :global(.t-popup__content),
 .modelPopup :global(.t-popup__content),
 .modePopup :global(.t-popup__content),
 .audioPanelPopup :global(.t-popup__content),
@@ -889,88 +1368,6 @@
     border: 0;
     background: transparent;
     box-shadow: none;
-}
-
-.advancedPanel {
-    width: min(392px, calc(100vw - 24px));
-    padding: 10px;
-    border: 1px solid var(--composer-panel-border);
-    border-radius: 20px;
-    color: var(--composer-text);
-    background: var(--composer-panel-bg);
-    box-shadow: 0 28px 80px var(--composer-ambient);
-    backdrop-filter: blur(28px) saturate(1.15);
-}
-
-.advancedHeader {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    margin-bottom: 8px;
-    padding: 12px;
-    border-radius: 14px;
-    background: var(--composer-card-bg);
-}
-
-.seedRow {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
-
-.seedInput:global(.t-input) {
-    height: 36px;
-    flex: 1 1 auto;
-    border-color: var(--composer-border);
-    border-radius: 9px;
-    background: var(--composer-option-bg);
-}
-
-.seedInput :global(.t-input__inner) {
-    color: var(--composer-text);
-    background: transparent;
-    font-size: 12px;
-}
-
-.diceButton:global(.t-button) {
-    width: 36px;
-    min-width: 36px;
-    height: 36px;
-    border: 1px solid var(--composer-border);
-    border-radius: 9px;
-    color: var(--composer-muted);
-    background: var(--composer-option-bg);
-}
-
-.diceButton:global(.t-button):hover {
-    color: var(--composer-text);
-    background: var(--composer-option-hover);
-}
-
-.seedSlider:global(.t-slider) {
-    --td-brand-color: transparent;
-    width: calc(100% - 16px);
-    margin: 10px 8px 0;
-}
-
-.seedSlider :global(.t-slider__rail) {
-    height: 4px;
-    background: linear-gradient(90deg, #5eead4, #60a5fa, #a78bfa, #f472b6, #fb923c);
-    opacity: 0.9;
-}
-
-.seedSlider :global(.t-slider__track) {
-    height: 4px;
-    background: transparent;
-}
-
-.seedSlider :global(.t-slider__button) {
-    width: 16px;
-    height: 16px;
-    border: 2px solid #fff;
-    background: #fff;
-    box-shadow: 0 1px 4px rgb(0 0 0 / 32%);
 }
 
 .settingsPanel {
@@ -1489,8 +1886,29 @@
         margin-inline: 2px;
     }
 
-    .audioBar > .audioControl:nth-of-type(4) .audioControlArrow {
+    .audioSettingsButton .audioControlArrow {
         display: none;
+    }
+
+    .audioAdvancedDialog {
+        height: calc(100dvh - 140px);
+        min-height: 420px;
+    }
+
+    .audioAdvancedTabs {
+        padding: 8px 16px 0;
+    }
+
+    .audioAdvancedTabs :global(.t-tabs__nav-item-wrapper) {
+        margin-right: 18px;
+    }
+
+    .audioAdvancedBody {
+        padding: 16px 16px 20px;
+    }
+
+    .audioVoiceGrid {
+        grid-template-columns: 1fr;
     }
 
     .audioTagPanel {
@@ -1509,11 +1927,6 @@
 
     .toggleOption {
         gap: 5px;
-    }
-
-    .advancedButton:global(.t-button) {
-        height: 28px;
-        padding-inline: 9px;
     }
 
     .settingsCapsule:global(.t-button) {

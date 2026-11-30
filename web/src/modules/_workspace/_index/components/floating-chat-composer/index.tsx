@@ -1,9 +1,12 @@
 "use client";
 
-import { type ChangeEvent, useEffect, useRef, useState } from "react";
+import { type ChangeEvent, startTransition, useEffect, useRef, useState } from "react";
 
+import { QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { type TdChatSenderParams } from "@tdesign-react/chat";
 import { type Transition, motion } from "motion/react";
+
+import { useMessagePrompt } from "@/hooks/ui/use-message-prompt";
 
 import styles from "../../styles/floating-chat-composer.module.css";
 import { ChatSenderWithSlots } from "../chat-sender-with-slots";
@@ -21,15 +24,17 @@ import {
     type ComposerModelValue,
     type ComposerSettingsValue,
     type ComposerSubmission,
+    type ComposerTemplatePreset,
     type ComposerToolMode,
-    DEFAULT_COMPOSER_ADVANCED_SETTINGS,
     DEFAULT_COMPOSER_AUDIO_SETTINGS,
-    DEFAULT_COMPOSER_IMAGE_RESOLUTION,
     DEFAULT_COMPOSER_MEDIA_MODE,
-    DEFAULT_COMPOSER_SETTINGS,
-    DEFAULT_COMPOSER_VIDEO_RESOLUTION,
+    composerDefaultSettings,
+    composerModelsForToolMode,
+    composerRemixSettings,
     getComposerToolModes,
     getDefaultComposerToolMode,
+    normalizeComposerQuantity,
+    normalizeComposerSettings,
 } from "./composer-types";
 import { ComposerUpload } from "./composer-upload";
 
@@ -59,7 +64,10 @@ type FloatingChatComposerProps = {
     modelsByMediaMode?: Partial<Record<ComposerMediaMode, readonly ComposerModelOption[]>>;
     modelsLoading?: boolean;
     onSend?: (submission: ComposerSubmission) => Promise<void>;
+    onTemplatePresetApplied?: (key: string) => void;
     placeholder?: string;
+    placeholderOverride?: string;
+    templatePreset?: ComposerTemplatePreset | null;
 };
 
 function toAttachment(file: File): ChatAttachment {
@@ -99,17 +107,43 @@ function replaceLeadingAudioTags(value: string, tags: readonly string[]): string
     return `${prefix}${content}`;
 }
 
+function focusComposerInput(sender: HTMLElement | null): void {
+    // TDesign 输入框位于两层 Shadow DOM 内，宿主的 focus 不会转发到真正的 textarea
+    const textarea = sender?.shadowRoot
+        ?.querySelector<HTMLElement>("t-textarea")
+        ?.shadowRoot?.querySelector<HTMLTextAreaElement>("textarea");
+
+    if (!textarea) {
+        return;
+    }
+
+    textarea.focus({ preventScroll: true });
+    textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+}
+
 export function FloatingChatComposer({
     availableMediaModes = DEFAULT_AVAILABLE_MEDIA_MODES,
     defaultMediaMode = DEFAULT_COMPOSER_MEDIA_MODE,
     modelsByMediaMode = EMPTY_MODELS_BY_MEDIA_MODE,
     modelsLoading = false,
     onSend,
+    onTemplatePresetApplied,
     placeholder = "上传参考素材并描述你想生成的内容",
+    placeholderOverride,
+    templatePreset = null,
 }: FloatingChatComposerProps) {
     const initialMediaMode = availableMediaModes.includes(defaultMediaMode)
         ? defaultMediaMode
         : (availableMediaModes[0] ?? DEFAULT_COMPOSER_MEDIA_MODE);
+    const initialToolMode = getDefaultComposerToolMode(initialMediaMode);
+    const initialModelOption = composerModelsForToolMode(
+        modelsByMediaMode[initialMediaMode] ?? EMPTY_MODEL_OPTIONS,
+        initialMediaMode,
+        initialToolMode,
+    )[0];
+    const initialModel = initialModelOption?.id ?? "";
+    const queryClient = useQueryClient();
+    const messagePrompt = useMessagePrompt();
     const [value, setValue] = useState("");
     const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
     const [singleVideo, setSingleVideo] = useState<File | null>(null);
@@ -118,21 +152,21 @@ export function FloatingChatComposer({
     const [motionImage, setMotionImage] = useState<File | null>(null);
     const [motionVideo, setMotionVideo] = useState<File | null>(null);
     const [mediaMode, setMediaMode] = useState<ComposerMediaMode>(initialMediaMode);
-    const [toolMode, setToolMode] = useState<ComposerToolMode>(getDefaultComposerToolMode(initialMediaMode));
-    const [settings, setSettings] = useState<ComposerSettingsValue>(() => ({
-        ...DEFAULT_COMPOSER_SETTINGS,
-        resolution:
-            initialMediaMode === "image" ? DEFAULT_COMPOSER_IMAGE_RESOLUTION : DEFAULT_COMPOSER_VIDEO_RESOLUTION,
-    }));
-    const [advancedSettings, setAdvancedSettings] = useState(DEFAULT_COMPOSER_ADVANCED_SETTINGS);
-    const [audioEnabled, setAudioEnabled] = useState(false);
+    const [toolMode, setToolMode] = useState<ComposerToolMode>(initialToolMode);
+    const [settings, setSettings] = useState<ComposerSettingsValue>(() =>
+        composerDefaultSettings(initialMediaMode, initialModelOption, initialToolMode),
+    );
+    const [audioEnabled, setAudioEnabled] = useState(true);
     const [audioSettings, setAudioSettings] = useState<ComposerAudioSettingsValue>(DEFAULT_COMPOSER_AUDIO_SETTINGS);
     const [audioTags, setAudioTags] = useState<string[]>([]);
     const [multiCamera, setMultiCamera] = useState(false);
-    const [model, setModel] = useState<ComposerModelValue>("");
-    const [quantity, setQuantity] = useState(1);
+    const [model, setModel] = useState<ComposerModelValue>(initialModel);
+    const [quantity, setQuantity] = useState(() =>
+        normalizeComposerQuantity(initialModelOption, initialMediaMode, undefined),
+    );
     const [submitting, setSubmitting] = useState(false);
     const [collapsed, setCollapsed] = useState(true);
+    const appliedTemplateKeyRef = useRef<string | null>(null);
     const [collapsedHeight, setCollapsedHeight] = useState(0);
     const [expandedHeight, setExpandedHeight] = useState(0);
     const collapsedLayerRef = useRef<HTMLDivElement>(null);
@@ -178,17 +212,155 @@ export function FloatingChatComposer({
         }
 
         focusComposerOnExpandRef.current = false;
-        const frame = requestAnimationFrame(() => senderRef.current?.focus());
+        const frame = requestAnimationFrame(() => focusComposerInput(senderRef.current));
 
         return () => cancelAnimationFrame(frame);
     }, [collapsed]);
+
+    useEffect(() => {
+        if (!templatePreset || appliedTemplateKeyRef.current === templatePreset.key) {
+            return;
+        }
+
+        if (!availableMediaModes.includes(templatePreset.mediaMode)) {
+            return;
+        }
+
+        const presetToolMode = getDefaultComposerToolMode(templatePreset.mediaMode);
+        const options = composerModelsForToolMode(
+            modelsByMediaMode[templatePreset.mediaMode] ?? EMPTY_MODEL_OPTIONS,
+            templatePreset.mediaMode,
+            presetToolMode,
+        );
+
+        if (options.length === 0) {
+            return;
+        }
+
+        const requestedModelId = templatePreset.modelId?.trim();
+        const requestedModel = requestedModelId?.toLowerCase();
+        const matchedOption = requestedModelId
+            ? options.find(
+                  (option) =>
+                      option.id === requestedModelId ||
+                      option.requestId === requestedModelId ||
+                      option.id.toLowerCase() === requestedModel ||
+                      option.requestId?.toLowerCase() === requestedModel,
+              )
+            : undefined;
+        const modelMatched = requestedModelId
+            ? Boolean(matchedOption)
+            : templatePreset.settingsPolicy !== "safe-fallback";
+        const presetOption = matchedOption ?? options[0];
+        const presetModel = presetOption?.id ?? "";
+        const presetDefaults = composerDefaultSettings(templatePreset.mediaMode, presetOption, presetToolMode);
+        const presetSettings =
+            templatePreset.settingsPolicy === "safe-fallback"
+                ? composerRemixSettings(
+                      templatePreset.mediaMode,
+                      presetOption,
+                      templatePreset.settings ?? {},
+                      presetToolMode,
+                  )
+                : normalizeComposerSettings(
+                      templatePreset.mediaMode,
+                      presetOption,
+                      {
+                          ...presetDefaults,
+                          ...templatePreset.settings,
+                          previewMode: false,
+                      },
+                      presetToolMode,
+                  );
+
+        appliedTemplateKeyRef.current = templatePreset.key;
+        const focusImmediately = !collapsed;
+
+        focusComposerOnExpandRef.current = !focusImmediately;
+
+        startTransition(() => {
+            setValue(templatePreset.prompt);
+            setAttachments([]);
+            setSingleVideo(null);
+            setFirstFrame(null);
+            setLastFrame(null);
+            setMotionImage(null);
+            setMotionVideo(null);
+            setMediaMode(templatePreset.mediaMode);
+            setToolMode(presetToolMode);
+            setAudioEnabled(true);
+            setAudioSettings(DEFAULT_COMPOSER_AUDIO_SETTINGS);
+            setAudioTags([]);
+            setMultiCamera(false);
+            setQuantity(normalizeComposerQuantity(presetOption, templatePreset.mediaMode, undefined));
+            setSettings(presetSettings);
+            setModel(presetModel);
+            setCollapsed(false);
+        });
+
+        if (templatePreset.notice) {
+            if (modelMatched) {
+                messagePrompt.success(templatePreset.notice);
+            } else {
+                messagePrompt.warning(templatePreset.fallbackNotice ?? templatePreset.notice);
+            }
+        }
+
+        const frame = requestAnimationFrame(() => {
+            if (focusImmediately) {
+                focusComposerInput(senderRef.current);
+            }
+            onTemplatePresetApplied?.(templatePreset.key);
+        });
+
+        return () => cancelAnimationFrame(frame);
+    }, [availableMediaModes, collapsed, messagePrompt, modelsByMediaMode, onTemplatePresetApplied, templatePreset]);
+
+    useEffect(() => {
+        const options = composerModelsForToolMode(
+            modelsByMediaMode[mediaMode] ?? EMPTY_MODEL_OPTIONS,
+            mediaMode,
+            toolMode,
+        );
+        const nextModel = options.some((option) => option.id === model) ? model : (options[0]?.id ?? "");
+        const nextModelOption = options.find((option) => option.id === nextModel);
+
+        if (nextModel !== model) {
+            startTransition(() => setModel(nextModel));
+            return;
+        }
+
+        if (mediaMode === "image" || mediaMode === "video") {
+            const normalized = normalizeComposerSettings(mediaMode, nextModelOption, settings, toolMode);
+
+            if (
+                normalized.duration !== settings.duration ||
+                normalized.ratio !== settings.ratio ||
+                normalized.resolution !== settings.resolution
+            ) {
+                startTransition(() => setSettings(normalized));
+                return;
+            }
+        }
+
+        const nextQuantity = normalizeComposerQuantity(nextModelOption, mediaMode, quantity);
+
+        if (nextQuantity !== quantity) {
+            startTransition(() => setQuantity(nextQuantity));
+        }
+    }, [mediaMode, model, modelsByMediaMode, quantity, settings, toolMode]);
 
     const imageCount = attachments.filter((attachment) => attachment.type?.startsWith("image/")).length;
     const videoCount = attachments.filter((attachment) => attachment.type?.startsWith("video/")).length;
     const isImageMode = mediaMode === "image";
     const isAudioMode = mediaMode === "audio";
-    const modelOptions = modelsByMediaMode[mediaMode] ?? EMPTY_MODEL_OPTIONS;
+    const modelOptions = composerModelsForToolMode(
+        modelsByMediaMode[mediaMode] ?? EMPTY_MODEL_OPTIONS,
+        mediaMode,
+        toolMode,
+    );
     const selectedModel = modelOptions.some((option) => option.id === model) ? model : (modelOptions[0]?.id ?? "");
+    const selectedModelOption = modelOptions.find((option) => option.id === selectedModel);
     const isReferenceMode = toolMode === "reference";
     const isFrameMode = toolMode === "frame";
     const isEditVideoMode = mediaMode === "video" && toolMode === "edit";
@@ -207,23 +379,25 @@ export function FloatingChatComposer({
         !isFrameMode &&
         !isSingleVideoMode &&
         !isMotionMode;
-    const resolvedPlaceholder = isAudioMode
-        ? AUDIO_PLACEHOLDER
-        : isEditVideoMode
-          ? EDIT_VIDEO_PLACEHOLDER
-          : isContinueMode
-            ? CONTINUE_PLACEHOLDER
-            : isMotionMode
-              ? MOTION_PLACEHOLDER
-              : isFrameMode
-                ? FRAME_PLACEHOLDER
-                : isImageMode
-                  ? IMAGE_DEFAULT_PLACEHOLDER
-                  : toolMode === "text"
-                    ? VIDEO_TEXT_PLACEHOLDER
-                    : isReferenceMode
-                      ? REFERENCE_PLACEHOLDER
-                      : placeholder;
+    const resolvedPlaceholder =
+        placeholderOverride ??
+        (isAudioMode
+            ? AUDIO_PLACEHOLDER
+            : isEditVideoMode
+              ? EDIT_VIDEO_PLACEHOLDER
+              : isContinueMode
+                ? CONTINUE_PLACEHOLDER
+                : isMotionMode
+                  ? MOTION_PLACEHOLDER
+                  : isFrameMode
+                    ? FRAME_PLACEHOLDER
+                    : isImageMode
+                      ? IMAGE_DEFAULT_PLACEHOLDER
+                      : toolMode === "text"
+                        ? VIDEO_TEXT_PLACEHOLDER
+                        : isReferenceMode
+                          ? REFERENCE_PLACEHOLDER
+                          : placeholder);
 
     const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
         const files = Array.from(event.currentTarget.files ?? []);
@@ -317,7 +491,6 @@ export function FloatingChatComposer({
             !prompt ||
             !onSend ||
             !selectedModel ||
-            isAudioMode ||
             submitting ||
             (isSingleVideoMode && !singleVideo) ||
             (isMotionMode && (!motionImage || !motionVideo))
@@ -325,19 +498,23 @@ export function FloatingChatComposer({
             return;
         }
 
+        const effectiveSettings = normalizeComposerSettings(mediaMode, selectedModelOption, settings, toolMode);
+        const effectiveQuantity = normalizeComposerQuantity(selectedModelOption, mediaMode, quantity);
+
         setSubmitting(true);
         try {
             await onSend({
-                advancedSettings,
                 audioEnabled,
                 audioSettings,
                 files,
                 mediaMode,
                 modelId: selectedModel,
                 multiCamera,
+                parameterKeys: selectedModelOption?.parameterKeys,
                 prompt,
-                quantity,
-                settings,
+                quantity: effectiveQuantity,
+                requestId: selectedModelOption?.requestId,
+                settings: effectiveSettings,
                 toolMode,
             });
             clearComposerInput();
@@ -353,7 +530,22 @@ export function FloatingChatComposer({
     };
 
     const updateSettings = (next: Partial<ComposerSettingsValue>) => {
-        setSettings((current) => ({ ...current, ...next }));
+        setSettings((current) =>
+            normalizeComposerSettings(mediaMode, selectedModelOption, { ...current, ...next }, toolMode),
+        );
+    };
+
+    const changeModel = (nextModel: ComposerModelValue) => {
+        setModel(nextModel);
+        const nextModelOption = modelOptions.find((option) => option.id === nextModel);
+
+        if (mediaMode !== "audio") {
+            setSettings((current) => normalizeComposerSettings(mediaMode, nextModelOption, current, toolMode));
+        } else {
+            setAudioSettings((current) => ({ ...current, voiceId: undefined, voiceName: undefined }));
+        }
+
+        setQuantity((current) => normalizeComposerQuantity(nextModelOption, mediaMode, current));
     };
 
     const changeMediaMode = (nextMediaMode: ComposerMediaMode) => {
@@ -369,11 +561,16 @@ export function FloatingChatComposer({
             : getDefaultComposerToolMode(nextMediaMode);
 
         setToolMode(nextToolMode);
-        setSettings((current) => ({
-            ...current,
-            resolution:
-                nextMediaMode === "image" ? DEFAULT_COMPOSER_IMAGE_RESOLUTION : DEFAULT_COMPOSER_VIDEO_RESOLUTION,
-        }));
+        const nextModelOption = composerModelsForToolMode(
+            modelsByMediaMode[nextMediaMode] ?? EMPTY_MODEL_OPTIONS,
+            nextMediaMode,
+            nextToolMode,
+        )[0];
+        const nextModel = nextModelOption?.id ?? "";
+
+        setModel(nextModel);
+        setSettings(composerDefaultSettings(nextMediaMode, nextModelOption, nextToolMode));
+        setQuantity(normalizeComposerQuantity(nextModelOption, nextMediaMode, undefined));
 
         if (nextToolMode !== "frame") {
             setFirstFrame(null);
@@ -405,6 +602,21 @@ export function FloatingChatComposer({
 
     const changeToolMode = (nextToolMode: ComposerToolMode) => {
         setToolMode(nextToolMode);
+
+        const nextOptions = composerModelsForToolMode(
+            modelsByMediaMode[mediaMode] ?? EMPTY_MODEL_OPTIONS,
+            mediaMode,
+            nextToolMode,
+        );
+
+        if (!nextOptions.some((option) => option.id === model)) {
+            const nextModelOption = nextOptions[0];
+            const nextModel = nextModelOption?.id ?? "";
+
+            setModel(nextModel);
+            setSettings((current) => normalizeComposerSettings(mediaMode, nextModelOption, current, nextToolMode));
+            setQuantity(normalizeComposerQuantity(nextModelOption, mediaMode, undefined));
+        }
 
         if (nextToolMode !== toolMode) {
             setSingleVideo(null);
@@ -537,45 +749,42 @@ export function FloatingChatComposer({
                         className={styles.sender}
                         ref={senderRef}
                         footerPrefix={
-                            <ComposerToolbar
-                                advancedSettings={advancedSettings}
-                                audioEnabled={audioEnabled}
-                                audioSettings={audioSettings}
-                                canSubmit={
-                                    value.trim().length > 0 &&
-                                    Boolean(onSend) &&
-                                    Boolean(selectedModel) &&
-                                    !isAudioMode &&
-                                    !submitting &&
-                                    (!isSingleVideoMode || singleVideo !== null) &&
-                                    (!isMotionMode || (motionImage !== null && motionVideo !== null))
-                                }
-                                characterCount={value.length}
-                                maxLength={maxPromptLength}
-                                mediaMode={mediaMode}
-                                model={selectedModel}
-                                models={modelOptions}
-                                modelsLoading={modelsLoading}
-                                multiCamera={multiCamera}
-                                onChangeAdvancedSettings={(next) =>
-                                    setAdvancedSettings((current) => ({ ...current, ...next }))
-                                }
-                                onChangeAudioEnabled={setAudioEnabled}
-                                onChangeAudioSettings={(next) =>
-                                    setAudioSettings((current) => ({ ...current, ...next }))
-                                }
-                                onChangeModel={setModel}
-                                onChangeMultiCamera={setMultiCamera}
-                                onChangeQuantity={setQuantity}
-                                onChangeSettings={updateSettings}
-                                onSubmit={() => void submitPrompt(value, resolvePromptAttachments())}
-                                quantity={quantity}
-                                selectedAudioTags={audioTags}
-                                settings={settings}
-                                submitting={submitting}
-                                toolMode={toolMode}
-                                onToggleAudioTag={toggleAudioTag}
-                            />
+                            <QueryClientProvider client={queryClient}>
+                                <ComposerToolbar
+                                    audioEnabled={audioEnabled}
+                                    audioSettings={audioSettings}
+                                    canSubmit={
+                                        value.trim().length > 0 &&
+                                        Boolean(onSend) &&
+                                        Boolean(selectedModel) &&
+                                        !submitting &&
+                                        (!isSingleVideoMode || singleVideo !== null) &&
+                                        (!isMotionMode || (motionImage !== null && motionVideo !== null))
+                                    }
+                                    characterCount={value.length}
+                                    maxLength={maxPromptLength}
+                                    mediaMode={mediaMode}
+                                    model={selectedModel}
+                                    models={modelOptions}
+                                    modelsLoading={modelsLoading}
+                                    multiCamera={multiCamera}
+                                    onChangeAudioEnabled={setAudioEnabled}
+                                    onChangeAudioSettings={(next) =>
+                                        setAudioSettings((current) => ({ ...current, ...next }))
+                                    }
+                                    onChangeModel={changeModel}
+                                    onChangeMultiCamera={setMultiCamera}
+                                    onChangeQuantity={setQuantity}
+                                    onChangeSettings={updateSettings}
+                                    onSubmit={() => void submitPrompt(value, resolvePromptAttachments())}
+                                    quantity={quantity}
+                                    selectedAudioTags={audioTags}
+                                    settings={settings}
+                                    submitting={submitting}
+                                    toolMode={toolMode}
+                                    onToggleAudioTag={toggleAudioTag}
+                                />
+                            </QueryClientProvider>
                         }
                         innerHeader={
                             <motion.div

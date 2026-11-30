@@ -8,7 +8,7 @@ import Link from "next/link";
 
 import type { AiCreationCatalog, AiCreationModel } from "@pudans-dev/api-client";
 import { useQuery } from "@tanstack/react-query";
-import { AiImageIcon, ChevronLeftIcon, DownloadIcon, ShareIcon } from "tdesign-icons-react";
+import { AiImageIcon, ChevronLeftIcon, DownloadIcon, ShareIcon, SoundIcon } from "tdesign-icons-react";
 import { Loading } from "tdesign-react";
 
 import { useMessagePrompt } from "@/hooks/ui/use-message-prompt";
@@ -83,6 +83,7 @@ type GenerationDetailViewProps = {
     name: string;
 };
 
+// 详情以任务名重新拉取状态与结果，不依赖列表缓存，分享链接可直接打开。
 export function GenerationDetailView({ name }: GenerationDetailViewProps) {
     const prompt = useMessagePrompt();
     const statusQuery = useQuery({
@@ -160,6 +161,7 @@ export function GenerationDetailView({ name }: GenerationDetailViewProps) {
 
     const image = isImageResult(storageFile.contentType, storageFile.mediaType);
     const video = isVideoResult(storageFile.contentType, storageFile.mediaType);
+    const audio = isAudioResult(storageFile.contentType, storageFile.mediaType);
     const fileName = storageFile.originalName ?? storageFile.fileId ?? "生成结果";
     const model = findCreationModel(catalogQuery.data, task.modelId);
     const modelName = model?.label?.trim() || model?.logicalName?.trim() || task.modelId || "未知模型";
@@ -277,7 +279,22 @@ export function GenerationDetailView({ name }: GenerationDetailViewProps) {
                                     src={downloadUrl}
                                 />
                             ) : null}
-                            {!image && !video ? (
+                            {audio ? (
+                                <div className={styles.generationAudioStage}>
+                                    <span aria-hidden className={styles.generationAudioIcon}>
+                                        <SoundIcon size={34} />
+                                    </span>
+                                    <strong className={styles.generationAudioTitle}>{fileName}</strong>
+                                    <audio
+                                        aria-label={`${fileName} 音频播放器`}
+                                        className={styles.generationAudioPlayer}
+                                        controls
+                                        preload="metadata"
+                                        src={downloadUrl}
+                                    />
+                                </div>
+                            ) : null}
+                            {!image && !video && !audio ? (
                                 <span className={styles.generationMediaState}>该文件暂不支持在线预览。</span>
                             ) : null}
                         </div>
@@ -352,7 +369,7 @@ function generationParameterItems(
             label: "生成方式",
             value: operationLabel(operation, mediaType),
         },
-        { label: "输出类型", value: mediaType === "video" ? "视频" : "图片" },
+        { label: "输出类型", value: mediaTypeLabel(mediaType) },
         ...orderedKeys.map((key) => ({
             label: PARAMETER_LABELS[key] ?? key,
             value: formatParameterValue(key, entries[key], mediaType),
@@ -369,7 +386,30 @@ function operationLabel(operation: string | undefined, mediaType: string | undef
         return mediaType === "video" ? "文生视频" : "文生图";
     }
 
-    return OPERATION_LABELS[operation ?? ""] ?? (mediaType === "video" ? "视频生成" : "图片生成");
+    const label = OPERATION_LABELS[operation ?? ""];
+
+    if (label) {
+        return label;
+    }
+    if (mediaType === "video") {
+        return "视频生成";
+    }
+    if (mediaType === "audio") {
+        return "音频生成";
+    }
+
+    return "图片生成";
+}
+
+function mediaTypeLabel(mediaType: string | undefined): string {
+    if (mediaType === "video") {
+        return "视频";
+    }
+    if (mediaType === "audio") {
+        return "音频";
+    }
+
+    return "图片";
 }
 
 function formatParameterValue(key: string, value: unknown, mediaType: string | undefined): ReactNode {
@@ -415,4 +455,8 @@ function isImageResult(contentType: string | undefined, mediaType: string | unde
 
 function isVideoResult(contentType: string | undefined, mediaType: string | undefined): boolean {
     return contentType?.startsWith("video/") === true || mediaType === "video";
+}
+
+function isAudioResult(contentType: string | undefined, mediaType: string | undefined): boolean {
+    return contentType?.startsWith("audio/") === true || mediaType === "audio";
 }

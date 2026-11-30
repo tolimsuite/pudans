@@ -1,7 +1,8 @@
-import { AiImageIcon, AiVideoIcon, AudioIcon, CheckIcon } from "tdesign-icons-react";
+import { CheckIcon } from "tdesign-icons-react";
 import { Button } from "tdesign-react";
 
 import styles from "../../styles/floating-chat-composer.module.css";
+import { ChatInputModelIcon } from "../ai-chat-composer/chat-input-model-icon";
 import type { ComposerMediaMode, ComposerModelOption, ComposerModelValue } from "./composer-types";
 
 export type ComposerModelPanelProps = {
@@ -30,13 +31,7 @@ export function ComposerModelPanel({ loading = false, mediaMode, models, onChang
                             variant="text"
                         >
                             <span className={styles.modelOptionIcon}>
-                                {mediaMode === "video" ? (
-                                    <AiVideoIcon size={20} />
-                                ) : mediaMode === "audio" ? (
-                                    <AudioIcon size={20} />
-                                ) : (
-                                    <AiImageIcon size={20} />
-                                )}
+                                <ChatInputModelIcon provider={model.provider ?? ""} />
                             </span>
                             <span className={styles.modelOptionText}>
                                 <span className={styles.modelOptionName}>{model.label}</span>
@@ -54,7 +49,7 @@ export function ComposerModelPanel({ loading = false, mediaMode, models, onChang
                     );
                 })
             ) : (
-                <span className={styles.modelEmpty}>{loading ? "正在加载可用模型" : "当前工作区暂无可用模型"}</span>
+                <span className={styles.modelEmpty}>{loading ? "正在加载可用模型" : "当前模式暂无可用模型"}</span>
             )}
         </div>
     );

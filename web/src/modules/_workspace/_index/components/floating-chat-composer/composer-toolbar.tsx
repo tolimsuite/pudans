@@ -1,33 +1,30 @@
 import { useState } from "react";
 
-import {
-    AiImageIcon,
-    AiVideoIcon,
-    AudioIcon,
-    ControlPlatformIcon,
-    HelpCircleIcon,
-    ThunderIcon,
-} from "tdesign-icons-react";
+import { HelpCircleIcon, ThunderIcon } from "tdesign-icons-react";
 import { Button, InputNumber, Popup, Switch, Tooltip } from "tdesign-react";
 
 import styles from "../../styles/floating-chat-composer.module.css";
-import { ComposerAdvancedSettings } from "./composer-advanced-settings";
+import { ChatInputModelIcon } from "../ai-chat-composer/chat-input-model-icon";
 import { ComposerAudioToolbar } from "./composer-audio-toolbar";
 import { ComposerModelPanel } from "./composer-model-panel";
 import { ComposerSettings } from "./composer-settings";
 import {
-    type ComposerAdvancedSettingsValue,
     type ComposerAudioSettingsValue,
     type ComposerMediaMode,
     type ComposerModelOption,
     type ComposerModelValue,
     type ComposerSettingsValue,
     type ComposerToolMode,
+    composerHasParameter,
+    composerHasSettings,
+    composerQuantityLimit,
+    composerResolutionKey,
     getComposerBackgroundLabel,
+    normalizeComposerQuantity,
+    normalizeComposerSettings,
 } from "./composer-types";
 
 type ComposerToolbarProps = {
-    advancedSettings: ComposerAdvancedSettingsValue;
     audioEnabled: boolean;
     audioSettings: ComposerAudioSettingsValue;
     canSubmit: boolean;
@@ -38,7 +35,6 @@ type ComposerToolbarProps = {
     models: readonly ComposerModelOption[];
     modelsLoading: boolean;
     multiCamera: boolean;
-    onChangeAdvancedSettings: (next: Partial<ComposerAdvancedSettingsValue>) => void;
     onChangeAudioEnabled: (audioEnabled: boolean) => void;
     onChangeAudioSettings: (next: Partial<ComposerAudioSettingsValue>) => void;
     onChangeModel: (model: ComposerModelValue) => void;
@@ -55,7 +51,6 @@ type ComposerToolbarProps = {
 };
 
 export function ComposerToolbar({
-    advancedSettings,
     audioEnabled,
     audioSettings,
     canSubmit,
@@ -66,7 +61,6 @@ export function ComposerToolbar({
     models,
     modelsLoading,
     multiCamera,
-    onChangeAdvancedSettings,
     onChangeAudioEnabled,
     onChangeAudioSettings,
     onChangeModel,
@@ -81,33 +75,41 @@ export function ComposerToolbar({
     toolMode,
     onToggleAudioTag,
 }: ComposerToolbarProps) {
-    const [advancedVisible, setAdvancedVisible] = useState(false);
     const [modelVisible, setModelVisible] = useState(false);
     const [settingsVisible, setSettingsVisible] = useState(false);
     const isAudioMode = mediaMode === "audio";
     const currentModel = models.find((option) => option.id === model);
     const currentModelLabel = currentModel?.label ?? (modelsLoading ? "加载模型" : "暂无模型");
-    const backgroundLabel = getComposerBackgroundLabel(settings.background);
-    const settingsSummary =
-        toolMode === "frame" || toolMode === "continue"
-            ? `${settings.resolution}，${settings.duration} 秒`
-            : toolMode === "edit" || toolMode === "motion"
-              ? settings.resolution
-              : mediaMode === "video"
-                ? `${settings.resolution}，${settings.ratio}，${settings.duration} 秒`
-                : `${settings.resolution}，${backgroundLabel}，${settings.ratio}`;
-    const showAudio =
+    const effectiveSettings = normalizeComposerSettings(mediaMode, currentModel ?? model, settings, toolMode);
+    const effectiveQuantity = normalizeComposerQuantity(currentModel ?? model, mediaMode, quantity);
+    const backgroundLabel = getComposerBackgroundLabel(effectiveSettings.background);
+    const resolutionKey = composerResolutionKey(currentModel ?? model, mediaMode);
+    const showResolution = composerHasParameter(currentModel ?? model, mediaMode, resolutionKey);
+    const showBackground =
+        mediaMode === "image" && composerHasParameter(currentModel ?? model, mediaMode, "background");
+    const showRatio =
+        composerHasParameter(currentModel ?? model, mediaMode, "ratio") &&
+        toolMode !== "frame" &&
+        toolMode !== "edit" &&
+        toolMode !== "motion" &&
+        toolMode !== "continue";
+    const showDuration =
         mediaMode === "video" &&
-        (toolMode === "text" || toolMode === "reference" || toolMode === "frame" || toolMode === "continue");
-    const showConfig =
-        mediaMode === "video" &&
-        (toolMode === "text" ||
-            toolMode === "reference" ||
-            toolMode === "frame" ||
-            toolMode === "edit" ||
-            toolMode === "motion" ||
-            toolMode === "continue");
-    const showMultiCamera = toolMode === "text";
+        composerHasParameter(currentModel ?? model, mediaMode, "duration") &&
+        toolMode !== "edit" &&
+        toolMode !== "motion";
+    const showAudio = mediaMode === "video" && composerHasParameter(currentModel ?? model, mediaMode, "audio");
+    const showMultiCamera = composerHasParameter(currentModel ?? model, mediaMode, "multiCamera");
+    const showQuantity = mediaMode === "image" && composerHasParameter(currentModel ?? model, mediaMode, "quantity");
+    const showSettings = composerHasSettings(currentModel ?? model, mediaMode);
+    const settingsSummary = [
+        showResolution ? effectiveSettings.resolution : null,
+        showBackground ? backgroundLabel : null,
+        showRatio ? effectiveSettings.ratio : null,
+        showDuration ? `${effectiveSettings.duration} 秒` : null,
+    ]
+        .filter((part): part is string => Boolean(part))
+        .join("，");
 
     return (
         <div className={`${styles.toolbar} ${isAudioMode ? styles.audioToolbar : ""}`}>
@@ -118,19 +120,21 @@ export function ComposerToolbar({
                 <div className={styles.toolbarLeading}>
                     {isAudioMode ? (
                         <ComposerAudioToolbar
+                            modelId={currentModel?.id}
                             onChangeSettings={onChangeAudioSettings}
                             onToggleTag={onToggleAudioTag}
                             selectedTags={selectedAudioTags}
                             settings={audioSettings}
                         />
-                    ) : (
+                    ) : showSettings ? (
                         <Popup
                             content={
                                 <ComposerSettings
                                     mediaMode={mediaMode}
+                                    model={currentModel}
                                     onChange={onChangeSettings}
                                     toolMode={toolMode}
-                                    value={settings}
+                                    value={effectiveSettings}
                                 />
                             }
                             onVisibleChange={setSettingsVisible}
@@ -140,42 +144,38 @@ export function ComposerToolbar({
                             visible={settingsVisible}
                         >
                             <Button
-                                aria-label={`生成配置：${settingsSummary}`}
+                                aria-label={`生成配置：${settingsSummary || "默认参数"}`}
                                 className={styles.settingsCapsule}
                                 type="button"
                                 variant="text"
                             >
-                                <span>{settings.resolution}</span>
-                                {mediaMode === "image" ? (
+                                {showResolution ? <span>{effectiveSettings.resolution}</span> : null}
+                                {showBackground ? (
                                     <>
-                                        <span className={styles.capsuleDivider} />
+                                        {showResolution ? <span className={styles.capsuleDivider} /> : null}
                                         <span>{backgroundLabel}</span>
-                                        <span className={styles.capsuleDivider} />
-                                        <span>{settings.ratio}</span>
                                     </>
-                                ) : (
+                                ) : null}
+                                {showRatio ? (
                                     <>
-                                        {toolMode !== "frame" &&
-                                        toolMode !== "edit" &&
-                                        toolMode !== "motion" &&
-                                        toolMode !== "continue" ? (
-                                            <>
-                                                <span className={styles.capsuleDivider} />
-                                                <span>{settings.ratio}</span>
-                                            </>
+                                        {showResolution || showBackground ? (
+                                            <span className={styles.capsuleDivider} />
                                         ) : null}
-                                        {toolMode !== "edit" && toolMode !== "motion" ? (
-                                            <>
-                                                <span className={styles.capsuleDivider} />
-                                                <span>{settings.duration}s</span>
-                                            </>
-                                        ) : null}
+                                        <span>{effectiveSettings.ratio}</span>
                                     </>
-                                )}
+                                ) : null}
+                                {showDuration ? (
+                                    <>
+                                        {showResolution || showBackground || showRatio ? (
+                                            <span className={styles.capsuleDivider} />
+                                        ) : null}
+                                        <span>{effectiveSettings.duration}s</span>
+                                    </>
+                                ) : null}
                             </Button>
                         </Popup>
-                    )}
-                    {!isAudioMode && (showAudio || showConfig) ? (
+                    ) : null}
+                    {!isAudioMode && showAudio ? (
                         <div className={styles.textTools}>
                             {showAudio ? (
                                 <span className={styles.toggleOption}>
@@ -215,32 +215,6 @@ export function ComposerToolbar({
                                     />
                                 </span>
                             ) : null}
-                            {showConfig ? (
-                                <Popup
-                                    content={
-                                        <ComposerAdvancedSettings
-                                            onChange={onChangeAdvancedSettings}
-                                            value={advancedSettings}
-                                        />
-                                    }
-                                    onVisibleChange={setAdvancedVisible}
-                                    overlayClassName={styles.advancedPopup}
-                                    placement="top-left"
-                                    trigger="click"
-                                    visible={advancedVisible}
-                                >
-                                    <Button
-                                        aria-label="配置面板"
-                                        className={styles.advancedButton}
-                                        icon={<ControlPlatformIcon size={16} />}
-                                        type="button"
-                                        variant="text"
-                                    >
-                                        配置面板
-                                        <span aria-hidden className={styles.advancedBadge} />
-                                    </Button>
-                                </Popup>
-                            ) : null}
                         </div>
                     ) : null}
                 </div>
@@ -267,32 +241,28 @@ export function ComposerToolbar({
                         <Button
                             aria-label={`模型：${currentModelLabel}`}
                             className={styles.modelButton}
-                            icon={
-                                mediaMode === "video" ? (
-                                    <AiVideoIcon />
-                                ) : mediaMode === "audio" ? (
-                                    <AudioIcon />
-                                ) : (
-                                    <AiImageIcon />
-                                )
-                            }
+                            icon={<ChatInputModelIcon provider={currentModel?.provider ?? ""} />}
                             type="button"
                             variant="text"
                         >
                             {currentModelLabel}
                         </Button>
                     </Popup>
-                    {isAudioMode ? null : (
+                    {showQuantity ? (
                         <InputNumber
                             className={styles.quantity}
-                            max={9}
+                            max={composerQuantityLimit(currentModel, mediaMode)}
                             min={1}
-                            onChange={(value) => onChangeQuantity(Number(value) || 1)}
+                            onChange={(value) =>
+                                onChangeQuantity(
+                                    normalizeComposerQuantity(currentModel ?? model, mediaMode, Number(value)),
+                                )
+                            }
                             size="small"
                             theme="row"
-                            value={quantity}
+                            value={effectiveQuantity}
                         />
-                    )}
+                    ) : null}
                     <Button
                         className={styles.sendButton}
                         disabled={!canSubmit || submitting}
