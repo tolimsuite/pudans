@@ -10,6 +10,7 @@ public record AgentSession(
         String title,
         String profile,
         UUID defaultModelId,
+        UUID projectId,
         String status,
         Instant lastMessageAt,
         Instant createdAt,

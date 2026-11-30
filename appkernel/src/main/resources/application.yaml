@@ -84,9 +84,10 @@ pudans:
     region: ${AGENTRUN_SANDBOX_REGION:}
     data-plane-base-url: ${AGENTRUN_SANDBOX_DATA_PLANE_BASE_URL:}
     template: ${AGENTRUN_SANDBOX_TEMPLATE:}
+    allowed-templates: ${PUDANS_SANDBOX_ALLOWED_TEMPLATES:}
     mcp-server-url: ${AGENTRUN_SANDBOX_MCP_SERVER_URL:}
     workspace-root: ${AGENTRUN_SANDBOX_WORKSPACE_ROOT:/home/pudans/workspace}
-    default-ttl: ${AGENTRUN_SANDBOX_DEFAULT_TTL:30m}
+    default-ttl: ${AGENTRUN_SANDBOX_DEFAULT_TTL:24h}
     max-ttl-seconds: ${AGENTRUN_SANDBOX_MAX_TTL_SECONDS:86400}
     lease-ttl: ${AGENTRUN_SANDBOX_LEASE_TTL:10m}
     default-exec-timeout-seconds: ${AGENTRUN_SANDBOX_EXEC_TIMEOUT_SECONDS:120}
@@ -98,9 +99,9 @@ pudans:
     snapshot-ttl: ${AGENTRUN_SANDBOX_SNAPSHOT_TTL:7d}
     e2b:
       api-key: ${E2B_SANDBOX_API_KEY:}
-      api-base-url: ${E2B_SANDBOX_API_BASE_URL:https://api.e2b.app}
-      domain: ${E2B_SANDBOX_DOMAIN:e2b.app}
-      template: ${E2B_SANDBOX_TEMPLATE:base}
+      api-base-url: ${E2B_SANDBOX_API_BASE_URL:https://api.cn-beijing.e2b.fc.aliyuncs.com}
+      domain: ${E2B_SANDBOX_DOMAIN:cn-beijing.e2b.fc.aliyuncs.com}
+      template: ${E2B_SANDBOX_TEMPLATE:}
       workspace-root: ${E2B_SANDBOX_WORKSPACE_ROOT:/home/user}
       run-user: ${E2B_SANDBOX_RUN_USER:user}
       persistence-mode: ${E2B_SANDBOX_PERSISTENCE_MODE:TAR}

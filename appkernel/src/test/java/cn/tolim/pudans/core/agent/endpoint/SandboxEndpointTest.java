@@ -36,6 +36,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
@@ -576,6 +577,64 @@ class SandboxEndpointTest {
                 eq(sandbox),
                 eq(true),
                 anyMap());
+    }
+
+    @Test
+    void adjustsSandboxTtlAndAuditsTheNewExpiry() {
+        var ready = sandbox(Sandbox.Status.READY);
+        var updated = sandbox(Sandbox.Status.READY);
+        when(identity.resolve(any())).thenReturn(Mono.just(ALICE));
+        when(sandboxes.view(ALICE, SANDBOX_ID)).thenReturn(Mono.just(ready));
+        when(sandboxes.adjustTtl(ALICE, SANDBOX_ID, 3_600)).thenReturn(Mono.just(updated));
+
+        client.post()
+                .uri("/sandboxes/{id}/-/ttl", SANDBOX_ID)
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{\"ttlSeconds\":3600}")
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .jsonPath("$.id")
+                .isEqualTo(SANDBOX_ID.toString());
+
+        var context = ArgumentCaptor.forClass(Map.class);
+        verify(audits).record(
+                any(),
+                eq("UPDATE_SANDBOX_TTL"),
+                eq(updated),
+                eq(true),
+                context.capture());
+        assertThat(context.getValue())
+                .containsEntry("status", Sandbox.Status.READY)
+                .containsKeys("previousExpiresAt", "expiresAt");
+        verify(sandboxes).adjustTtl(ALICE, SANDBOX_ID, 3_600);
+    }
+
+    @Test
+    void recordsAFailedTtlAdjustmentBeforeReturningTheError() {
+        var ready = sandbox(Sandbox.Status.READY);
+        var failure = new ApiException(
+                HttpStatus.BAD_REQUEST,
+                "sandbox-ttl-invalid",
+                "沙箱有效期必须在 60 秒到 24 小时之间。");
+        when(identity.resolve(any())).thenReturn(Mono.just(ALICE));
+        when(sandboxes.view(ALICE, SANDBOX_ID)).thenReturn(Mono.just(ready));
+        when(sandboxes.adjustTtl(ALICE, SANDBOX_ID, 30)).thenReturn(Mono.error(failure));
+
+        client.post()
+                .uri("/sandboxes/{id}/-/ttl", SANDBOX_ID)
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{\"ttlSeconds\":30}")
+                .exchange()
+                .expectStatus()
+                .isBadRequest();
+
+        verify(audits).failure(
+                any(),
+                eq("UPDATE_SANDBOX_TTL"),
+                eq(SANDBOX_ID.toString()),
+                eq("sandbox-ttl-invalid"));
     }
 
     private static String createRequest() {

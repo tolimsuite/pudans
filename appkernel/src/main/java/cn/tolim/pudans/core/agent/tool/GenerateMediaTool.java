@@ -1,6 +1,7 @@
 package cn.tolim.pudans.core.agent.tool;
 
 import cn.tolim.pudans.contract.creation.dto.GenerationTaskStartRequest;
+import cn.tolim.pudans.core.ai.quota.SandboxGenerationBudget;
 import cn.tolim.pudans.core.creation.task.GenerationTasks;
 import cn.tolim.pudans.infra.contract.utils.JsonUtils;
 import cn.tolim.pudans.infra.exception.ApiException;
@@ -29,6 +30,8 @@ public class GenerateMediaTool {
     private static final String DEFAULT_OPERATION = "text";
 
     private final GenerationTasks tasks;
+
+    private final SandboxGenerationBudget budget;
 
     // 向聊天模型声明真实的媒体生成工具参数。
     public ToolSpecification specification() {
@@ -106,13 +109,17 @@ public class GenerateMediaTool {
                     toolContext.runId(),
                     null,
                     null,
-                    toolContext.quotaReservationId());
+                    null);
+            var identity =
+                    new RequestIdentity(toolContext.ownerId(), toolContext.workspaceId());
             return tasks
-                    .start(
-                            new RequestIdentity(
-                                    toolContext.ownerId(), toolContext.workspaceId()),
+                    .quote(identity, request)
+                    .flatMap(quote -> budget.check(toolContext.runId(), quote.credits()))
+                    .then(Mono.defer(() -> tasks.start(
+                            identity,
+                            toolContext.roles(),
                             request,
-                            idempotencyKey(toolContext, request))
+                            idempotencyKey(toolContext, request))))
                     .map(result -> summary(result.task()));
         });
     }

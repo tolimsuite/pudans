@@ -84,6 +84,7 @@ public class SandboxExecGuard {
     }
 
     private static String resolvePath(String workspaceRoot, String requested, String code) {
+        // 归一化后必须仍以工作区为前缀，防止路径穿越。
         if (!StringUtils.hasText(workspaceRoot)) {
             throw new ApiException(
                     HttpStatus.CONFLICT,
@@ -100,7 +101,7 @@ public class SandboxExecGuard {
                     "沙箱工作区路径无效。");
         }
         if (!StringUtils.hasText(requested)) {
-            return root.toString();
+            return posix(root);
         }
         try {
             var resolved = Path.of(requested);
@@ -108,11 +109,16 @@ public class SandboxExecGuard {
             if (!target.startsWith(root)) {
                 throw outsideWorkspace(code);
             }
-            return target.toString();
+            return posix(target);
         } catch (InvalidPathException error) {
             throw new ApiException(
                     HttpStatus.BAD_REQUEST, code + "-invalid", "工作目录路径无效。");
         }
+    }
+
+    private static String posix(Path path) {
+        // 供应商 shell 只接受正斜杠路径。
+        return path.toString().replace('\\', '/');
     }
 
     private static ApiException outsideWorkspace(String code) {

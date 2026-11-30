@@ -23,6 +23,7 @@ public class AgentSessionEntity {
     private String title;
     private String profile;
     private UUID defaultModelId;
+    private UUID projectId;
     private String status;
     private OffsetDateTime lastMessageAt;
     private OffsetDateTime createdAt;
@@ -37,6 +38,7 @@ public class AgentSessionEntity {
                 title,
                 profile,
                 defaultModelId,
+                projectId,
                 status,
                 instant(lastMessageAt),
                 instant(createdAt),
@@ -54,6 +56,7 @@ public class AgentSessionEntity {
             String title,
             String profile,
             UUID defaultModelId,
+            UUID projectId,
             OffsetDateTime now) {
         var entity = new AgentSessionEntity();
         entity.setId(UUID.randomUUID());
@@ -62,6 +65,7 @@ public class AgentSessionEntity {
         entity.setTitle(title);
         entity.setProfile(profile);
         entity.setDefaultModelId(defaultModelId);
+        entity.setProjectId(projectId);
         entity.setStatus("active");
         entity.setCreatedAt(now);
         entity.setUpdatedAt(now);

@@ -11,6 +11,7 @@ import cn.tolim.pudans.contract.agent.dto.AgentSessionCreateRequest;
 import cn.tolim.pudans.contract.agent.dto.AgentSessionPage;
 import cn.tolim.pudans.contract.agent.dto.AgentSessionSummary;
 import cn.tolim.pudans.contract.agent.dto.AgentSessionUpdateRequest;
+import cn.tolim.pudans.core.agent.runtime.AgentRuntimeAudit;
 import cn.tolim.pudans.core.agent.runtime.AgentSessions;
 import cn.tolim.pudans.extension.contract.endpoint.CustomEndpoint;
 import cn.tolim.pudans.infra.exception.ApiException;
@@ -34,6 +35,8 @@ public class AgentSessionEndpoint implements CustomEndpoint {
     private static final String TAG = "AgentSessionV1alpha1";
 
     private final AgentSessions sessions;
+
+    private final AgentRuntimeAudit audits;
 
     private final ReactiveRequestIdentity identity;
 
@@ -96,6 +99,7 @@ public class AgentSessionEndpoint implements CustomEndpoint {
         return request.bodyToMono(AgentSessionCreateRequest.class)
                 .switchIfEmpty(Mono.error(new ServerWebInputException("请求体不能为空。")))
                 .flatMap(body -> identity.resolve(request).flatMap(owner -> sessions.create(owner, body)))
+                .flatMap(session -> audits.sessionCreated(request, session).thenReturn(session))
                 .flatMap(session -> ServerResponse.status(HttpStatus.CREATED).bodyValue(session));
     }
 
@@ -144,6 +148,7 @@ public class AgentSessionEndpoint implements CustomEndpoint {
                 .flatMap(body -> identity
                         .resolve(request)
                         .flatMap(owner -> sessions.updateMetadata(owner, sessionId, body)))
+                .flatMap(session -> audits.sessionUpdated(request, session).thenReturn(session))
                 .flatMap(session -> ServerResponse.ok().bodyValue(session));
     }
 
@@ -153,6 +158,7 @@ public class AgentSessionEndpoint implements CustomEndpoint {
         return identity
                 .resolve(request)
                 .flatMap(owner -> sessions.archive(owner, sessionId))
+                .flatMap(session -> audits.sessionArchived(request, session).thenReturn(session))
                 .flatMap(session -> ServerResponse.ok().bodyValue(session));
     }
 

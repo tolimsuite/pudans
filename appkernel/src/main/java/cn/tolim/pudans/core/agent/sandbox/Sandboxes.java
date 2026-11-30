@@ -28,6 +28,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -49,7 +50,8 @@ public class Sandboxes {
 
     private static final int MAX_IDEMPOTENCY_KEY_LENGTH = 255;
 
-    private static final int MIN_TTL_SECONDS = 60;
+    private static final Set<String> ALL_PURPOSE_TEMPLATE_ALIASES =
+            Set.of("全能型", "全能型环境镜像", "全能型配置");
 
     private final SandboxStore store;
 
@@ -64,6 +66,8 @@ public class Sandboxes {
     private final SandboxExecGuard guard;
 
     private final SandboxEvents events;
+
+    private final SandboxAudit audits;
 
     private final SandboxSnapshots snapshots;
 
@@ -117,6 +121,53 @@ public class Sandboxes {
 
     public Mono<Sandbox> view(RequestIdentity identity, UUID sandboxId) {
         return requireOwned(identity, sandboxId).map(SandboxStore.SessionRow::toContract);
+    }
+
+    // 只允许本人调整非终态沙箱的剩余寿命，并受创建后最大寿命约束。
+    public Mono<Sandbox> adjustTtl(
+            RequestIdentity identity, UUID sandboxId, Integer ttlSeconds) {
+        if (ttlSeconds == null) {
+            return Mono.error(new ApiException(
+                    HttpStatus.BAD_REQUEST, "sandbox-ttl-required", "沙箱有效期不能为空。"));
+        }
+        if (ttlSeconds < SandboxProperties.MIN_TTL_SECONDS || ttlSeconds > maxTtlSeconds()) {
+            return Mono.error(ttlInvalid());
+        }
+        return requireOwned(identity, sandboxId).flatMap(row -> {
+            var sandbox = row.toContract();
+            if (sandbox.status().terminal()) {
+                return Mono.error(new ApiException(
+                        HttpStatus.CONFLICT,
+                        "sandbox-ttl-terminal",
+                        "沙箱已经结束，不能调整有效期。"));
+            }
+            var now = now();
+            var expiresAt = now.plusSeconds(ttlSeconds);
+            var maximumExpiresAt = row.createdAt().plusSeconds(maxTtlSeconds());
+            if (expiresAt.isAfter(maximumExpiresAt)) {
+                return Mono.error(new ApiException(
+                        HttpStatus.BAD_REQUEST,
+                        "sandbox-ttl-exceeds-maximum",
+                        "新到期时间不能超过创建后最长 24 小时。"));
+            }
+            return withLease(
+                    row.id(),
+                    store.updateExpiresAt(
+                                    row.id(),
+                                    identity.ownerId(),
+                                    identity.workspaceId(),
+                                    expiresAt)
+                            .switchIfEmpty(Mono.error(new ApiException(
+                                    HttpStatus.CONFLICT,
+                                    "sandbox-state-conflict",
+                                    "沙箱状态已变化，不能调整有效期。")))
+                            .flatMap(updated -> events
+                                    .publish(updated.id(), SandboxEvents.TTL_UPDATED, Map.of(
+                                            "expiresAt", updated.expiresAt(),
+                                            "previousExpiresAt", row.expiresAt(),
+                                            "status", updated.status()))
+                                    .thenReturn(updated.toContract())));
+        });
     }
 
     // 按沙箱内启动时间与操作标识游标列出操作记录。
@@ -248,7 +299,8 @@ public class Sandboxes {
     // 销毁供应商资源并保留终态记录。
     public Mono<Void> delete(RequestIdentity identity, UUID sandboxId) {
         return requireOwned(identity, sandboxId).flatMap(sandbox -> {
-            if (sandbox.status() == Sandbox.Status.CANCELLED) {
+            if (sandbox.status() == Sandbox.Status.CANCELLED
+                    || sandbox.status() == Sandbox.Status.EXPIRED) {
                 return Mono.empty();
             }
             return gateway(sandbox.provider())
@@ -258,10 +310,11 @@ public class Sandboxes {
     }
 
     public Mono<SandboxStore.SessionRow> requireOwned(RequestIdentity identity, UUID sandboxId) {
+        // 归属校验顺带处理到期回收，读路径也能收敛状态。
         return store
                 .findOwned(sandboxId, identity.ownerId(), identity.workspaceId())
                 .switchIfEmpty(Mono.error(notFound()))
-                .flatMap(this::expireIfNeeded);
+                .flatMap(this::expireDue);
     }
 
     private Mono<Creation> replay(
@@ -278,6 +331,7 @@ public class Sandboxes {
 
     private Mono<SandboxStore.SessionRow> prepare(
             RequestIdentity identity, SandboxCreateRequest request, UUID id) {
+        // 供应商、镜像、归属与有效期必须在落库前全部校验通过。
         if (request.agentSessionId() == null) {
             return Mono.error(new ApiException(
                     HttpStatus.BAD_REQUEST,
@@ -307,21 +361,28 @@ public class Sandboxes {
             return Mono.error(new ApiException(
                     HttpStatus.SERVICE_UNAVAILABLE,
                     "sandbox-template-not-configured",
-                    "沙箱模板尚未配置。"));
+                    "沙箱环境镜像尚未配置。"));
         }
-        var region = region(request, provider);
-        var ttl = ttlSeconds(request);
-        if (ttl < MIN_TTL_SECONDS || ttl > properties.normalizedMaxTtlSeconds()) {
+        if (!templateAllowed(request.template(), provider)) {
             return Mono.error(new ApiException(
                     HttpStatus.BAD_REQUEST,
-                    "sandbox-ttl-invalid",
-                    "沙箱有效期必须在 60 秒到配置上限之间。"));
+                    "sandbox-template-unsupported",
+                    "沙箱环境镜像不在允许范围内。"));
+        }
+        var region = region(provider);
+        var ttl = ttlSeconds(request);
+        if (ttl < SandboxProperties.MIN_TTL_SECONDS || ttl > maxTtlSeconds()) {
+            return Mono.error(ttlInvalid());
         }
         return sessions
                 .findByIdAndOwnerIdAndWorkspaceId(
-                        request.agentSessionId(), identity.ownerId(), identity.workspaceId())
+                        request.agentSessionId(),
+                        identity.ownerId(),
+                        identity.workspaceId())
                 .switchIfEmpty(Mono.error(new ApiException(
-                        HttpStatus.NOT_FOUND, "sandbox-agent-session-not-found", "Agent 会话不存在。")))
+                        HttpStatus.NOT_FOUND,
+                        "sandbox-agent-session-not-found",
+                        "Agent 会话不存在。")))
                 .flatMap(session -> ensureRun(request.runId(), session.getId()))
                 .thenReturn(row(
                         id,
@@ -618,8 +679,20 @@ public class Sandboxes {
 
     private Mono<Sandbox> performResume(
             SandboxStore.SessionRow sandbox, SandboxGateway gateway) {
+        // 恢复会重置有效期，但不得超过创建后的最长寿命。
         var resumingAt = now();
-        var expiresAt = resumingAt.plusSeconds(properties.getDefaultTtl().toSeconds());
+        var expiresAt = resumingAt.plusSeconds(properties.normalizedDefaultTtl().toSeconds());
+        var maximumExpiresAt = sandbox.createdAt().plusSeconds(maxTtlSeconds());
+        if (expiresAt.isAfter(maximumExpiresAt)) {
+            expiresAt = maximumExpiresAt;
+        }
+        if (!expiresAt.isAfter(resumingAt)) {
+            return Mono.error(new ApiException(
+                    HttpStatus.CONFLICT,
+                    "sandbox-ttl-exhausted",
+                    "沙箱已达到最长寿命，不能恢复。"));
+        }
+        var effectiveExpiresAt = expiresAt;
         return store.markResuming(sandbox.id(), resumingAt)
                 .switchIfEmpty(Mono.error(new ApiException(
                         HttpStatus.CONFLICT,
@@ -636,7 +709,7 @@ public class Sandboxes {
                                 resumed.providerSandboxId(),
                                 resumed.providerState(),
                                 resumed.workspaceRoot(),
-                                expiresAt,
+                                effectiveExpiresAt,
                                 now()))
                         .switchIfEmpty(Mono.error(new ApiException(
                                 HttpStatus.CONFLICT,
@@ -770,10 +843,8 @@ public class Sandboxes {
 
     private Mono<Void> performDelete(
             SandboxStore.SessionRow sandbox, SandboxGateway gateway) {
-        var destroy = hasProviderState(sandbox.providerState())
-                ? gateway.destroy(sandbox.id(), sandbox.providerState())
-                : Mono.<Void>empty();
-        return destroy
+        // 远端资源销毁成功后才标记取消，失败保留可重试状态。
+        return destroyProvider(sandbox, gateway)
                 .then(store.markCancelled(sandbox.id(), now()))
                 .switchIfEmpty(Mono.defer(() -> store.findById(sandbox.id())))
                 .flatMap(cancelled -> events
@@ -785,21 +856,95 @@ public class Sandboxes {
                 .onErrorResume(error -> Mono.error(failure(error, "sandbox-delete-failed")));
     }
 
-    private Mono<SandboxStore.SessionRow> expireIfNeeded(SandboxStore.SessionRow sandbox) {
-        if (sandbox.status() == Sandbox.Status.EXPIRED
-                || sandbox.status().terminal()
-                || sandbox.expiresAt() == null
-                || sandbox.expiresAt().isAfter(now())) {
+    // 到期读取和后台扫描共用租约，成功销毁供应商资源后才写入终态。
+    Mono<SandboxStore.SessionRow> expireDue(SandboxStore.SessionRow sandbox) {
+        if (!expirationDue(sandbox)) {
             return Mono.just(sandbox);
         }
-        return store.markExpired(sandbox.id(), now())
-                .flatMap(expired -> events
-                        .publish(expired.id(), SandboxEvents.EXPIRED, Map.of(
-                                "status", expired.status(),
-                                "expiresAt", expired.expiresAt()))
-                        .thenReturn(expired))
-                .switchIfEmpty(Mono.defer(() -> store.findById(sandbox.id())))
+        return withLease(sandbox.id(), expireLeased(sandbox.id()))
+                .onErrorResume(error -> {
+                    if (error instanceof ApiException api
+                            && "sandbox-busy".equals(api.getCode())) {
+                        return Mono.just(sandbox);
+                    }
+                    log.warn(
+                            "处理到期沙箱失败：sandbox={} error={}",
+                            sandbox.id(),
+                            error.getClass().getSimpleName());
+                    return store.findById(sandbox.id()).defaultIfEmpty(sandbox);
+                })
                 .switchIfEmpty(Mono.just(sandbox));
+    }
+
+    private Mono<SandboxStore.SessionRow> expireLeased(UUID sandboxId) {
+        // 租约内重新读取，避免扫描与前台操作重复销毁同一沙箱。
+        return store.findById(sandboxId).flatMap(current -> {
+            if (!expirationDue(current)) {
+                return Mono.just(current);
+            }
+            var expiredAt = now();
+            return destroyProviderForExpiry(current).flatMap(destroyed -> {
+                if (!destroyed) {
+                    return Mono.just(current);
+                }
+                return store.markExpired(current.id(), expiredAt)
+                        .flatMap(this::publishExpired)
+                        .switchIfEmpty(Mono.defer(() -> store.findById(sandboxId)));
+            });
+        });
+    }
+
+    private Mono<Boolean> destroyProviderForExpiry(SandboxStore.SessionRow sandbox) {
+        // 供应商不可用时保留记录，等待下一轮扫描重试。
+        if (!hasProviderState(sandbox.providerState())) {
+            return Mono.just(true);
+        }
+        var gateway = gateways.find(sandbox.provider()).orElse(null);
+        if (gateway == null || !gateway.configured()) {
+            log.warn(
+                    "到期沙箱的供应商不可用，保留记录等待重试：sandbox={} provider={}",
+                    sandbox.id(),
+                    sandbox.provider());
+            return Mono.just(false);
+        }
+        return destroyProvider(sandbox, gateway)
+                .thenReturn(true)
+                .onErrorResume(error -> {
+                    log.warn(
+                            "销毁到期沙箱的供应商资源失败：sandbox={} provider={} error={}",
+                            sandbox.id(),
+                            sandbox.provider(),
+                            error.getClass().getSimpleName());
+                    return Mono.just(false);
+                });
+    }
+
+    private Mono<SandboxStore.SessionRow> publishExpired(SandboxStore.SessionRow expired) {
+        // 到期事件与审计同时落，保证外部订阅与内部记录一致。
+        var sandbox = expired.toContract();
+        return events
+                .publish(expired.id(), SandboxEvents.EXPIRED, Map.of(
+                        "status", expired.status(),
+                        "expiresAt", expired.expiresAt()))
+                .then(Mono.fromRunnable(() -> audits.expired(sandbox)))
+                .thenReturn(expired);
+    }
+
+    private boolean expirationDue(SandboxStore.SessionRow sandbox) {
+        // 只有超过到期时间且未进入终态的沙箱才需要回收。
+        return sandbox.expiresAt() != null
+                && !sandbox.expiresAt().isAfter(now())
+                && sandbox.status() != Sandbox.Status.EXPIRED
+                && sandbox.status() != Sandbox.Status.FAILED
+                && sandbox.status() != Sandbox.Status.CANCELLED;
+    }
+
+    private Mono<Void> destroyProvider(
+            SandboxStore.SessionRow sandbox, SandboxGateway gateway) {
+        // 没有供应商状态说明远端资源从未创建，跳过销毁。
+        return hasProviderState(sandbox.providerState())
+                ? gateway.destroy(sandbox.id(), sandbox.providerState())
+                : Mono.empty();
     }
 
     private Mono<SandboxGateway> gateway(String provider) {
@@ -923,34 +1068,67 @@ public class Sandboxes {
 
     private boolean matches(
             SandboxStore.SessionRow existing, SandboxCreateRequest request) {
+        // 幂等比较覆盖全部创建参数，任意差异都视为冲突。
         var ttlSeconds = Duration.between(existing.createdAt(), existing.expiresAt()).toSeconds();
         return Objects.equals(existing.agentSessionId(), request.agentSessionId())
                 && Objects.equals(existing.runId(), request.runId())
                 && existing.provider().equalsIgnoreCase(normalized(request.provider()))
                 && Objects.equals(existing.template(), template(request, existing.provider()))
-                && Objects.equals(existing.region(), region(request, existing.provider()))
+                && Objects.equals(existing.region(), region(existing.provider()))
                 && ttlSeconds == ttlSeconds(request);
     }
 
     private String template(SandboxCreateRequest request, String provider) {
-        return StringUtils.hasText(request.template())
-                ? request.template().trim()
-                : normalized(properties.defaultTemplate(provider));
+        // 全能型别名在 E2B 上回退到配置镜像，避免引用不存在的模板。
+        var fallback = normalized(properties.defaultTemplate(provider));
+        if (!StringUtils.hasText(request.template())) {
+            return fallback;
+        }
+        var requested = request.template().trim();
+        if (properties.isE2b(provider)
+                && ALL_PURPOSE_TEMPLATE_ALIASES.contains(requested)) {
+            return fallback;
+        }
+        return requested;
     }
 
-    private String region(SandboxCreateRequest request, String provider) {
+    private boolean templateAllowed(String requested, String provider) {
+        // 别名先放行，其余模板必须命中供应商白名单。
+        if (!StringUtils.hasText(requested)) {
+            return true;
+        }
+        if (properties.isE2b(provider)
+                && ALL_PURPOSE_TEMPLATE_ALIASES.contains(requested.trim())) {
+            return true;
+        }
+        return properties.allowsTemplate(provider, requested);
+    }
+
+    // 地域只能由服务端配置决定，忽略不可信的客户端传值。
+    private String region(String provider) {
         if (properties.isE2b(provider)) {
             return null;
         }
-        return StringUtils.hasText(request.region())
-                ? request.region().trim()
-                : normalized(properties.defaultRegion(provider));
+        return normalized(properties.defaultRegion(provider));
     }
 
     private long ttlSeconds(SandboxCreateRequest request) {
+        // 缺省有效期由服务端配置决定，客户端不能无限延长。
         return request.ttlSeconds() == null
-                ? properties.getDefaultTtl().toSeconds()
+                ? properties.normalizedDefaultTtl().toSeconds()
                 : request.ttlSeconds();
+    }
+
+    private int maxTtlSeconds() {
+        // 最长寿命是硬上限，调整与恢复都受其约束。
+        return properties.normalizedMaxTtlSeconds();
+    }
+
+    private static ApiException ttlInvalid() {
+        return new ApiException(
+                HttpStatus.BAD_REQUEST,
+                "sandbox-ttl-invalid",
+                "沙箱有效期必须在 60 秒到 24 小时之间。");
     }
 
     private static String normalized(String value) {

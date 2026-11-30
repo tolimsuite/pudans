@@ -22,6 +22,7 @@ import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.RequestBody;
 import okhttp3.Response;
+import okhttp3.HttpUrl;
 import org.springframework.util.StringUtils;
 
 @Slf4j
@@ -76,6 +77,53 @@ public class E2bSandboxClient implements SandboxClient {
                     "sandbox-state-missing", "E2B 沙箱缺少可恢复状态。", null);
         }
         return new Session(parseState(providerState));
+    }
+
+    // 读取 E2B 运行中实例数，供 DANS 概览区分未配置与真实零值。
+    @Override
+    public long runningCount() {
+        var e2b = properties.getE2b();
+        if (!properties.configured(PROVIDER)) {
+            throw new SandboxGateway.Failure(
+                    "sandbox-provider-not-configured", "E2B 沙箱供应商尚未配置。", null);
+        }
+        var base = HttpUrl.parse(e2b.getApiBaseUrl().trim());
+        if (base == null) {
+            throw new SandboxGateway.Failure(
+                    "sandbox-provider-not-configured", "E2B API 地址无效。", null);
+        }
+        var request = new Request.Builder()
+                .url(base.newBuilder()
+                        .addPathSegment("v2")
+                        .addPathSegment("sandboxes")
+                        .addQueryParameter("state", "running")
+                        .addQueryParameter("limit", "1")
+                        .build())
+                .header("X-API-Key", e2b.getApiKey().trim())
+                .get()
+                .build();
+        try (var response = http.newCall(request).execute()) {
+            if (!response.isSuccessful()) {
+                throw new SandboxGateway.Failure(
+                        "sandbox-provider-unavailable",
+                        "E2B 沙箱计数查询失败：" + response.code() + "。",
+                        null);
+            }
+            var header = response.header("X-Total-Running");
+            if (!StringUtils.hasText(header)) {
+                throw new SandboxGateway.Failure(
+                        "sandbox-provider-unavailable",
+                        "E2B 沙箱计数响应缺少 X-Total-Running。",
+                        null);
+            }
+            return Long.parseLong(header.trim());
+        } catch (IOException error) {
+            throw new SandboxGateway.Failure(
+                    "sandbox-provider-unavailable", "E2B 沙箱计数查询失败。", error);
+        } catch (NumberFormatException error) {
+            throw new SandboxGateway.Failure(
+                    "sandbox-provider-unavailable", "E2B 沙箱计数响应无效。", error);
+        }
     }
 
     private State parseState(String providerState) {
@@ -446,15 +494,15 @@ public class E2bSandboxClient implements SandboxClient {
         }
 
         private String envdUrl() {
-            var effectiveDomain = StringUtils.hasText(domain)
-                    ? domain
-                    : properties.getE2b().getDomain().trim();
+            var effectiveDomain = resolveDomain(properties.getE2b().getDomain(), domain);
             return "https://" + ENVD_PORT + "-" + sandboxId + "." + effectiveDomain;
         }
 
         private String apiBaseUrl() {
             var base = properties.getE2b().getApiBaseUrl();
-            var trimmed = StringUtils.hasText(base) ? base.trim() : "https://api.e2b.app";
+            var trimmed = StringUtils.hasText(base)
+                    ? base.trim()
+                    : SandboxProperties.E2b.DEFAULT_API_BASE_URL;
             return trimmed.endsWith("/") ? trimmed.substring(0, trimmed.length() - 1) : trimmed;
         }
 
@@ -512,6 +560,13 @@ public class E2bSandboxClient implements SandboxClient {
         private String truncate(byte[] value) {
             return new String(value, 0, Math.min(value.length, OUTPUT_TRUNCATE_BYTES), StandardCharsets.UTF_8);
         }
+    }
+
+    static String resolveDomain(String configuredDomain, String providerDomain) {
+        // 显式配置优先，未配置时沿用供应商返回的域名。
+        return StringUtils.hasText(configuredDomain)
+                ? configuredDomain.trim()
+                : providerDomain;
     }
 
     private static String shellQuote(String value) {

@@ -8,6 +8,7 @@ import static org.mockito.Mockito.when;
 
 import cn.tolim.pudans.contract.agent.AgentRun;
 import cn.tolim.pudans.contract.agent.dto.AgentRunEvent;
+import cn.tolim.pudans.core.agent.runtime.AgentRuntimeAudit;
 import cn.tolim.pudans.core.agent.runtime.AgentRunEvents;
 import cn.tolim.pudans.core.agent.runtime.AgentRuns;
 import cn.tolim.pudans.infra.utils.ReactiveRequestIdentity;
@@ -34,6 +35,9 @@ class AgentRunEndpointTest {
     AgentRuns runs;
 
     @Mock
+    AgentRuntimeAudit audits;
+
+    @Mock
     AgentRunEvents events;
 
     @Mock
@@ -43,7 +47,7 @@ class AgentRunEndpointTest {
 
     @BeforeEach
     void setUp() {
-        var endpoint = new AgentRunEndpoint(runs, events, identity);
+        var endpoint = new AgentRunEndpoint(runs, audits, events, identity);
         client = WebTestClient.bindToRouterFunction(endpoint.endpoint()).build();
     }
 
@@ -53,6 +57,7 @@ class AgentRunEndpointTest {
         when(identity.resolve(any())).thenReturn(Mono.just(new RequestIdentity("alice", "workspace-a")));
         when(identity.roles()).thenReturn(Mono.just(Set.of("agent-user")));
         when(runs.start(any(), any(), any())).thenReturn(Mono.just(run(runId)));
+        when(audits.runStarted(any(), any())).thenReturn(Mono.empty());
 
         client.post()
                 .uri("/agentruns/-/start")
@@ -71,6 +76,7 @@ class AgentRunEndpointTest {
                 eq(new RequestIdentity("alice", "workspace-a")),
                 eq(Set.of("agent-user")),
                 any());
+        verify(audits).runStarted(any(), any());
     }
 
     @Test

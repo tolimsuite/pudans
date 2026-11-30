@@ -191,6 +191,22 @@ public class SandboxStore {
         return list(null, null, cursor, limit);
     }
 
+    // 扫描到期且尚未进入不可恢复终态的沙箱，优先处理最早到期记录。
+    public Flux<SessionRow> listDue(Instant now, int limit) {
+        return databaseClient
+                .sql(SELECT_SESSION
+                        + """
+                          WHERE expires_at <= :now
+                            AND status NOT IN ('expired', 'failed', 'cancelled')
+                          ORDER BY expires_at, id
+                          LIMIT :limit
+                          """)
+                .bind("now", offset(now))
+                .bind("limit", limit)
+                .map(SandboxStore::session)
+                .all();
+    }
+
     private Flux<SessionRow> list(
             String ownerId,
             String workspaceId,
@@ -436,6 +452,7 @@ public class SandboxStore {
                 .one();
     }
 
+    // 只有真正到期的会话才会被置为过期。
     public Mono<SessionRow> markExpired(UUID id, Instant now) {
         return databaseClient
                 .sql("""
@@ -445,11 +462,32 @@ public class SandboxStore {
                             last_heartbeat_at = :now
                         WHERE id = :id
                           AND expires_at <= :now
-                          AND status NOT IN ('stopped', 'expired', 'failed', 'cancelled')
+                          AND status NOT IN ('expired', 'failed', 'cancelled')
                         RETURNING
                         """ + SESSION_COLUMNS)
                 .bind("id", id)
                 .bind("now", offset(now))
+                .map(SandboxStore::session)
+                .one();
+    }
+
+    // 续期需校验归属，已结束的会话不允许延长。
+    public Mono<SessionRow> updateExpiresAt(
+            UUID id, String ownerId, String workspaceId, Instant expiresAt) {
+        return databaseClient
+                .sql("""
+                        UPDATE sandbox_sessions
+                        SET expires_at = :expiresAt
+                        WHERE id = :id
+                          AND owner_id = :ownerId
+                          AND workspace_id = :workspaceId
+                          AND status NOT IN ('stopped', 'expired', 'failed', 'cancelled')
+                        RETURNING
+                        """ + SESSION_COLUMNS)
+                .bind("id", id)
+                .bind("ownerId", ownerId)
+                .bind("workspaceId", workspaceId)
+                .bind("expiresAt", offset(expiresAt))
                 .map(SandboxStore::session)
                 .one();
     }

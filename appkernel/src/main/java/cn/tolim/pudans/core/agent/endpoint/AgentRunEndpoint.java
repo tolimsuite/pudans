@@ -10,6 +10,7 @@ import cn.tolim.pudans.contract.agent.AgentRun;
 import cn.tolim.pudans.contract.agent.dto.AgentApprovalDecisionRequest;
 import cn.tolim.pudans.contract.agent.dto.AgentRunEvent;
 import cn.tolim.pudans.contract.agent.dto.AgentRunStartRequest;
+import cn.tolim.pudans.core.agent.runtime.AgentRuntimeAudit;
 import cn.tolim.pudans.core.agent.runtime.AgentRunEvents;
 import cn.tolim.pudans.core.agent.runtime.AgentRuns;
 import cn.tolim.pudans.core.creation.task.AiEventStreams;
@@ -39,6 +40,8 @@ public class AgentRunEndpoint implements CustomEndpoint {
     private static final String LAST_EVENT_ID_HEADER = "Last-Event-ID";
 
     private final AgentRuns runs;
+
+    private final AgentRuntimeAudit audits;
 
     private final AgentRunEvents runEvents;
 
@@ -90,6 +93,7 @@ public class AgentRunEndpoint implements CustomEndpoint {
                 .switchIfEmpty(Mono.error(new ServerWebInputException("请求体不能为空。")))
                 .flatMap(body -> Mono.zip(identity.resolve(request), identity.roles())
                         .flatMap(identity -> runs.start(identity.getT1(), identity.getT2(), body)))
+                .flatMap(run -> audits.runStarted(request, run).thenReturn(run))
                 .flatMap(run -> ServerResponse.status(HttpStatus.CREATED).bodyValue(run));
     }
 
@@ -132,6 +136,7 @@ public class AgentRunEndpoint implements CustomEndpoint {
         var runId = uuid(request.pathVariable("name"), "agent-run-id-invalid");
         return Mono.zip(identity.resolve(request), identity.roles())
                 .flatMap(identity -> runs.cancel(identity.getT1(), identity.getT2(), runId))
+                .flatMap(run -> audits.runCancelled(request, run).thenReturn(run))
                 .flatMap(run -> ServerResponse.ok().bodyValue(run));
     }
 
@@ -144,6 +149,7 @@ public class AgentRunEndpoint implements CustomEndpoint {
                 .flatMap(body -> Mono.zip(identity.resolve(request), identity.roles())
                         .flatMap(identity -> runs.decide(
                                 identity.getT1(), identity.getT2(), runId, approvalId, body)))
+                .flatMap(approval -> audits.approvalDecided(request, approval).thenReturn(approval))
                 .flatMap(approval -> ServerResponse.ok().bodyValue(approval));
     }
 
