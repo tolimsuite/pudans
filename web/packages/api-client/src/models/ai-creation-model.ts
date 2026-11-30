@@ -15,10 +15,17 @@
 
 
 export interface AiCreationModel {
+    'adaptationStatus'?: string;
+    'enabled'?: boolean;
     'id'?: string;
     'label'?: string;
     'limits'?: { [key: string]: object; };
     'logicalName'?: string;
+    'mediaTypes'?: Array<string>;
     'parameterSchema'?: { [key: string]: object; };
     'params'?: Array<{ [key: string]: object; }>;
+    'provider'?: string;
+    'source'?: string;
+    'supportedModes'?: Array<string>;
+    'verifiedAt'?: string;
 }

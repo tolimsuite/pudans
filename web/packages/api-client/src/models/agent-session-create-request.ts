@@ -17,5 +17,6 @@
 export interface AgentSessionCreateRequest {
     'defaultModelId'?: string;
     'profile'?: string;
+    'projectId'?: string;
     'title'?: string;
 }

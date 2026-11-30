@@ -21,6 +21,7 @@ export interface AgentSession {
     'lastMessageAt'?: string;
     'ownerId'?: string;
     'profile'?: string;
+    'projectId'?: string;
     'status'?: string;
     'title'?: string;
     'updatedAt'?: string;

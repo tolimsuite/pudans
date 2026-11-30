@@ -26,6 +26,8 @@ import type { GenerationTaskEvent } from '../models';
 // @ts-ignore
 import type { GenerationTaskPage } from '../models';
 // @ts-ignore
+import type { GenerationTaskQuote } from '../models';
+// @ts-ignore
 import type { GenerationTaskResultView } from '../models';
 // @ts-ignore
 import type { GenerationTaskStartRequest } from '../models';
@@ -277,6 +279,48 @@ export const GenerationTaskV1alpha1ApiAxiosParamCreator = function (configuratio
             };
         },
         /**
+         * Validate a media generation request and quote its cost without creating a task.
+         * @param {GenerationTaskStartRequest} generationTaskStartRequest
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        quoteGenerationTask: async (generationTaskStartRequest: GenerationTaskStartRequest, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'generationTaskStartRequest' is not null or undefined
+            assertParamExists('quoteGenerationTask', 'generationTaskStartRequest', generationTaskStartRequest)
+            const localVarPath = `/apis/api.pudans.tolim.cn/v1alpha1/generationtasks/-/quote`;
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'POST', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            // authentication basicAuth required
+            // http basic authentication required
+            setBasicAuthToObject(localVarRequestOptions, configuration)
+
+            // authentication bearerAuth required
+            // http bearer authentication required
+            await setBearerAuthToObject(localVarHeaderParameter, configuration)
+
+            localVarHeaderParameter['Content-Type'] = 'application/json';
+            localVarHeaderParameter['Accept'] = '*/*';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+            localVarRequestOptions.data = serializeDataIfNeeded(generationTaskStartRequest, localVarRequestOptions, configuration)
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
          * Safely retry a failed generation task after provider reconciliation.
          * @param {string} name
          * @param {*} [options] Override http request option.
@@ -480,6 +524,18 @@ export const GenerationTaskV1alpha1ApiFp = function(configuration?: Configuratio
             return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
         },
         /**
+         * Validate a media generation request and quote its cost without creating a task.
+         * @param {GenerationTaskStartRequest} generationTaskStartRequest
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async quoteGenerationTask(generationTaskStartRequest: GenerationTaskStartRequest, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<GenerationTaskQuote>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.quoteGenerationTask(generationTaskStartRequest, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['GenerationTaskV1alpha1Api.quoteGenerationTask']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
          * Safely retry a failed generation task after provider reconciliation.
          * @param {string} name
          * @param {*} [options] Override http request option.
@@ -577,6 +633,15 @@ export const GenerationTaskV1alpha1ApiFactory = function (configuration?: Config
             return localVarFp.listGenerationTasks(options).then((request) => request(axios, basePath));
         },
         /**
+         * Validate a media generation request and quote its cost without creating a task.
+         * @param {GenerationTaskV1alpha1ApiQuoteGenerationTaskRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        quoteGenerationTask(requestParameters: GenerationTaskV1alpha1ApiQuoteGenerationTaskRequest, options?: RawAxiosRequestConfig): AxiosPromise<GenerationTaskQuote> {
+            return localVarFp.quoteGenerationTask(requestParameters.generationTaskStartRequest, options).then((request) => request(axios, basePath));
+        },
+        /**
          * Safely retry a failed generation task after provider reconciliation.
          * @param {GenerationTaskV1alpha1ApiRetryGenerationTaskRequest} requestParameters Request parameters.
          * @param {*} [options] Override http request option.
@@ -632,6 +697,13 @@ export interface GenerationTaskV1alpha1ApiGetGenerationTaskResultRequest {
  */
 export interface GenerationTaskV1alpha1ApiGetGenerationTaskStatusRequest {
     readonly name: string
+}
+
+/**
+ * Request parameters for quoteGenerationTask operation in GenerationTaskV1alpha1Api.
+ */
+export interface GenerationTaskV1alpha1ApiQuoteGenerationTaskRequest {
+    readonly generationTaskStartRequest: GenerationTaskStartRequest
 }
 
 /**
@@ -715,6 +787,16 @@ export class GenerationTaskV1alpha1Api extends BaseAPI {
      */
     public listGenerationTasks(options?: RawAxiosRequestConfig) {
         return GenerationTaskV1alpha1ApiFp(this.configuration).listGenerationTasks(options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * Validate a media generation request and quote its cost without creating a task.
+     * @param {GenerationTaskV1alpha1ApiQuoteGenerationTaskRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public quoteGenerationTask(requestParameters: GenerationTaskV1alpha1ApiQuoteGenerationTaskRequest, options?: RawAxiosRequestConfig) {
+        return GenerationTaskV1alpha1ApiFp(this.configuration).quoteGenerationTask(requestParameters.generationTaskStartRequest, options).then((request) => request(this.axios, this.basePath));
     }
 
     /**

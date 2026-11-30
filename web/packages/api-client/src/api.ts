@@ -15,8 +15,10 @@
 
 
 export * from './api/activity-v1alpha1-api';
+export * from './api/agent-project-v1alpha1-api';
 export * from './api/agent-run-v1alpha1-api';
 export * from './api/agent-session-v1alpha1-api';
+export * from './api/agent-template-v1alpha1-api';
 export * from './api/ai-catalog-v1alpha1-api';
 export * from './api/ai-channel-capability-v1alpha1-api';
 export * from './api/ai-channel-model-v1alpha1-api';
@@ -40,6 +42,8 @@ export * from './api/captcha-v1alpha1-api';
 export * from './api/catalog-entry-v1alpha1-api';
 export * from './api/config-map-v1alpha1-api';
 export * from './api/creation-content-v1alpha1-api';
+export * from './api/creation-voice-v1alpha1-api';
+export * from './api/dans-v1alpha1-api';
 export * from './api/dashboard-v1alpha1-api';
 export * from './api/device-v1alpha1-api';
 export * from './api/generation-task-v1alpha1-api';

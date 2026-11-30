@@ -20,7 +20,8 @@ for (const file of collect(directory)) {
     }
 
     const source = readFileSync(file, "utf8");
-    const cleaned = `${source.replace(/[ \t]+$/gm, "").replace(/\n+$/, "")}\n`;
+    const normalized = source.replaceAll("Set<", "Array<");
+    const cleaned = `${normalized.replace(/[ \t]+$/gm, "").replace(/\n+$/, "")}\n`;
 
     if (cleaned !== source) {
         writeFileSync(file, cleaned);

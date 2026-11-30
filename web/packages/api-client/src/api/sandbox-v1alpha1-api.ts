@@ -41,11 +41,59 @@ import type { SandboxOperationPage } from '../models';
 import type { SandboxPage } from '../models';
 // @ts-ignore
 import type { SandboxSnapshot } from '../models';
+// @ts-ignore
+import type { SandboxTtlRequest } from '../models';
 /**
  * SandboxV1alpha1Api - axios parameter creator
  */
 export const SandboxV1alpha1ApiAxiosParamCreator = function (configuration?: Configuration) {
     return {
+        /**
+         * Adjust one owned non-terminal sandbox lifetime without exceeding its maximum lifetime.
+         * @param {string} name
+         * @param {SandboxTtlRequest} sandboxTtlRequest
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        adjustSandboxTtl: async (name: string, sandboxTtlRequest: SandboxTtlRequest, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'name' is not null or undefined
+            assertParamExists('adjustSandboxTtl', 'name', name)
+            // verify required parameter 'sandboxTtlRequest' is not null or undefined
+            assertParamExists('adjustSandboxTtl', 'sandboxTtlRequest', sandboxTtlRequest)
+            const localVarPath = `/apis/api.pudans.tolim.cn/v1alpha1/sandboxes/{name}/-/ttl`
+                .replace('{name}', encodeURIComponent(String(name)));
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'POST', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            // authentication basicAuth required
+            // http basic authentication required
+            setBasicAuthToObject(localVarRequestOptions, configuration)
+
+            // authentication bearerAuth required
+            // http bearer authentication required
+            await setBearerAuthToObject(localVarHeaderParameter, configuration)
+
+            localVarHeaderParameter['Content-Type'] = 'application/json';
+            localVarHeaderParameter['Accept'] = '*/*';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+            localVarRequestOptions.data = serializeDataIfNeeded(sandboxTtlRequest, localVarRequestOptions, configuration)
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
         /**
          * Create one sandbox for the current owner and workspace.
          * @param {SandboxCreateRequest} sandboxCreateRequest
@@ -751,6 +799,19 @@ export const SandboxV1alpha1ApiFp = function(configuration?: Configuration) {
     const localVarAxiosParamCreator = SandboxV1alpha1ApiAxiosParamCreator(configuration)
     return {
         /**
+         * Adjust one owned non-terminal sandbox lifetime without exceeding its maximum lifetime.
+         * @param {string} name
+         * @param {SandboxTtlRequest} sandboxTtlRequest
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async adjustSandboxTtl(name: string, sandboxTtlRequest: SandboxTtlRequest, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<Sandbox>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.adjustSandboxTtl(name, sandboxTtlRequest, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['SandboxV1alpha1Api.adjustSandboxTtl']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
          * Create one sandbox for the current owner and workspace.
          * @param {SandboxCreateRequest} sandboxCreateRequest
          * @param {*} [options] Override http request option.
@@ -963,6 +1024,15 @@ export const SandboxV1alpha1ApiFactory = function (configuration?: Configuration
     const localVarFp = SandboxV1alpha1ApiFp(configuration)
     return {
         /**
+         * Adjust one owned non-terminal sandbox lifetime without exceeding its maximum lifetime.
+         * @param {SandboxV1alpha1ApiAdjustSandboxTtlRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        adjustSandboxTtl(requestParameters: SandboxV1alpha1ApiAdjustSandboxTtlRequest, options?: RawAxiosRequestConfig): AxiosPromise<Sandbox> {
+            return localVarFp.adjustSandboxTtl(requestParameters.name, requestParameters.sandboxTtlRequest, options).then((request) => request(axios, basePath));
+        },
+        /**
          * Create one sandbox for the current owner and workspace.
          * @param {SandboxV1alpha1ApiCreateSandboxRequest} requestParameters Request parameters.
          * @param {*} [options] Override http request option.
@@ -1116,6 +1186,15 @@ export const SandboxV1alpha1ApiFactory = function (configuration?: Configuration
 };
 
 /**
+ * Request parameters for adjustSandboxTtl operation in SandboxV1alpha1Api.
+ */
+export interface SandboxV1alpha1ApiAdjustSandboxTtlRequest {
+    readonly name: string
+
+    readonly sandboxTtlRequest: SandboxTtlRequest
+}
+
+/**
  * Request parameters for createSandbox operation in SandboxV1alpha1Api.
  */
 export interface SandboxV1alpha1ApiCreateSandboxRequest {
@@ -1221,6 +1300,16 @@ export interface SandboxV1alpha1ApiUploadSandboxFileRequest {
  * SandboxV1alpha1Api - object-oriented interface
  */
 export class SandboxV1alpha1Api extends BaseAPI {
+    /**
+     * Adjust one owned non-terminal sandbox lifetime without exceeding its maximum lifetime.
+     * @param {SandboxV1alpha1ApiAdjustSandboxTtlRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public adjustSandboxTtl(requestParameters: SandboxV1alpha1ApiAdjustSandboxTtlRequest, options?: RawAxiosRequestConfig) {
+        return SandboxV1alpha1ApiFp(this.configuration).adjustSandboxTtl(requestParameters.name, requestParameters.sandboxTtlRequest, options).then((request) => request(this.axios, this.basePath));
+    }
+
     /**
      * Create one sandbox for the current owner and workspace.
      * @param {SandboxV1alpha1ApiCreateSandboxRequest} requestParameters Request parameters.

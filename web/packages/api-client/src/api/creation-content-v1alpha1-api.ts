@@ -22,7 +22,15 @@ import { DUMMY_BASE_URL, assertParamExists, setApiKeyToObject, setBasicAuthToObj
 // @ts-ignore
 import { BASE_PATH, COLLECTION_FORMATS, type RequestArgs, BaseAPI, RequiredError, operationServerMap } from '../base';
 // @ts-ignore
+import type { ContentCategoryRequest } from '../models';
+// @ts-ignore
+import type { ExploreFeed } from '../models';
+// @ts-ignore
 import type { Template } from '../models';
+// @ts-ignore
+import type { TemplateDraftRequest } from '../models';
+// @ts-ignore
+import type { TemplateFeed } from '../models';
 // @ts-ignore
 import type { Work } from '../models';
 /**
@@ -113,6 +121,170 @@ export const CreationContentV1alpha1ApiAxiosParamCreator = function (configurati
             };
         },
         /**
+         * Archive a template that is not published.
+         * @param {string} name
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        archiveTemplate: async (name: string, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'name' is not null or undefined
+            assertParamExists('archiveTemplate', 'name', name)
+            const localVarPath = `/apis/api.pudans.tolim.cn/v1alpha1/templates/{name}/archive`
+                .replace('{name}', encodeURIComponent(String(name)));
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'POST', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            // authentication basicAuth required
+            // http basic authentication required
+            setBasicAuthToObject(localVarRequestOptions, configuration)
+
+            // authentication bearerAuth required
+            // http bearer authentication required
+            await setBearerAuthToObject(localVarHeaderParameter, configuration)
+
+            localVarHeaderParameter['Accept'] = '*/*';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * Archive a work that is not published.
+         * @param {string} name
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        archiveWork: async (name: string, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'name' is not null or undefined
+            assertParamExists('archiveWork', 'name', name)
+            const localVarPath = `/apis/api.pudans.tolim.cn/v1alpha1/works/{name}/archive`
+                .replace('{name}', encodeURIComponent(String(name)));
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'POST', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            // authentication basicAuth required
+            // http basic authentication required
+            setBasicAuthToObject(localVarRequestOptions, configuration)
+
+            // authentication bearerAuth required
+            // http bearer authentication required
+            await setBearerAuthToObject(localVarHeaderParameter, configuration)
+
+            localVarHeaderParameter['Accept'] = '*/*';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * Create a private AI template draft from an owned generation result.
+         * @param {TemplateDraftRequest} templateDraftRequest
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        createTemplateDraft: async (templateDraftRequest: TemplateDraftRequest, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'templateDraftRequest' is not null or undefined
+            assertParamExists('createTemplateDraft', 'templateDraftRequest', templateDraftRequest)
+            const localVarPath = `/apis/api.pudans.tolim.cn/v1alpha1/templates/-/draft`;
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'POST', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            // authentication basicAuth required
+            // http basic authentication required
+            setBasicAuthToObject(localVarRequestOptions, configuration)
+
+            // authentication bearerAuth required
+            // http bearer authentication required
+            await setBearerAuthToObject(localVarHeaderParameter, configuration)
+
+            localVarHeaderParameter['Content-Type'] = 'application/json';
+            localVarHeaderParameter['Accept'] = '*/*';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+            localVarRequestOptions.data = serializeDataIfNeeded(templateDraftRequest, localVarRequestOptions, configuration)
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * Soft delete a work and remove it from every read path.
+         * @param {string} name
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        deleteWork: async (name: string, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'name' is not null or undefined
+            assertParamExists('deleteWork', 'name', name)
+            const localVarPath = `/apis/api.pudans.tolim.cn/v1alpha1/works/{name}`
+                .replace('{name}', encodeURIComponent(String(name)));
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'DELETE', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            // authentication basicAuth required
+            // http basic authentication required
+            setBasicAuthToObject(localVarRequestOptions, configuration)
+
+            // authentication bearerAuth required
+            // http bearer authentication required
+            await setBearerAuthToObject(localVarHeaderParameter, configuration)
+
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
          * Set or toggle an idempotent work favorite.
          * @param {string} name
          * @param {*} [options] Override http request option.
@@ -189,11 +361,15 @@ export const CreationContentV1alpha1ApiAxiosParamCreator = function (configurati
             };
         },
         /**
-         * List published public works with cursor pagination.
+         * List public creation media from works that their authors explicitly published. Only media attached to a published, public, non-archived, non-deleted work is returned; drafts, in-progress, failed, cancelled and process assets without a published work are excluded. Supports all, image, video and audio tabs with cursor pagination and server-side ordering.
+         * @param {string} [mediaType] Media type filter: ALL (default), VIDEO, IMAGE or AUDIO. Matching is case-insensitive.
+         * @param {string} [sort] Sort order: latest (default).
+         * @param {string} [cursor] Opaque cursor from nextCursor for the next page.
+         * @param {number} [limit] Maximum number of items (1-100, default 20).
          * @param {*} [options] Override http request option.
          * @throws {RequiredError}
          */
-        getExploreFeed: async (options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+        getExploreFeed: async (mediaType?: string, sort?: string, cursor?: string, limit?: number, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
             const localVarPath = `/apis/api.pudans.tolim.cn/v1alpha1/explore/-/feed`;
             // use dummy base URL string because the URL constructor only accepts absolute URLs.
             const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
@@ -214,6 +390,23 @@ export const CreationContentV1alpha1ApiAxiosParamCreator = function (configurati
             // http bearer authentication required
             await setBearerAuthToObject(localVarHeaderParameter, configuration)
 
+            if (mediaType !== undefined) {
+                localVarQueryParameter['mediaType'] = mediaType;
+            }
+
+            if (sort !== undefined) {
+                localVarQueryParameter['sort'] = sort;
+            }
+
+            if (cursor !== undefined) {
+                localVarQueryParameter['cursor'] = cursor;
+            }
+
+            if (limit !== undefined) {
+                localVarQueryParameter['limit'] = limit;
+            }
+
+            localVarHeaderParameter['Accept'] = '*/*';
 
             setSearchParams(localVarUrlObj, localVarQueryParameter);
             let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
@@ -366,6 +559,172 @@ export const CreationContentV1alpha1ApiAxiosParamCreator = function (configurati
             setSearchParams(localVarUrlObj, localVarQueryParameter);
             let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
             localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * List the creation feed owned by the current identity and workspace.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        listMyExploreFeed: async (options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            const localVarPath = `/apis/api.pudans.tolim.cn/v1alpha1/explore/-/mine`;
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'GET', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            // authentication basicAuth required
+            // http basic authentication required
+            setBasicAuthToObject(localVarRequestOptions, configuration)
+
+            // authentication bearerAuth required
+            // http bearer authentication required
+            await setBearerAuthToObject(localVarHeaderParameter, configuration)
+
+            localVarHeaderParameter['Accept'] = '*/*';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * List templates owned by the current identity with cursor pagination.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        listOwnedTemplates: async (options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            const localVarPath = `/apis/api.pudans.tolim.cn/v1alpha1/templates/-/mine`;
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'GET', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            // authentication basicAuth required
+            // http basic authentication required
+            setBasicAuthToObject(localVarRequestOptions, configuration)
+
+            // authentication bearerAuth required
+            // http bearer authentication required
+            await setBearerAuthToObject(localVarHeaderParameter, configuration)
+
+            localVarHeaderParameter['Accept'] = '*/*';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * Move a template to an active content category.
+         * @param {string} name
+         * @param {ContentCategoryRequest} contentCategoryRequest
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        moveTemplateCategory: async (name: string, contentCategoryRequest: ContentCategoryRequest, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'name' is not null or undefined
+            assertParamExists('moveTemplateCategory', 'name', name)
+            // verify required parameter 'contentCategoryRequest' is not null or undefined
+            assertParamExists('moveTemplateCategory', 'contentCategoryRequest', contentCategoryRequest)
+            const localVarPath = `/apis/api.pudans.tolim.cn/v1alpha1/templates/{name}/category`
+                .replace('{name}', encodeURIComponent(String(name)));
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'PUT', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            // authentication basicAuth required
+            // http basic authentication required
+            setBasicAuthToObject(localVarRequestOptions, configuration)
+
+            // authentication bearerAuth required
+            // http bearer authentication required
+            await setBearerAuthToObject(localVarHeaderParameter, configuration)
+
+            localVarHeaderParameter['Content-Type'] = 'application/json';
+            localVarHeaderParameter['Accept'] = '*/*';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+            localVarRequestOptions.data = serializeDataIfNeeded(contentCategoryRequest, localVarRequestOptions, configuration)
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * Move a work to an active content category.
+         * @param {string} name
+         * @param {ContentCategoryRequest} contentCategoryRequest
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        moveWorkCategory: async (name: string, contentCategoryRequest: ContentCategoryRequest, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'name' is not null or undefined
+            assertParamExists('moveWorkCategory', 'name', name)
+            // verify required parameter 'contentCategoryRequest' is not null or undefined
+            assertParamExists('moveWorkCategory', 'contentCategoryRequest', contentCategoryRequest)
+            const localVarPath = `/apis/api.pudans.tolim.cn/v1alpha1/works/{name}/category`
+                .replace('{name}', encodeURIComponent(String(name)));
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'PUT', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            // authentication basicAuth required
+            // http basic authentication required
+            setBasicAuthToObject(localVarRequestOptions, configuration)
+
+            // authentication bearerAuth required
+            // http bearer authentication required
+            await setBearerAuthToObject(localVarHeaderParameter, configuration)
+
+            localVarHeaderParameter['Content-Type'] = 'application/json';
+            localVarHeaderParameter['Accept'] = '*/*';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+            localVarRequestOptions.data = serializeDataIfNeeded(contentCategoryRequest, localVarRequestOptions, configuration)
 
             return {
                 url: toPathString(localVarUrlObj),
@@ -737,6 +1096,47 @@ export const CreationContentV1alpha1ApiAxiosParamCreator = function (configurati
             };
         },
         /**
+         * Submit an owned template draft for review.
+         * @param {string} name
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        submitTemplate: async (name: string, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'name' is not null or undefined
+            assertParamExists('submitTemplate', 'name', name)
+            const localVarPath = `/apis/api.pudans.tolim.cn/v1alpha1/templates/{name}/submit`
+                .replace('{name}', encodeURIComponent(String(name)));
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'POST', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            // authentication basicAuth required
+            // http basic authentication required
+            setBasicAuthToObject(localVarRequestOptions, configuration)
+
+            // authentication bearerAuth required
+            // http bearer authentication required
+            await setBearerAuthToObject(localVarHeaderParameter, configuration)
+
+            localVarHeaderParameter['Accept'] = '*/*';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
          * Unpublish a published template.
          * @param {string} name
          * @param {*} [options] Override http request option.
@@ -933,6 +1333,54 @@ export const CreationContentV1alpha1ApiFp = function(configuration?: Configurati
             return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
         },
         /**
+         * Archive a template that is not published.
+         * @param {string} name
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async archiveTemplate(name: string, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<Template>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.archiveTemplate(name, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['CreationContentV1alpha1Api.archiveTemplate']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * Archive a work that is not published.
+         * @param {string} name
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async archiveWork(name: string, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<Work>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.archiveWork(name, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['CreationContentV1alpha1Api.archiveWork']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * Create a private AI template draft from an owned generation result.
+         * @param {TemplateDraftRequest} templateDraftRequest
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async createTemplateDraft(templateDraftRequest: TemplateDraftRequest, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<Template>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.createTemplateDraft(templateDraftRequest, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['CreationContentV1alpha1Api.createTemplateDraft']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * Soft delete a work and remove it from every read path.
+         * @param {string} name
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async deleteWork(name: string, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<void>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.deleteWork(name, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['CreationContentV1alpha1Api.deleteWork']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
          * Set or toggle an idempotent work favorite.
          * @param {string} name
          * @param {*} [options] Override http request option.
@@ -956,12 +1404,16 @@ export const CreationContentV1alpha1ApiFp = function(configuration?: Configurati
             return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
         },
         /**
-         * List published public works with cursor pagination.
+         * List public creation media from works that their authors explicitly published. Only media attached to a published, public, non-archived, non-deleted work is returned; drafts, in-progress, failed, cancelled and process assets without a published work are excluded. Supports all, image, video and audio tabs with cursor pagination and server-side ordering.
+         * @param {string} [mediaType] Media type filter: ALL (default), VIDEO, IMAGE or AUDIO. Matching is case-insensitive.
+         * @param {string} [sort] Sort order: latest (default).
+         * @param {string} [cursor] Opaque cursor from nextCursor for the next page.
+         * @param {number} [limit] Maximum number of items (1-100, default 20).
          * @param {*} [options] Override http request option.
          * @throws {RequiredError}
          */
-        async getExploreFeed(options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<void>> {
-            const localVarAxiosArgs = await localVarAxiosParamCreator.getExploreFeed(options);
+        async getExploreFeed(mediaType?: string, sort?: string, cursor?: string, limit?: number, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<ExploreFeed>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.getExploreFeed(mediaType, sort, cursor, limit, options);
             const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
             const localVarOperationServerBasePath = operationServerMap['CreationContentV1alpha1Api.getExploreFeed']?.[localVarOperationServerIndex]?.url;
             return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
@@ -1009,6 +1461,54 @@ export const CreationContentV1alpha1ApiFp = function(configuration?: Configurati
             const localVarAxiosArgs = await localVarAxiosParamCreator.listAllWorks(options);
             const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
             const localVarOperationServerBasePath = operationServerMap['CreationContentV1alpha1Api.listAllWorks']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * List the creation feed owned by the current identity and workspace.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async listMyExploreFeed(options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<ExploreFeed>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.listMyExploreFeed(options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['CreationContentV1alpha1Api.listMyExploreFeed']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * List templates owned by the current identity with cursor pagination.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async listOwnedTemplates(options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<TemplateFeed>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.listOwnedTemplates(options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['CreationContentV1alpha1Api.listOwnedTemplates']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * Move a template to an active content category.
+         * @param {string} name
+         * @param {ContentCategoryRequest} contentCategoryRequest
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async moveTemplateCategory(name: string, contentCategoryRequest: ContentCategoryRequest, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<Template>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.moveTemplateCategory(name, contentCategoryRequest, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['CreationContentV1alpha1Api.moveTemplateCategory']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * Move a work to an active content category.
+         * @param {string} name
+         * @param {ContentCategoryRequest} contentCategoryRequest
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async moveWorkCategory(name: string, contentCategoryRequest: ContentCategoryRequest, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<Work>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.moveWorkCategory(name, contentCategoryRequest, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['CreationContentV1alpha1Api.moveWorkCategory']?.[localVarOperationServerIndex]?.url;
             return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
         },
         /**
@@ -1120,6 +1620,18 @@ export const CreationContentV1alpha1ApiFp = function(configuration?: Configurati
             return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
         },
         /**
+         * Submit an owned template draft for review.
+         * @param {string} name
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async submitTemplate(name: string, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<Template>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.submitTemplate(name, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['CreationContentV1alpha1Api.submitTemplate']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
          * Unpublish a published template.
          * @param {string} name
          * @param {*} [options] Override http request option.
@@ -1195,6 +1707,42 @@ export const CreationContentV1alpha1ApiFactory = function (configuration?: Confi
             return localVarFp.approveWork(requestParameters.name, options).then((request) => request(axios, basePath));
         },
         /**
+         * Archive a template that is not published.
+         * @param {CreationContentV1alpha1ApiArchiveTemplateRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        archiveTemplate(requestParameters: CreationContentV1alpha1ApiArchiveTemplateRequest, options?: RawAxiosRequestConfig): AxiosPromise<Template> {
+            return localVarFp.archiveTemplate(requestParameters.name, options).then((request) => request(axios, basePath));
+        },
+        /**
+         * Archive a work that is not published.
+         * @param {CreationContentV1alpha1ApiArchiveWorkRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        archiveWork(requestParameters: CreationContentV1alpha1ApiArchiveWorkRequest, options?: RawAxiosRequestConfig): AxiosPromise<Work> {
+            return localVarFp.archiveWork(requestParameters.name, options).then((request) => request(axios, basePath));
+        },
+        /**
+         * Create a private AI template draft from an owned generation result.
+         * @param {CreationContentV1alpha1ApiCreateTemplateDraftRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        createTemplateDraft(requestParameters: CreationContentV1alpha1ApiCreateTemplateDraftRequest, options?: RawAxiosRequestConfig): AxiosPromise<Template> {
+            return localVarFp.createTemplateDraft(requestParameters.templateDraftRequest, options).then((request) => request(axios, basePath));
+        },
+        /**
+         * Soft delete a work and remove it from every read path.
+         * @param {CreationContentV1alpha1ApiDeleteWorkRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        deleteWork(requestParameters: CreationContentV1alpha1ApiDeleteWorkRequest, options?: RawAxiosRequestConfig): AxiosPromise<void> {
+            return localVarFp.deleteWork(requestParameters.name, options).then((request) => request(axios, basePath));
+        },
+        /**
          * Set or toggle an idempotent work favorite.
          * @param {CreationContentV1alpha1ApiFavoriteWorkRequest} requestParameters Request parameters.
          * @param {*} [options] Override http request option.
@@ -1212,12 +1760,13 @@ export const CreationContentV1alpha1ApiFactory = function (configuration?: Confi
             return localVarFp.getExploreCatalog(options).then((request) => request(axios, basePath));
         },
         /**
-         * List published public works with cursor pagination.
+         * List public creation media from works that their authors explicitly published. Only media attached to a published, public, non-archived, non-deleted work is returned; drafts, in-progress, failed, cancelled and process assets without a published work are excluded. Supports all, image, video and audio tabs with cursor pagination and server-side ordering.
+         * @param {CreationContentV1alpha1ApiGetExploreFeedRequest} requestParameters Request parameters.
          * @param {*} [options] Override http request option.
          * @throws {RequiredError}
          */
-        getExploreFeed(options?: RawAxiosRequestConfig): AxiosPromise<void> {
-            return localVarFp.getExploreFeed(options).then((request) => request(axios, basePath));
+        getExploreFeed(requestParameters: CreationContentV1alpha1ApiGetExploreFeedRequest = {}, options?: RawAxiosRequestConfig): AxiosPromise<ExploreFeed> {
+            return localVarFp.getExploreFeed(requestParameters.mediaType, requestParameters.sort, requestParameters.cursor, requestParameters.limit, options).then((request) => request(axios, basePath));
         },
         /**
          * List published public templates with cursor pagination.
@@ -1251,6 +1800,40 @@ export const CreationContentV1alpha1ApiFactory = function (configuration?: Confi
          */
         listAllWorks(options?: RawAxiosRequestConfig): AxiosPromise<void> {
             return localVarFp.listAllWorks(options).then((request) => request(axios, basePath));
+        },
+        /**
+         * List the creation feed owned by the current identity and workspace.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        listMyExploreFeed(options?: RawAxiosRequestConfig): AxiosPromise<ExploreFeed> {
+            return localVarFp.listMyExploreFeed(options).then((request) => request(axios, basePath));
+        },
+        /**
+         * List templates owned by the current identity with cursor pagination.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        listOwnedTemplates(options?: RawAxiosRequestConfig): AxiosPromise<TemplateFeed> {
+            return localVarFp.listOwnedTemplates(options).then((request) => request(axios, basePath));
+        },
+        /**
+         * Move a template to an active content category.
+         * @param {CreationContentV1alpha1ApiMoveTemplateCategoryRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        moveTemplateCategory(requestParameters: CreationContentV1alpha1ApiMoveTemplateCategoryRequest, options?: RawAxiosRequestConfig): AxiosPromise<Template> {
+            return localVarFp.moveTemplateCategory(requestParameters.name, requestParameters.contentCategoryRequest, options).then((request) => request(axios, basePath));
+        },
+        /**
+         * Move a work to an active content category.
+         * @param {CreationContentV1alpha1ApiMoveWorkCategoryRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        moveWorkCategory(requestParameters: CreationContentV1alpha1ApiMoveWorkCategoryRequest, options?: RawAxiosRequestConfig): AxiosPromise<Work> {
+            return localVarFp.moveWorkCategory(requestParameters.name, requestParameters.contentCategoryRequest, options).then((request) => request(axios, basePath));
         },
         /**
          * Resolve a real storage download URL for the work primary asset.
@@ -1334,6 +1917,15 @@ export const CreationContentV1alpha1ApiFactory = function (configuration?: Confi
             return localVarFp.shareWork(requestParameters.name, options).then((request) => request(axios, basePath));
         },
         /**
+         * Submit an owned template draft for review.
+         * @param {CreationContentV1alpha1ApiSubmitTemplateRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        submitTemplate(requestParameters: CreationContentV1alpha1ApiSubmitTemplateRequest, options?: RawAxiosRequestConfig): AxiosPromise<Template> {
+            return localVarFp.submitTemplate(requestParameters.name, options).then((request) => request(axios, basePath));
+        },
+        /**
          * Unpublish a published template.
          * @param {CreationContentV1alpha1ApiUnpublishTemplateRequest} requestParameters Request parameters.
          * @param {*} [options] Override http request option.
@@ -1387,6 +1979,34 @@ export interface CreationContentV1alpha1ApiApproveWorkRequest {
 }
 
 /**
+ * Request parameters for archiveTemplate operation in CreationContentV1alpha1Api.
+ */
+export interface CreationContentV1alpha1ApiArchiveTemplateRequest {
+    readonly name: string
+}
+
+/**
+ * Request parameters for archiveWork operation in CreationContentV1alpha1Api.
+ */
+export interface CreationContentV1alpha1ApiArchiveWorkRequest {
+    readonly name: string
+}
+
+/**
+ * Request parameters for createTemplateDraft operation in CreationContentV1alpha1Api.
+ */
+export interface CreationContentV1alpha1ApiCreateTemplateDraftRequest {
+    readonly templateDraftRequest: TemplateDraftRequest
+}
+
+/**
+ * Request parameters for deleteWork operation in CreationContentV1alpha1Api.
+ */
+export interface CreationContentV1alpha1ApiDeleteWorkRequest {
+    readonly name: string
+}
+
+/**
  * Request parameters for favoriteWork operation in CreationContentV1alpha1Api.
  */
 export interface CreationContentV1alpha1ApiFavoriteWorkRequest {
@@ -1394,10 +2014,53 @@ export interface CreationContentV1alpha1ApiFavoriteWorkRequest {
 }
 
 /**
+ * Request parameters for getExploreFeed operation in CreationContentV1alpha1Api.
+ */
+export interface CreationContentV1alpha1ApiGetExploreFeedRequest {
+    /**
+     * Media type filter: ALL (default), VIDEO, IMAGE or AUDIO. Matching is case-insensitive.
+     */
+    readonly mediaType?: string
+
+    /**
+     * Sort order: latest (default).
+     */
+    readonly sort?: string
+
+    /**
+     * Opaque cursor from nextCursor for the next page.
+     */
+    readonly cursor?: string
+
+    /**
+     * Maximum number of items (1-100, default 20).
+     */
+    readonly limit?: number
+}
+
+/**
  * Request parameters for likeWork operation in CreationContentV1alpha1Api.
  */
 export interface CreationContentV1alpha1ApiLikeWorkRequest {
     readonly name: string
+}
+
+/**
+ * Request parameters for moveTemplateCategory operation in CreationContentV1alpha1Api.
+ */
+export interface CreationContentV1alpha1ApiMoveTemplateCategoryRequest {
+    readonly name: string
+
+    readonly contentCategoryRequest: ContentCategoryRequest
+}
+
+/**
+ * Request parameters for moveWorkCategory operation in CreationContentV1alpha1Api.
+ */
+export interface CreationContentV1alpha1ApiMoveWorkCategoryRequest {
+    readonly name: string
+
+    readonly contentCategoryRequest: ContentCategoryRequest
 }
 
 /**
@@ -1464,6 +2127,13 @@ export interface CreationContentV1alpha1ApiShareWorkRequest {
 }
 
 /**
+ * Request parameters for submitTemplate operation in CreationContentV1alpha1Api.
+ */
+export interface CreationContentV1alpha1ApiSubmitTemplateRequest {
+    readonly name: string
+}
+
+/**
  * Request parameters for unpublishTemplate operation in CreationContentV1alpha1Api.
  */
 export interface CreationContentV1alpha1ApiUnpublishTemplateRequest {
@@ -1516,6 +2186,46 @@ export class CreationContentV1alpha1Api extends BaseAPI {
     }
 
     /**
+     * Archive a template that is not published.
+     * @param {CreationContentV1alpha1ApiArchiveTemplateRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public archiveTemplate(requestParameters: CreationContentV1alpha1ApiArchiveTemplateRequest, options?: RawAxiosRequestConfig) {
+        return CreationContentV1alpha1ApiFp(this.configuration).archiveTemplate(requestParameters.name, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * Archive a work that is not published.
+     * @param {CreationContentV1alpha1ApiArchiveWorkRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public archiveWork(requestParameters: CreationContentV1alpha1ApiArchiveWorkRequest, options?: RawAxiosRequestConfig) {
+        return CreationContentV1alpha1ApiFp(this.configuration).archiveWork(requestParameters.name, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * Create a private AI template draft from an owned generation result.
+     * @param {CreationContentV1alpha1ApiCreateTemplateDraftRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public createTemplateDraft(requestParameters: CreationContentV1alpha1ApiCreateTemplateDraftRequest, options?: RawAxiosRequestConfig) {
+        return CreationContentV1alpha1ApiFp(this.configuration).createTemplateDraft(requestParameters.templateDraftRequest, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * Soft delete a work and remove it from every read path.
+     * @param {CreationContentV1alpha1ApiDeleteWorkRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public deleteWork(requestParameters: CreationContentV1alpha1ApiDeleteWorkRequest, options?: RawAxiosRequestConfig) {
+        return CreationContentV1alpha1ApiFp(this.configuration).deleteWork(requestParameters.name, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
      * Set or toggle an idempotent work favorite.
      * @param {CreationContentV1alpha1ApiFavoriteWorkRequest} requestParameters Request parameters.
      * @param {*} [options] Override http request option.
@@ -1535,12 +2245,13 @@ export class CreationContentV1alpha1Api extends BaseAPI {
     }
 
     /**
-     * List published public works with cursor pagination.
+     * List public creation media from works that their authors explicitly published. Only media attached to a published, public, non-archived, non-deleted work is returned; drafts, in-progress, failed, cancelled and process assets without a published work are excluded. Supports all, image, video and audio tabs with cursor pagination and server-side ordering.
+     * @param {CreationContentV1alpha1ApiGetExploreFeedRequest} requestParameters Request parameters.
      * @param {*} [options] Override http request option.
      * @throws {RequiredError}
      */
-    public getExploreFeed(options?: RawAxiosRequestConfig) {
-        return CreationContentV1alpha1ApiFp(this.configuration).getExploreFeed(options).then((request) => request(this.axios, this.basePath));
+    public getExploreFeed(requestParameters: CreationContentV1alpha1ApiGetExploreFeedRequest = {}, options?: RawAxiosRequestConfig) {
+        return CreationContentV1alpha1ApiFp(this.configuration).getExploreFeed(requestParameters.mediaType, requestParameters.sort, requestParameters.cursor, requestParameters.limit, options).then((request) => request(this.axios, this.basePath));
     }
 
     /**
@@ -1578,6 +2289,44 @@ export class CreationContentV1alpha1Api extends BaseAPI {
      */
     public listAllWorks(options?: RawAxiosRequestConfig) {
         return CreationContentV1alpha1ApiFp(this.configuration).listAllWorks(options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * List the creation feed owned by the current identity and workspace.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public listMyExploreFeed(options?: RawAxiosRequestConfig) {
+        return CreationContentV1alpha1ApiFp(this.configuration).listMyExploreFeed(options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * List templates owned by the current identity with cursor pagination.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public listOwnedTemplates(options?: RawAxiosRequestConfig) {
+        return CreationContentV1alpha1ApiFp(this.configuration).listOwnedTemplates(options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * Move a template to an active content category.
+     * @param {CreationContentV1alpha1ApiMoveTemplateCategoryRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public moveTemplateCategory(requestParameters: CreationContentV1alpha1ApiMoveTemplateCategoryRequest, options?: RawAxiosRequestConfig) {
+        return CreationContentV1alpha1ApiFp(this.configuration).moveTemplateCategory(requestParameters.name, requestParameters.contentCategoryRequest, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * Move a work to an active content category.
+     * @param {CreationContentV1alpha1ApiMoveWorkCategoryRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public moveWorkCategory(requestParameters: CreationContentV1alpha1ApiMoveWorkCategoryRequest, options?: RawAxiosRequestConfig) {
+        return CreationContentV1alpha1ApiFp(this.configuration).moveWorkCategory(requestParameters.name, requestParameters.contentCategoryRequest, options).then((request) => request(this.axios, this.basePath));
     }
 
     /**
@@ -1668,6 +2417,16 @@ export class CreationContentV1alpha1Api extends BaseAPI {
      */
     public shareWork(requestParameters: CreationContentV1alpha1ApiShareWorkRequest, options?: RawAxiosRequestConfig) {
         return CreationContentV1alpha1ApiFp(this.configuration).shareWork(requestParameters.name, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * Submit an owned template draft for review.
+     * @param {CreationContentV1alpha1ApiSubmitTemplateRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public submitTemplate(requestParameters: CreationContentV1alpha1ApiSubmitTemplateRequest, options?: RawAxiosRequestConfig) {
+        return CreationContentV1alpha1ApiFp(this.configuration).submitTemplate(requestParameters.name, options).then((request) => request(this.axios, this.basePath));
     }
 
     /**

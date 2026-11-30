@@ -28,6 +28,8 @@ import type { AiCreationCatalog } from '../models';
 // @ts-ignore
 import type { AiMemoryCatalog } from '../models';
 // @ts-ignore
+import type { AiModelCapability } from '../models';
+// @ts-ignore
 import type { AiSandboxCatalog } from '../models';
 // @ts-ignore
 import type { AiUnderstandingCatalog } from '../models';
@@ -75,10 +77,13 @@ export const AiCatalogV1alpha1ApiAxiosParamCreator = function (configuration?: C
         },
         /**
          * Get creation media modes, operations and model parameter schemas.
+         * @param {string} mode Required generation operation code; only models declaring that mode in their capability schema are returned.
          * @param {*} [options] Override http request option.
          * @throws {RequiredError}
          */
-        getAiCreationCatalog: async (options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+        getAiCreationCatalog: async (mode: string, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'mode' is not null or undefined
+            assertParamExists('getAiCreationCatalog', 'mode', mode)
             const localVarPath = `/apis/api.pudans.tolim.cn/v1alpha1/catalogs/-/creation`;
             // use dummy base URL string because the URL constructor only accepts absolute URLs.
             const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
@@ -98,6 +103,10 @@ export const AiCatalogV1alpha1ApiAxiosParamCreator = function (configuration?: C
             // authentication bearerAuth required
             // http bearer authentication required
             await setBearerAuthToObject(localVarHeaderParameter, configuration)
+
+            if (mode !== undefined) {
+                localVarQueryParameter['mode'] = mode;
+            }
 
             localVarHeaderParameter['Accept'] = '*/*';
 
@@ -135,6 +144,50 @@ export const AiCatalogV1alpha1ApiAxiosParamCreator = function (configuration?: C
             // authentication bearerAuth required
             // http bearer authentication required
             await setBearerAuthToObject(localVarHeaderParameter, configuration)
+
+            localVarHeaderParameter['Accept'] = '*/*';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * Get one active model\'s parameter matrix, media limits and pricing unit.
+         * @param {string} model Model logical name, model key, UUID or unambiguous display name.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        getAiModelCapability: async (model: string, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'model' is not null or undefined
+            assertParamExists('getAiModelCapability', 'model', model)
+            const localVarPath = `/apis/api.pudans.tolim.cn/v1alpha1/catalogs/-/capabilities`;
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'GET', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            // authentication basicAuth required
+            // http basic authentication required
+            setBasicAuthToObject(localVarRequestOptions, configuration)
+
+            // authentication bearerAuth required
+            // http bearer authentication required
+            await setBearerAuthToObject(localVarHeaderParameter, configuration)
+
+            if (model !== undefined) {
+                localVarQueryParameter['model'] = model;
+            }
 
             localVarHeaderParameter['Accept'] = '*/*';
 
@@ -351,11 +404,12 @@ export const AiCatalogV1alpha1ApiFp = function(configuration?: Configuration) {
         },
         /**
          * Get creation media modes, operations and model parameter schemas.
+         * @param {string} mode Required generation operation code; only models declaring that mode in their capability schema are returned.
          * @param {*} [options] Override http request option.
          * @throws {RequiredError}
          */
-        async getAiCreationCatalog(options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<AiCreationCatalog>> {
-            const localVarAxiosArgs = await localVarAxiosParamCreator.getAiCreationCatalog(options);
+        async getAiCreationCatalog(mode: string, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<AiCreationCatalog>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.getAiCreationCatalog(mode, options);
             const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
             const localVarOperationServerBasePath = operationServerMap['AiCatalogV1alpha1Api.getAiCreationCatalog']?.[localVarOperationServerIndex]?.url;
             return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
@@ -369,6 +423,18 @@ export const AiCatalogV1alpha1ApiFp = function(configuration?: Configuration) {
             const localVarAxiosArgs = await localVarAxiosParamCreator.getAiMemoryCatalog(options);
             const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
             const localVarOperationServerBasePath = operationServerMap['AiCatalogV1alpha1Api.getAiMemoryCatalog']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * Get one active model\'s parameter matrix, media limits and pricing unit.
+         * @param {string} model Model logical name, model key, UUID or unambiguous display name.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async getAiModelCapability(model: string, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<AiModelCapability>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.getAiModelCapability(model, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['AiCatalogV1alpha1Api.getAiModelCapability']?.[localVarOperationServerIndex]?.url;
             return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
         },
         /**
@@ -445,11 +511,12 @@ export const AiCatalogV1alpha1ApiFactory = function (configuration?: Configurati
         },
         /**
          * Get creation media modes, operations and model parameter schemas.
+         * @param {AiCatalogV1alpha1ApiGetAiCreationCatalogRequest} requestParameters Request parameters.
          * @param {*} [options] Override http request option.
          * @throws {RequiredError}
          */
-        getAiCreationCatalog(options?: RawAxiosRequestConfig): AxiosPromise<AiCreationCatalog> {
-            return localVarFp.getAiCreationCatalog(options).then((request) => request(axios, basePath));
+        getAiCreationCatalog(requestParameters: AiCatalogV1alpha1ApiGetAiCreationCatalogRequest, options?: RawAxiosRequestConfig): AxiosPromise<AiCreationCatalog> {
+            return localVarFp.getAiCreationCatalog(requestParameters.mode, options).then((request) => request(axios, basePath));
         },
         /**
          * Get dynamic memory types and layers.
@@ -458,6 +525,15 @@ export const AiCatalogV1alpha1ApiFactory = function (configuration?: Configurati
          */
         getAiMemoryCatalog(options?: RawAxiosRequestConfig): AxiosPromise<AiMemoryCatalog> {
             return localVarFp.getAiMemoryCatalog(options).then((request) => request(axios, basePath));
+        },
+        /**
+         * Get one active model\'s parameter matrix, media limits and pricing unit.
+         * @param {AiCatalogV1alpha1ApiGetAiModelCapabilityRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        getAiModelCapability(requestParameters: AiCatalogV1alpha1ApiGetAiModelCapabilityRequest, options?: RawAxiosRequestConfig): AxiosPromise<AiModelCapability> {
+            return localVarFp.getAiModelCapability(requestParameters.model, options).then((request) => request(axios, basePath));
         },
         /**
          * Get dynamic sandbox providers, templates and resource profiles.
@@ -503,6 +579,26 @@ export const AiCatalogV1alpha1ApiFactory = function (configuration?: Configurati
 };
 
 /**
+ * Request parameters for getAiCreationCatalog operation in AiCatalogV1alpha1Api.
+ */
+export interface AiCatalogV1alpha1ApiGetAiCreationCatalogRequest {
+    /**
+     * Required generation operation code; only models declaring that mode in their capability schema are returned.
+     */
+    readonly mode: string
+}
+
+/**
+ * Request parameters for getAiModelCapability operation in AiCatalogV1alpha1Api.
+ */
+export interface AiCatalogV1alpha1ApiGetAiModelCapabilityRequest {
+    /**
+     * Model logical name, model key, UUID or unambiguous display name.
+     */
+    readonly model: string
+}
+
+/**
  * AiCatalogV1alpha1Api - object-oriented interface
  */
 export class AiCatalogV1alpha1Api extends BaseAPI {
@@ -517,11 +613,12 @@ export class AiCatalogV1alpha1Api extends BaseAPI {
 
     /**
      * Get creation media modes, operations and model parameter schemas.
+     * @param {AiCatalogV1alpha1ApiGetAiCreationCatalogRequest} requestParameters Request parameters.
      * @param {*} [options] Override http request option.
      * @throws {RequiredError}
      */
-    public getAiCreationCatalog(options?: RawAxiosRequestConfig) {
-        return AiCatalogV1alpha1ApiFp(this.configuration).getAiCreationCatalog(options).then((request) => request(this.axios, this.basePath));
+    public getAiCreationCatalog(requestParameters: AiCatalogV1alpha1ApiGetAiCreationCatalogRequest, options?: RawAxiosRequestConfig) {
+        return AiCatalogV1alpha1ApiFp(this.configuration).getAiCreationCatalog(requestParameters.mode, options).then((request) => request(this.axios, this.basePath));
     }
 
     /**
@@ -531,6 +628,16 @@ export class AiCatalogV1alpha1Api extends BaseAPI {
      */
     public getAiMemoryCatalog(options?: RawAxiosRequestConfig) {
         return AiCatalogV1alpha1ApiFp(this.configuration).getAiMemoryCatalog(options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * Get one active model\'s parameter matrix, media limits and pricing unit.
+     * @param {AiCatalogV1alpha1ApiGetAiModelCapabilityRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public getAiModelCapability(requestParameters: AiCatalogV1alpha1ApiGetAiModelCapabilityRequest, options?: RawAxiosRequestConfig) {
+        return AiCatalogV1alpha1ApiFp(this.configuration).getAiModelCapability(requestParameters.model, options).then((request) => request(this.axios, this.basePath));
     }
 
     /**

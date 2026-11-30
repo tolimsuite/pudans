@@ -123,6 +123,55 @@ tasks.register('validateOpenApiDocs') {
             assert responseSchema.items?.getAt('$ref')?.endsWith("/${schema}") :
                     "AI list response schema mismatch for ${path}; expected ${schema}"
         }
+        def capabilityPath = parsed['apis_api_v1alpha1.json']
+                .paths['/apis/api.pudans.tolim.cn/v1alpha1/catalogs/-/capabilities']
+        assert capabilityPath != null: 'API must expose one-model capability lookup'
+        def capabilityParameter = capabilityPath.get.parameters.find { it.name == 'model' }
+        assert capabilityParameter?.in == 'query' && capabilityParameter.required:
+                'AI model capability lookup must require a query model reference'
+        def capabilityResponse = capabilityPath.get.responses.default.content.'*/*'.schema
+        assert capabilityResponse?.getAt('$ref')?.endsWith('/AiModelCapability'):
+                'AI model capability lookup must document AiModelCapability'
+        def creationPaths = [
+                '/explore/-/feed',
+                '/explore/-/mine',
+                '/works/{name}',
+                '/works/{name}/archive',
+                '/works/{name}/category',
+                '/templates/-/draft',
+                '/templates/{name}/submit',
+                '/templates/{name}/archive',
+                '/templates/{name}/category',
+                '/templates/-/mine',
+                '/activities/-/create',
+                '/activities/{name}',
+                '/activities/{name}/archive',
+                '/activities/{name}/works',
+                '/activities/{name}/submission-queue',
+                '/activities/{name}/submission-queue/{submissionId}/approve',
+                '/activities/{name}/submission-queue/{submissionId}/reject',
+        ]
+        creationPaths.each { suffix ->
+            assert paths.any { it.endsWith(suffix) }: "API must expose ${suffix}"
+        }
+        def creationRequests = [
+                '/templates/-/draft'                                      : 'TemplateDraftRequest',
+                '/works/{name}/category'                                  : 'ContentCategoryRequest',
+                '/templates/{name}/category'                              : 'ContentCategoryRequest',
+                '/activities/-/create'                                    : 'ActivityUpsertRequest',
+                '/activities/{name}'                                      : 'ActivityUpsertRequest',
+                '/activities/{name}/submission-queue/{submissionId}/approve': 'ActivitySubmissionReviewRequest',
+                '/activities/{name}/submission-queue/{submissionId}/reject' : 'ActivitySubmissionReviewRequest',
+        ]
+        creationRequests.each { suffix, schema ->
+            def operation = parsed['apis_api_v1alpha1.json'].paths
+                    .find { path, value -> path.endsWith(suffix) }?.value
+                    ?.values()?.find { value -> value instanceof Map }
+            assert operation != null: "Missing documented operation for ${suffix}"
+            def requestSchema = operation.requestBody?.content?.'application/json'?.schema
+            assert requestSchema?.getAt('$ref')?.endsWith("/${schema}") :
+                    "Request schema mismatch for ${suffix}; expected ${schema}"
+        }
         assert !paths.any { it.contains('/systemconfigs/') }:
                 'Deprecated /systemconfigs routes must not be published'
     }

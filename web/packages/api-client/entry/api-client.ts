@@ -2,6 +2,7 @@ import axios, { type AxiosInstance } from "axios";
 import QueryString from "qs";
 
 import {
+    AgentProjectV1alpha1Api,
     AgentRunV1alpha1Api,
     AgentSessionV1alpha1Api,
     AiCatalogV1alpha1Api,
@@ -76,6 +77,7 @@ export function createApiClient(axiosInstance: AxiosInstance = defaultAxiosInsta
     const baseURL = axiosInstance.defaults.baseURL ?? "";
 
     return {
+        agentProject: new AgentProjectV1alpha1Api(undefined, baseURL, axiosInstance),
         agentRun: new AgentRunV1alpha1Api(undefined, baseURL, axiosInstance),
         agentSession: new AgentSessionV1alpha1Api(undefined, baseURL, axiosInstance),
         aiCatalog: new AiCatalogV1alpha1Api(undefined, baseURL, axiosInstance),
