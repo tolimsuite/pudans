@@ -66,7 +66,13 @@ export function ConversationThread({
             initializedSessionRef.current = activeSessionId;
             nearBottomRef.current = true;
             prependHeightRef.current = null;
-            return;
+            const frame = requestAnimationFrame(() => {
+                if (nearBottomRef.current) {
+                    element.scrollTop = element.scrollHeight;
+                }
+            });
+
+            return () => cancelAnimationFrame(frame);
         }
         if (prependHeightRef.current !== null) {
             element.scrollTop += element.scrollHeight - prependHeightRef.current;
@@ -75,6 +81,13 @@ export function ConversationThread({
         }
         if (nearBottomRef.current) {
             element.scrollTop = element.scrollHeight;
+            const frame = requestAnimationFrame(() => {
+                if (nearBottomRef.current) {
+                    element.scrollTop = element.scrollHeight;
+                }
+            });
+
+            return () => cancelAnimationFrame(frame);
         }
     }, [activeSessionId, messages.length, streamSignature]);
 

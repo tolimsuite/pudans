@@ -2,18 +2,34 @@
 
 import { useRef, useState } from "react";
 
-import { ToolsIcon } from "tdesign-icons-react";
-import { MessagePlugin } from "tdesign-react";
+import { RadioGroup, Tag } from "tdesign-react";
+
+import { DemoBadge } from "@/demo/components/demo-badge";
 
 import { AiToolCard } from "./components/ai-tool-card";
-import { AI_TOOL_CATEGORIES, AI_TOOL_GROUPS, type AiToolCategory, CATEGORY_GROUPS } from "./composables/_ai-tools";
+import { AiToolDrawer } from "./components/ai-tool-drawer";
+import { AI_TOOLS, AI_TOOL_CATEGORIES, type AiTool, type AiToolCategory } from "./composables/_ai-tool-catalog";
 import styles from "./styles/ai-tools.module.css";
+
+const CATEGORY_OPTIONS = AI_TOOL_CATEGORIES.map((category) => ({ label: category, value: category }));
+
+function matchesCategory(tool: AiTool, category: AiToolCategory): boolean {
+    if (category === "全部") {
+        return true;
+    }
+
+    if (category === "精选") {
+        return tool.featured;
+    }
+
+    return tool.category === category;
+}
 
 export function AiToolsView() {
     const [activeCategory, setActiveCategory] = useState<AiToolCategory>(AI_TOOL_CATEGORIES[0]);
+    const [selectedTool, setSelectedTool] = useState<AiTool>();
     const scrollerRef = useRef<HTMLDivElement>(null);
-    const visibleGroupKeys = CATEGORY_GROUPS[activeCategory];
-    const visibleGroups = AI_TOOL_GROUPS.filter((group) => visibleGroupKeys.includes(group.key));
+    const visibleTools = AI_TOOLS.filter((tool) => matchesCategory(tool, activeCategory));
 
     const selectCategory = (category: AiToolCategory) => {
         setActiveCategory(category);
@@ -25,62 +41,55 @@ export function AiToolsView() {
             <div className={styles.scroller} ref={scrollerRef}>
                 <div className={styles.content}>
                     <header className={styles.hero}>
+                        <div className={styles.heroMeta}>
+                            <DemoBadge />
+                            <span className={styles.heroNote}>本地演示目录 · 生成结果仅用于界面演示</span>
+                        </div>
                         <h1 className={styles.title} id="ai-tools-page-title">
                             创作所需 一应俱全
                         </h1>
-                        <div aria-label="AI 工具分类" className={styles.categories} role="group">
-                            {AI_TOOL_CATEGORIES.map((category) => {
-                                const active = category === activeCategory;
-
-                                return (
-                                    <button
-                                        aria-pressed={active}
-                                        className={`${styles.category} ${active ? styles.categoryActive : ""}`}
-                                        key={category}
-                                        onClick={() => selectCategory(category)}
-                                        type="button"
-                                    >
-                                        {category}
-                                    </button>
-                                );
-                            })}
+                        <p className={styles.subtitle}>
+                            选择工具体验模拟创作流程；所有结果均为演示，不会调用真实模型。
+                        </p>
+                        <div className={styles.categoryBar}>
+                            <RadioGroup
+                                className={styles.categories}
+                                onChange={(value) => selectCategory(value as AiToolCategory)}
+                                options={CATEGORY_OPTIONS}
+                                theme="button"
+                                value={activeCategory}
+                                variant="default-filled"
+                            />
                         </div>
                     </header>
 
-                    {visibleGroups.length > 0 ? (
-                        <div className={styles.groups}>
-                            {visibleGroups.map((group) => (
-                                <section aria-labelledby={`ai-tool-group-${group.key}`} key={group.key}>
-                                    <div className={styles.groupHeading}>
-                                        <h2 id={`ai-tool-group-${group.key}`}>{group.title}</h2>
-                                        <span>接口待接入</span>
-                                    </div>
-                                    <div className={styles.grid}>
-                                        {group.tools.map((tool) => (
-                                            <AiToolCard
-                                                coverTone={tool.coverTone}
-                                                description={tool.description}
-                                                icon={tool.icon}
-                                                key={tool.id}
-                                                onSelect={() => void MessagePlugin.info(`${tool.title}接口待接入`)}
-                                                title={tool.title}
-                                            />
-                                        ))}
-                                    </div>
-                                </section>
+                    <section aria-labelledby="ai-tools-results-title" className={styles.results}>
+                        <div className={styles.resultsHeader}>
+                            <h2 className={styles.resultsTitle} id="ai-tools-results-title">
+                                {activeCategory === "全部" ? "全部工具" : activeCategory}
+                            </h2>
+                            <Tag size="small" variant="outline">
+                                {visibleTools.length} 个工具
+                            </Tag>
+                        </div>
+                        <div className={styles.grid}>
+                            {visibleTools.map((tool) => (
+                                <AiToolCard
+                                    badge={tool.badge}
+                                    category={tool.category}
+                                    cover={tool.cover}
+                                    description={tool.description}
+                                    key={tool.id}
+                                    onSelect={() => setSelectedTool(tool)}
+                                    title={tool.title}
+                                />
                             ))}
                         </div>
-                    ) : (
-                        <div className={styles.empty} role="status">
-                            <span className={styles.emptyIcon}>
-                                <ToolsIcon size={24} />
-                            </span>
-                            <strong>{activeCategory}工具接口待接入</strong>
-                            <span>接口接入后将在这里展示对应工具。</span>
-                        </div>
-                    )}
+                    </section>
                 </div>
             </div>
+
+            {selectedTool ? <AiToolDrawer onClose={() => setSelectedTool(undefined)} tool={selectedTool} /> : null}
         </section>
     );
 }

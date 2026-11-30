@@ -1,10 +1,12 @@
 "use client";
 
+import { useState } from "react";
+
 import { usePathname, useSearchParams } from "next/navigation";
 
 import { config } from "@fortawesome/fontawesome-svg-core";
 import { faFolder } from "@fortawesome/free-regular-svg-icons";
-import { faEllipsis, faPlus } from "@fortawesome/free-solid-svg-icons";
+import { faChevronDown, faChevronRight, faEllipsis, faPlus } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { GraphicDesignTwo } from "@icon-park/react";
 import { useQuery } from "@tanstack/react-query";
@@ -16,6 +18,7 @@ import type { AppShellSidebarProps } from "@/components/layouts";
 import { SIDE_NAVIGATION_ID } from "@/components/layouts/app-shell-types";
 import { consoleErrorMessage } from "@/modules/_workspace/_console/composables/_errors";
 import {
+    INDEX_ACTIVE_SESSION_PARAM,
     INDEX_LEGACY_PAGE_PARAM,
     INDEX_NAV_GROUP,
     INDEX_PAGE_KEYS,
@@ -26,9 +29,12 @@ import {
 } from "@/routes/(_workspace)/(_index)/paths";
 
 import {
+    CONVERSATION_PROJECTS_QUERY_KEY,
     CONVERSATION_SESSIONS_QUERY_KEY,
     CONVERSATION_SUMMARY_QUERY_KEY,
+    type ConversationSession,
     getMyConversationSummary,
+    listMyConversationProjects,
     listMyConversationSessions,
 } from "../composables/_conversation";
 import { conversationSidebarTime } from "./conversation/conversation-utils";
@@ -48,22 +54,76 @@ export function IndexSidebar({ collapsed, isDark, onNavigate }: AppShellSidebarP
         searchParams.get(INDEX_LEGACY_PAGE_PARAM),
     );
     const openSessionIds = activePage === INDEX_PAGE_KEYS.conversation ? searchParams.getAll(INDEX_SESSION_PARAM) : [];
-    const activeSessionId = openSessionIds[0];
+    const requestedActiveSessionId = searchParams.get(INDEX_ACTIVE_SESSION_PARAM);
+    const activeSessionId =
+        requestedActiveSessionId && openSessionIds.includes(requestedActiveSessionId)
+            ? requestedActiveSessionId
+            : openSessionIds[0];
     const sessionsQuery = useQuery({
-        queryFn: () => listMyConversationSessions(20),
+        queryFn: () => listMyConversationSessions(100),
         queryKey: CONVERSATION_SESSIONS_QUERY_KEY,
+    });
+    const projectsQuery = useQuery({
+        queryFn: () => listMyConversationProjects(100),
+        queryKey: CONVERSATION_PROJECTS_QUERY_KEY,
     });
     const summaryQuery = useQuery({
         queryFn: getMyConversationSummary,
         queryKey: CONVERSATION_SUMMARY_QUERY_KEY,
     });
     const sessions = sessionsQuery.data ?? [];
+    const projects = projectsQuery.data ?? [];
     const sessionCount = summaryQuery.data?.total ?? sessions.length;
+    const [collapsedProjectIds, setCollapsedProjectIds] = useState<Set<string>>(new Set());
+    const projectIds = new Set(projects.map((project) => project.id));
+    const projectGroups = projects.map((project) => ({
+        project,
+        sessions: sessions.filter((session) => session.projectId === project.id),
+    }));
+    const standaloneSessions = sessions.filter((session) => !session.projectId || !projectIds.has(session.projectId));
+    const loading = sessionsQuery.isPending || projectsQuery.isPending;
+    const loadError = sessionsQuery.error ?? projectsQuery.error;
 
     const openConversation = (sessionId?: string) => {
-        const ids = sessionId ? [sessionId, ...openSessionIds.filter((id) => id !== sessionId)] : openSessionIds;
+        const ids = sessionId && !openSessionIds.includes(sessionId) ? [...openSessionIds, sessionId] : openSessionIds;
 
-        onNavigate(indexPageHref(INDEX_PAGE_KEYS.conversation, ids));
+        onNavigate(indexPageHref(INDEX_PAGE_KEYS.conversation, ids, undefined, sessionId ?? activeSessionId));
+    };
+
+    const toggleProject = (projectId: string) => {
+        setCollapsedProjectIds((current) => {
+            const next = new Set(current);
+
+            if (next.has(projectId)) {
+                next.delete(projectId);
+            } else {
+                next.add(projectId);
+            }
+
+            return next;
+        });
+    };
+
+    const renderSession = (session: ConversationSession) => {
+        const active = activePage === INDEX_PAGE_KEYS.conversation && activeSessionId === session.id;
+
+        return (
+            <button
+                aria-current={active ? "page" : undefined}
+                className={`index-sidebar__conversation-item ${
+                    active ? "index-sidebar__conversation-item--active" : ""
+                }`}
+                key={session.id}
+                onClick={() => openConversation(session.id)}
+                title={session.title || "未命名会话"}
+                type="button"
+            >
+                <span className="index-sidebar__conversation-title">{session.title?.trim() || "未命名会话"}</span>
+                <span className="index-sidebar__conversation-meta">
+                    {conversationSidebarTime(session.lastMessageAt ?? session.updatedAt)}
+                </span>
+            </button>
+        );
     };
 
     return (
@@ -140,62 +200,97 @@ export function IndexSidebar({ collapsed, isDark, onNavigate }: AppShellSidebarP
                         <button
                             aria-label="新建会话"
                             className="index-sidebar__conversation-add"
-                            onClick={() => onNavigate(indexPageHref(INDEX_PAGE_KEYS.conversation))}
+                            onClick={() => onNavigate(indexPageHref(INDEX_PAGE_KEYS.dans))}
                             title="新建会话"
                             type="button"
                         >
                             <FontAwesomeIcon icon={faPlus} />
                         </button>
                     </div>
-                    {sessionsQuery.isPending ? (
+                    {loading ? (
                         <div className="index-sidebar__conversation-list" aria-label="正在加载会话">
                             {[0, 1, 2].map((index) => (
                                 <Skeleton key={index} animation="gradient" theme="text" />
                             ))}
                         </div>
-                    ) : sessionsQuery.isError ? (
-                        <div className="index-sidebar__conversation-error">
-                            <span>{consoleErrorMessage(sessionsQuery.error)}</span>
-                            <Button onClick={() => void sessionsQuery.refetch()} size="small" variant="text">
-                                重试
-                            </Button>
-                        </div>
-                    ) : sessions.length === 0 ? (
-                        <div className="index-sidebar__conversation-empty">
-                            <ChatBubbleHistoryIcon className="text-[var(--td-text-color-placeholder)]" size={24} />
-                            <span className="mt-2 block text-sm text-[var(--td-text-color-secondary)]">暂无对话</span>
-                            <span className="mt-1 block text-xs text-[var(--td-text-color-placeholder)]">
-                                开始 AI 对话后会显示在这里
-                            </span>
-                        </div>
                     ) : (
-                        <div className="index-sidebar__conversation-list">
-                            {sessions.map((session) => (
-                                <button
-                                    aria-current={
-                                        activePage === INDEX_PAGE_KEYS.conversation && activeSessionId === session.id
-                                            ? "page"
-                                            : undefined
-                                    }
-                                    className={`index-sidebar__conversation-item ${
-                                        activePage === INDEX_PAGE_KEYS.conversation && activeSessionId === session.id
-                                            ? "index-sidebar__conversation-item--active"
-                                            : ""
-                                    }`}
-                                    key={session.id}
-                                    onClick={() => openConversation(session.id)}
-                                    title={session.title || "未命名会话"}
-                                    type="button"
-                                >
-                                    <span className="index-sidebar__conversation-title">
-                                        {session.title?.trim() || "未命名会话"}
-                                    </span>
-                                    <span className="index-sidebar__conversation-meta">
-                                        {conversationSidebarTime(session.lastMessageAt ?? session.updatedAt)}
-                                    </span>
-                                </button>
-                            ))}
-                        </div>
+                        <>
+                            {loadError ? (
+                                <div className="index-sidebar__conversation-error">
+                                    <span>{consoleErrorMessage(loadError)}</span>
+                                    <Button
+                                        onClick={() => {
+                                            void sessionsQuery.refetch();
+                                            void projectsQuery.refetch();
+                                        }}
+                                        size="small"
+                                        variant="text"
+                                    >
+                                        重试
+                                    </Button>
+                                </div>
+                            ) : null}
+                            {sessions.length === 0 && projects.length === 0 ? (
+                                loadError ? null : (
+                                    <div className="index-sidebar__conversation-empty">
+                                        <ChatBubbleHistoryIcon
+                                            className="text-[var(--td-text-color-placeholder)]"
+                                            size={24}
+                                        />
+                                        <span className="mt-2 block text-sm text-[var(--td-text-color-secondary)]">
+                                            暂无对话
+                                        </span>
+                                        <span className="mt-1 block text-xs text-[var(--td-text-color-placeholder)]">
+                                            开始 AI 对话后会显示在这里
+                                        </span>
+                                    </div>
+                                )
+                            ) : (
+                                <div className="index-sidebar__conversation-list">
+                                    {projectGroups.map(({ project, sessions: projectSessions }) => {
+                                        const collapsed = collapsedProjectIds.has(project.id);
+
+                                        return (
+                                            <div className="index-sidebar__project-group" key={project.id}>
+                                                <button
+                                                    aria-expanded={!collapsed}
+                                                    className="index-sidebar__project-header"
+                                                    onClick={() => toggleProject(project.id)}
+                                                    title={project.name?.trim() || "未命名项目"}
+                                                    type="button"
+                                                >
+                                                    <FontAwesomeIcon
+                                                        className="index-sidebar__project-chevron"
+                                                        icon={collapsed ? faChevronRight : faChevronDown}
+                                                    />
+                                                    <FontAwesomeIcon
+                                                        className="index-sidebar__project-icon"
+                                                        icon={faFolder}
+                                                    />
+                                                    <span className="index-sidebar__project-name">
+                                                        {project.name?.trim() || "未命名项目"}
+                                                    </span>
+                                                    <span className="index-sidebar__project-count">
+                                                        {projectSessions.length}
+                                                    </span>
+                                                </button>
+                                                {collapsed ? null : projectSessions.length > 0 ? (
+                                                    <div className="index-sidebar__project-sessions">
+                                                        {projectSessions.map(renderSession)}
+                                                    </div>
+                                                ) : (
+                                                    <span className="index-sidebar__project-empty">暂无会话</span>
+                                                )}
+                                            </div>
+                                        );
+                                    })}
+                                    {projects.length > 0 && standaloneSessions.length > 0 ? (
+                                        <span className="index-sidebar__conversation-section-label">普通对话</span>
+                                    ) : null}
+                                    {standaloneSessions.map(renderSession)}
+                                </div>
+                            )}
+                        </>
                     )}
                 </section>
             </div>

@@ -5,9 +5,9 @@
     min-width: 0;
     flex-direction: column;
     overflow: hidden;
-    border: 1px solid var(--td-component-stroke);
-    border-radius: var(--td-radius-large);
-    background: var(--td-bg-color-container);
+    border: 0;
+    border-radius: 0;
+    background: transparent;
 }
 
 .header {
@@ -17,7 +17,6 @@
     justify-content: space-between;
     flex: 0 0 auto;
     gap: 16px;
-    border-bottom: 1px solid var(--td-component-stroke);
     padding: 8px 16px;
 }
 
@@ -76,7 +75,6 @@
     flex: 0 0 auto;
     gap: 4px;
     overflow-x: auto;
-    border-bottom: 1px solid var(--td-component-stroke);
     padding: 5px 12px;
     scrollbar-width: none;
 }
@@ -91,7 +89,6 @@
     min-height: 32px;
     align-items: center;
     flex: 0 0 auto;
-    border: 1px solid transparent;
     border-radius: var(--td-radius-medium);
     background: transparent;
 }
@@ -101,7 +98,6 @@
 }
 
 .tabActive {
-    border-color: color-mix(in srgb, var(--td-brand-color) 20%, transparent);
     background: var(--td-brand-color-light);
 }
 
@@ -307,16 +303,16 @@
 }
 
 .composerDock {
+    display: flex;
     flex: 0 0 auto;
-    border-top: 1px solid var(--td-component-stroke);
-    background: color-mix(in srgb, var(--td-bg-color-container) 94%, var(--td-bg-color-page));
+    justify-content: center;
+    background: transparent;
     padding: 10px 24px 14px;
 }
 
 .composerInner {
     width: 100%;
     max-width: 900px;
-    margin: 0 auto;
 }
 
 .composerStatus {
@@ -335,20 +331,59 @@
 }
 
 .composerSurface {
-    border: 1px solid var(--td-component-stroke);
     border-radius: var(--td-radius-large);
-    background: var(--td-bg-color-container);
-    box-shadow: 0 2px 10px rgb(0 0 0 / 4%);
+    background: transparent;
+    box-shadow: none;
 }
 
 .composerSurface:focus-within {
-    border-color: var(--td-brand-color);
-    box-shadow: 0 0 0 2px var(--td-brand-color-light);
+    box-shadow: 0 0 0 1px var(--td-brand-color);
 }
 
 .composerSender {
+    --td-chat-input-actions-item-wh: 34px;
+    --td-chat-input-background: transparent;
+    --td-chat-input-box-shadow: none;
+    --td-chat-input-content-default-border: transparent;
+    --td-chat-input-font-size: 15px;
+    --td-chat-input-hover-border: transparent;
+    --td-chat-input-padding: 14px 16px 10px;
+    --td-chat-input-radius: 0;
+    --td-chat-input-shadow: none;
+    --td-chat-input-textarea-max-height: 180px;
     display: block;
     width: 100%;
+}
+
+.composerSender::part(t-chat__input__content) {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+}
+
+.composerSender::part(t-chat__input__footer) {
+    align-items: stretch;
+    margin-top: 6px;
+}
+
+.composerSender::part(t-chat__input__footer__left) {
+    width: 100%;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.composerSender::part(t-chat__input__footer__right) {
+    display: none;
+}
+
+.composerSender::part(t-chat__input__textarea__wrapper) {
+    padding-top: 2px;
+}
+
+.composerSender::part(t-textarea__inner) {
+    min-height: 30px;
+    padding-bottom: 4px;
 }
 
 .composerAttachments {
@@ -382,6 +417,13 @@
 
 .sendButton {
     min-width: 34px;
+}
+
+.messageActions {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding-top: 2px;
 }
 
 .activityPanel {
@@ -483,7 +525,6 @@
     .page {
         height: calc(100dvh - var(--app-shell-header-height) - 32px);
         min-height: 460px;
-        border-radius: var(--td-radius-medium);
     }
 
     .header {
