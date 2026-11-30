@@ -17,7 +17,7 @@ import reactor.core.publisher.Mono;
 public class TemplateRepository {
 
     private static final String FIND_SQL = """
-            SELECT id, owner_id, workspace_id, name, title, description, media_type,
+            SELECT id, owner_id, workspace_id, name, title, description, media_type, category_key,
                 prompt, settings_jsonb::text AS settings_json,
                 parameter_schema_jsonb::text AS parameter_schema_json, cover_asset_id,
                 tags_jsonb::text AS tags_json, metadata_jsonb::text AS metadata_json,
@@ -28,7 +28,7 @@ public class TemplateRepository {
             """;
 
     private static final String FEED_SQL = """
-            SELECT id, owner_id, workspace_id, name, title, description, media_type,
+            SELECT id, owner_id, workspace_id, name, title, description, media_type, category_key,
                 prompt, settings_jsonb::text AS settings_json,
                 parameter_schema_jsonb::text AS parameter_schema_json, cover_asset_id,
                 tags_jsonb::text AS tags_json, metadata_jsonb::text AS metadata_json,
@@ -45,6 +45,8 @@ public class TemplateRepository {
                     OR COALESCE(name, '') ILIKE :q ESCAPE '!')
                 AND (CAST(:cursorTime AS timestamptz) IS NULL
                     OR (published_at, id) < (CAST(:cursorTime AS timestamptz), CAST(:cursorId AS uuid)))
+                AND (CAST(:categoryKey AS varchar) IS NULL OR category_key = :categoryKey)
+                AND (CAST(:mediaType AS varchar) IS NULL OR media_type = :mediaType)
             ORDER BY published_at DESC, id DESC
             LIMIT :fetchLimit
             """;
@@ -56,7 +58,32 @@ public class TemplateRepository {
                    published_at = CAST(:publishedAt AS timestamptz),
                    updated_at = :updatedAt
              WHERE id = :id
-            RETURNING id, owner_id, workspace_id, name, title, description, media_type,
+            RETURNING id, owner_id, workspace_id, name, title, description, media_type, category_key,
+                prompt, settings_jsonb::text AS settings_json,
+                parameter_schema_jsonb::text AS parameter_schema_json, cover_asset_id,
+                tags_jsonb::text AS tags_json, metadata_jsonb::text AS metadata_json,
+                status, visibility, published_at,
+                created_at, updated_at
+            """;
+
+    private static final String REJECT_SQL = """
+            UPDATE creation_templates
+               SET status = :rejectedStatus,
+                   visibility = :privateVisibility,
+                   published_at = NULL,
+                   metadata_jsonb = CASE
+                       WHEN CAST(:reviewNote AS varchar) IS NULL
+                       THEN COALESCE(metadata_jsonb, '{}'::jsonb) - 'reviewNote'
+                       ELSE jsonb_set(
+                           COALESCE(metadata_jsonb, '{}'::jsonb),
+                           '{reviewNote}',
+                           to_jsonb(CAST(:reviewNote AS varchar)),
+                           true)
+                   END,
+                   updated_at = :updatedAt
+             WHERE id = :id
+               AND status = :submittedStatus
+            RETURNING id, owner_id, workspace_id, name, title, description, media_type, category_key,
                 prompt, settings_jsonb::text AS settings_json,
                 parameter_schema_jsonb::text AS parameter_schema_json, cover_asset_id,
                 tags_jsonb::text AS tags_json, metadata_jsonb::text AS metadata_json,
@@ -65,7 +92,7 @@ public class TemplateRepository {
             """;
 
     private static final String ALL_SQL = """
-            SELECT id, owner_id, workspace_id, name, title, description, media_type,
+            SELECT id, owner_id, workspace_id, name, title, description, media_type, category_key,
                 prompt, settings_jsonb::text AS settings_json,
                 parameter_schema_jsonb::text AS parameter_schema_json, cover_asset_id,
                 tags_jsonb::text AS tags_json, metadata_jsonb::text AS metadata_json,
@@ -77,10 +104,63 @@ public class TemplateRepository {
                     OR COALESCE(description, '') ILIKE :q ESCAPE '!'
                     OR COALESCE(prompt, '') ILIKE :q ESCAPE '!'
                     OR COALESCE(name, '') ILIKE :q ESCAPE '!')
+                AND (CAST(:status AS varchar) IS NULL OR status = :status)
                 AND (CAST(:cursorTime AS timestamptz) IS NULL
                     OR (updated_at, id) < (CAST(:cursorTime AS timestamptz), CAST(:cursorId AS uuid)))
+                AND (CAST(:categoryKey AS varchar) IS NULL OR category_key = :categoryKey)
+                AND (CAST(:mediaType AS varchar) IS NULL OR media_type = :mediaType)
             ORDER BY updated_at DESC, id DESC
             LIMIT :fetchLimit
+            """;
+
+    private static final String OWNED_SQL = """
+            SELECT id, owner_id, workspace_id, name, title, description, media_type, category_key,
+                prompt, settings_jsonb::text AS settings_json,
+                parameter_schema_jsonb::text AS parameter_schema_json, cover_asset_id,
+                tags_jsonb::text AS tags_json, metadata_jsonb::text AS metadata_json,
+                status, visibility, published_at,
+                created_at, updated_at
+            FROM creation_templates
+            WHERE owner_id = :ownerId
+                AND workspace_id = :workspaceId
+                AND (CAST(:status AS varchar) IS NULL OR status = :status)
+                AND (CAST(:cursorTime AS timestamptz) IS NULL
+                    OR (updated_at, id) < (CAST(:cursorTime AS timestamptz), CAST(:cursorId AS uuid)))
+                AND (CAST(:mediaType AS varchar) IS NULL OR media_type = :mediaType)
+            ORDER BY updated_at DESC, id DESC
+            LIMIT :fetchLimit
+            """;
+
+    private static final String INSERT_SQL = """
+            INSERT INTO creation_templates (
+                id, owner_id, workspace_id, name, title, description, media_type,
+                category_key, prompt, settings_jsonb, parameter_schema_jsonb, cover_asset_id,
+                tags_jsonb, metadata_jsonb, status, visibility, published_at,
+                created_at, updated_at)
+            VALUES (
+                :id, :ownerId, :workspaceId, :name, :title, :description, :mediaType,
+                :categoryKey, :prompt, CAST(:settings AS jsonb), CAST(:parameterSchema AS jsonb),
+                CAST(:coverAssetId AS uuid), CAST(:tags AS jsonb), CAST(:metadata AS jsonb),
+                :status, :visibility, CAST(:publishedAt AS timestamptz), :createdAt, :updatedAt)
+            RETURNING id, owner_id, workspace_id, name, title, description, media_type, category_key,
+                prompt, settings_jsonb::text AS settings_json,
+                parameter_schema_jsonb::text AS parameter_schema_json, cover_asset_id,
+                tags_jsonb::text AS tags_json, metadata_jsonb::text AS metadata_json,
+                status, visibility, published_at,
+                created_at, updated_at
+            """;
+
+    private static final String UPDATE_CATEGORY_SQL = """
+            UPDATE creation_templates
+               SET category_key = :categoryKey,
+                   updated_at = :updatedAt
+             WHERE id = :id
+            RETURNING id, owner_id, workspace_id, name, title, description, media_type, category_key,
+                prompt, settings_jsonb::text AS settings_json,
+                parameter_schema_jsonb::text AS parameter_schema_json, cover_asset_id,
+                tags_jsonb::text AS tags_json, metadata_jsonb::text AS metadata_json,
+                status, visibility, published_at,
+                created_at, updated_at
             """;
 
     private final DatabaseClient databaseClient;
@@ -93,8 +173,13 @@ public class TemplateRepository {
                 .one();
     }
 
+    // 公开模板流只展示审核通过且启用的模板。
     public Mono<List<Template>> feed(
-            String q, CreationCursor.Position cursor, int fetchLimit) {
+            String q,
+            String categoryKey,
+            String mediaType,
+            CreationCursor.Position cursor,
+            int fetchLimit) {
         var spec = databaseClient
                 .sql(FEED_SQL)
                 .bind("publishedStatus", CreationValues.CONTENT_STATUS_PUBLISHED)
@@ -110,6 +195,8 @@ public class TemplateRepository {
             spec = spec.bind("cursorTime", CreationRows.offset(cursor.sortTime()))
                     .bind("cursorId", cursor.id());
         }
+        spec = bindNullable(spec, "categoryKey", categoryKey, String.class);
+        spec = bindNullable(spec, "mediaType", mediaType, String.class);
         return spec.bind("fetchLimit", fetchLimit)
                 .map((row, metadata) -> map(row))
                 .all()
@@ -130,8 +217,28 @@ public class TemplateRepository {
                 .one();
     }
 
+    // 驳回写入审核意见并保留模板内容，便于作者修改后重提。
+    public Mono<Template> reject(UUID id, String reviewNote, Instant updatedAt) {
+        var spec = databaseClient
+                .sql(REJECT_SQL)
+                .bind("id", id)
+                .bind("rejectedStatus", CreationValues.CONTENT_STATUS_REJECTED)
+                .bind("privateVisibility", CreationValues.VISIBILITY_PRIVATE)
+                .bind("submittedStatus", CreationValues.CONTENT_STATUS_SUBMITTED);
+        spec = bindNullable(spec, "reviewNote", reviewNote, String.class);
+        return spec.bind("updatedAt", CreationRows.offset(updatedAt))
+                .map((row, metadata) -> map(row))
+                .one();
+    }
+
+    // 管理端全量视图包含待审与已驳回模板。
     public Mono<List<Template>> allFeed(
-            String q, CreationCursor.Position cursor, int fetchLimit) {
+            String q,
+            String categoryKey,
+            String mediaType,
+            String status,
+            CreationCursor.Position cursor,
+            int fetchLimit) {
         var spec = databaseClient.sql(ALL_SQL);
         var pattern = CreationRows.likePattern(q);
         spec = pattern == null ? spec.bindNull("q", String.class) : spec.bind("q", pattern);
@@ -141,10 +248,78 @@ public class TemplateRepository {
             spec = spec.bind("cursorTime", CreationRows.offset(cursor.sortTime()))
                     .bind("cursorId", cursor.id());
         }
+        spec = bindNullable(spec, "categoryKey", categoryKey, String.class);
+        spec = bindNullable(spec, "mediaType", mediaType, String.class);
+        spec = bindNullable(spec, "status", status, String.class);
         return spec.bind("fetchLimit", fetchLimit)
                 .map((row, metadata) -> map(row))
                 .all()
                 .collectList();
+    }
+
+    // 作者视图只返回自己创建的模板。
+    public Mono<List<Template>> ownedFeed(
+            String ownerId,
+            String workspaceId,
+            String mediaType,
+            String status,
+            CreationCursor.Position cursor,
+            int fetchLimit) {
+        var spec = databaseClient
+                .sql(OWNED_SQL)
+                .bind("ownerId", ownerId)
+                .bind("workspaceId", workspaceId);
+        if (cursor == null) {
+            spec = spec.bindNull("cursorTime", OffsetDateTime.class).bindNull("cursorId", UUID.class);
+        } else {
+            spec = spec.bind("cursorTime", CreationRows.offset(cursor.sortTime()))
+                    .bind("cursorId", cursor.id());
+        }
+        spec = bindNullable(spec, "mediaType", mediaType, String.class);
+        spec = bindNullable(spec, "status", status, String.class);
+        return spec.bind("fetchLimit", fetchLimit)
+                .map((row, metadata) -> map(row))
+                .all()
+                .collectList();
+    }
+
+    // 新建模板默认进入待审状态，由管理端推进。
+    public Mono<Template> insert(Template template) {
+        var spec = databaseClient
+                .sql(INSERT_SQL)
+                .bind("id", template.id())
+                .bind("ownerId", template.ownerId())
+                .bind("workspaceId", template.workspaceId())
+                .bind("name", template.name())
+                .bind("title", template.title());
+        spec = bindNullable(spec, "description", template.description(), String.class);
+        spec = spec.bind("mediaType", template.mediaType());
+        spec = bindNullable(spec, "categoryKey", template.categoryKey(), String.class);
+        spec = bindNullable(spec, "prompt", template.prompt(), String.class)
+                .bind("settings", CreationRows.jsonObject(template.settings()))
+                .bind("parameterSchema", CreationRows.jsonObject(template.parameterSchema()));
+        spec = bindNullable(spec, "coverAssetId", template.coverAssetId(), UUID.class);
+        spec = spec.bind("tags", CreationRows.jsonList(template.tags()))
+                .bind("metadata", CreationRows.jsonObject(template.metadata()))
+                .bind("status", template.status())
+                .bind("visibility", template.visibility());
+        spec = bindNullable(
+                spec, "publishedAt", CreationRows.offset(template.publishedAt()), OffsetDateTime.class);
+        return spec.bind("createdAt", CreationRows.offset(template.createdAt()))
+                .bind("updatedAt", CreationRows.offset(template.updatedAt()))
+                .map((row, metadata) -> map(row))
+                .one();
+    }
+
+    // 分类调整不影响审核状态。
+    public Mono<Template> updateCategory(UUID id, String categoryKey, Instant updatedAt) {
+        var spec = databaseClient
+                .sql(UPDATE_CATEGORY_SQL)
+                .bind("id", id);
+        spec = bindNullable(spec, "categoryKey", categoryKey, String.class);
+        return spec.bind("updatedAt", CreationRows.offset(updatedAt))
+                .map((row, metadata) -> map(row))
+                .one();
     }
 
     private static DatabaseClient.GenericExecuteSpec bindNullable(
@@ -152,6 +327,7 @@ public class TemplateRepository {
         return value == null ? spec.bindNull(name, type) : spec.bind(name, value);
     }
 
+    // 行映射集中处理可空字段，保持与查询列一致。
     private static Template map(Row row) {
         return new Template(
                 CreationRows.uuid(row, "id"),
@@ -161,6 +337,7 @@ public class TemplateRepository {
                 row.get("title", String.class),
                 row.get("description", String.class),
                 row.get("media_type", String.class),
+                row.get("category_key", String.class),
                 row.get("prompt", String.class),
                 CreationRows.objectMap(row.get("settings_json", String.class)),
                 CreationRows.objectMap(row.get("parameter_schema_json", String.class)),

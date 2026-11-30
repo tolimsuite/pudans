@@ -1,7 +1,9 @@
 package cn.tolim.pudans.infra.r2dbc.creation;
 
+import cn.tolim.pudans.contract.creation.CreationValues;
 import cn.tolim.pudans.contract.creation.ActivitySubmission;
 import io.r2dbc.spi.Row;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -39,6 +41,39 @@ public class ActivitySubmissionRepository {
             WHERE activity_id = :activityId
                 AND owner_id = :ownerId AND workspace_id = :workspaceId
             ORDER BY submitted_at DESC, id DESC
+            """;
+
+    private static final String FIND_ONE_SQL = """
+            SELECT id, activity_id, work_id, owner_id, workspace_id, status,
+                review_note, submitted_at, reviewed_at, created_at, updated_at
+            FROM activity_submissions
+            WHERE activity_id = :activityId AND id = :id
+            """;
+
+    private static final String LIST_ALL_SQL = """
+            SELECT id, activity_id, work_id, owner_id, workspace_id, status,
+                review_note, submitted_at, reviewed_at, created_at, updated_at
+            FROM activity_submissions
+            WHERE activity_id = :activityId
+                AND (CAST(:status AS varchar) IS NULL OR status = :status)
+                AND (CAST(:cursorTime AS timestamptz) IS NULL
+                    OR (submitted_at, id) <
+                        (CAST(:cursorTime AS timestamptz), CAST(:cursorId AS uuid)))
+            ORDER BY submitted_at DESC, id DESC
+            LIMIT :fetchLimit
+            """;
+
+    private static final String REVIEW_SQL = """
+            UPDATE activity_submissions
+               SET status = :status,
+                   review_note = :reviewNote,
+                   reviewed_at = :reviewedAt,
+                   updated_at = :updatedAt
+             WHERE activity_id = :activityId
+               AND id = :id
+               AND status = :submittedStatus
+            RETURNING id, activity_id, work_id, owner_id, workspace_id, status,
+                review_note, submitted_at, reviewed_at, created_at, updated_at
             """;
 
     private final DatabaseClient databaseClient;
@@ -82,6 +117,56 @@ public class ActivitySubmissionRepository {
                 .map((row, metadata) -> map(row))
                 .all()
                 .collectList();
+    }
+
+    // 审核详情需限定活动，防止跨活动读取他人投稿。
+    public Mono<ActivitySubmission> findById(UUID activityId, UUID id) {
+        return databaseClient
+                .sql(FIND_ONE_SQL)
+                .bind("activityId", activityId)
+                .bind("id", id)
+                .map((row, metadata) -> map(row))
+                .one();
+    }
+
+    // 管理端按活动汇总全部投稿，可按状态筛选。
+    public Mono<List<ActivitySubmission>> listAll(
+            UUID activityId,
+            String status,
+            CreationCursor.Position cursor,
+            int fetchLimit) {
+        var spec = databaseClient.sql(LIST_ALL_SQL).bind("activityId", activityId);
+        spec = bindNullable(spec, "status", status, String.class);
+        if (cursor == null) {
+            spec = spec.bindNull("cursorTime", OffsetDateTime.class).bindNull("cursorId", UUID.class);
+        } else {
+            spec = spec.bind("cursorTime", CreationRows.offset(cursor.sortTime()))
+                    .bind("cursorId", cursor.id());
+        }
+        return spec.bind("fetchLimit", fetchLimit)
+                .map((row, metadata) -> map(row))
+                .all()
+                .collectList();
+    }
+
+    // 审核一次性写入结论与备注，状态只允许从待审推进。
+    public Mono<ActivitySubmission> review(
+            UUID activityId,
+            UUID id,
+            String status,
+            String reviewNote,
+            Instant reviewedAt,
+            Instant updatedAt) {
+        var spec = databaseClient
+                .sql(REVIEW_SQL)
+                .bind("activityId", activityId)
+                .bind("id", id)
+                .bind("status", status)
+                .bind("submittedStatus", CreationValues.SUBMISSION_STATUS_SUBMITTED)
+                .bind("reviewedAt", CreationRows.offset(reviewedAt))
+                .bind("updatedAt", CreationRows.offset(updatedAt));
+        spec = bindNullable(spec, "reviewNote", reviewNote, String.class);
+        return spec.map((row, metadata) -> map(row)).one();
     }
 
     private static ActivitySubmission map(Row row) {

@@ -219,10 +219,15 @@ class AssetsTest {
 
     @Test
     void returnsTheExistingAssetWhenTheSameGenerationFileIsRegisteredAgain() {
-        var existing = asset(UUID.randomUUID(), "alice", "workspace-a", null, "file-1", NOW);
         var taskId = UUID.randomUUID();
+        var existing = taskAsset(UUID.randomUUID(), "alice", "workspace-a", "file-1", taskId);
         when(generationTasks.findById(taskId))
-                .thenReturn(Mono.just(generationTask(taskId, "alice", "workspace-a")));
+                .thenReturn(Mono.just(generationTask(
+                        taskId,
+                        "alice",
+                        "workspace-a",
+                        GenerationTask.Status.SUCCEEDED,
+                        List.of(existing.id()))));
         when(storageTransfer.getFile("file-1"))
                 .thenReturn(Mono.just(storageFile("alice", StorageFileState.ACTIVE)));
         when(assets.findByStorageFile("file-1", taskId, ALICE)).thenReturn(Mono.just(existing));
@@ -256,6 +261,229 @@ class AssetsTest {
 
         verifyNoInteractions(storageTransfer);
         verify(assets, never()).insert(any());
+    }
+
+    @Test
+    void rejectsAFileWhenTheGenerationTaskHasNotSucceeded() {
+        var taskId = UUID.randomUUID();
+        when(generationTasks.findById(taskId))
+                .thenReturn(Mono.just(generationTask(
+                        taskId,
+                        "alice",
+                        "workspace-a",
+                        GenerationTask.Status.ARCHIVING,
+                        List.of())));
+        var request = new AssetRegisterRequest(
+                "file-1", "image", "creation", taskId, null, null, null, "prompt",
+                Map.of(), "image/png", 42L, null, null, null, List.of(), Map.of());
+
+        StepVerifier.create(service.register(request, ALICE))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(409);
+                            assertThat(api.getCode()).isEqualTo("asset-generation-task-not-succeeded");
+                        }))
+                .verify();
+
+        verifyNoInteractions(storageTransfer);
+        verify(assets, never()).insert(any());
+    }
+
+    @Test
+    void hidesAGenerationTaskFromAnotherWorkspace() {
+        var taskId = UUID.randomUUID();
+        when(generationTasks.findById(taskId))
+                .thenReturn(Mono.just(generationTask(taskId, "alice", "workspace-b")));
+        var request = new AssetRegisterRequest(
+                "file-1", "image", "creation", taskId, null, null, null, "prompt",
+                Map.of(), "image/png", 42L, null, null, null, List.of(), Map.of());
+
+        StepVerifier.create(service.register(request, ALICE))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(404);
+                            assertThat(api.getCode()).isEqualTo("asset-generation-task-not-found");
+                        }))
+                .verify();
+
+        verifyNoInteractions(storageTransfer);
+        verify(assets, never()).insert(any());
+    }
+
+    @Test
+    void rejectsAGenerationTaskLinkForANonCreationSource() {
+        var taskId = UUID.randomUUID();
+        var request = new AssetRegisterRequest(
+                "file-1", "image", "upload", taskId, null, null, null, "prompt",
+                Map.of(), "image/png", 42L, null, null, null, List.of(), Map.of());
+
+        StepVerifier.create(service.register(request, ALICE))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(400);
+                            assertThat(api.getCode()).isEqualTo("asset-generation-task-source-invalid");
+                        }))
+                .verify();
+
+        verifyNoInteractions(generationTasks, storageTransfer);
+        verify(assets, never()).insert(any());
+    }
+
+    @Test
+    void rejectsAnUntrackedFileThatClaimsToBeATaskResult() {
+        var taskId = UUID.randomUUID();
+        when(generationTasks.findById(taskId))
+                .thenReturn(Mono.just(generationTask(
+                        taskId,
+                        "alice",
+                        "workspace-a",
+                        GenerationTask.Status.SUCCEEDED,
+                        List.of(UUID.randomUUID()))));
+        when(storageTransfer.getFile("file-1"))
+                .thenReturn(Mono.just(storageFile("alice", StorageFileState.ACTIVE)));
+        when(assets.findByStorageFile("file-1", taskId, ALICE)).thenReturn(Mono.empty());
+        var request = new AssetRegisterRequest(
+                "file-1", "image", "creation", taskId, null, null, null, "prompt",
+                Map.of(), "image/png", 42L, null, null, null, List.of(), Map.of());
+
+        StepVerifier.create(service.register(request, ALICE))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(400);
+                            assertThat(api.getCode()).isEqualTo("asset-generation-result-invalid");
+                        }))
+                .verify();
+
+        verify(assets, never()).insert(any());
+    }
+
+    @Test
+    void rejectsARegisteredFileWhoseAssetIsNotPartOfTheTaskResults() {
+        var taskId = UUID.randomUUID();
+        var existing = taskAsset(UUID.randomUUID(), "alice", "workspace-a", "file-1", taskId);
+        when(generationTasks.findById(taskId))
+                .thenReturn(Mono.just(generationTask(
+                        taskId,
+                        "alice",
+                        "workspace-a",
+                        GenerationTask.Status.SUCCEEDED,
+                        List.of(UUID.randomUUID()))));
+        when(storageTransfer.getFile("file-1"))
+                .thenReturn(Mono.just(storageFile("alice", StorageFileState.ACTIVE)));
+        when(assets.findByStorageFile("file-1", taskId, ALICE)).thenReturn(Mono.just(existing));
+        var request = new AssetRegisterRequest(
+                "file-1", "image", "creation", taskId, null, null, null, "prompt",
+                Map.of(), "image/png", 42L, null, null, null, List.of(), Map.of());
+
+        StepVerifier.create(service.register(request, ALICE))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api ->
+                                assertThat(api.getCode()).isEqualTo("asset-generation-result-invalid")))
+                .verify();
+
+        verify(assets, never()).insert(any());
+    }
+
+    @Test
+    void rejectsAKindThatDoesNotMatchTheStoredContentType() {
+        when(storageTransfer.getFile("file-1"))
+                .thenReturn(Mono.just(storageFile("alice", StorageFileState.ACTIVE)));
+        var request = new AssetRegisterRequest(
+                "file-1", "video", "upload", null, null, null, null, null,
+                Map.of(), "image/png", 42L, null, null, null, List.of(), Map.of());
+
+        StepVerifier.create(service.register(request, ALICE))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(400);
+                            assertThat(api.getCode()).isEqualTo("asset-kind-content-type-mismatch");
+                        }))
+                .verify();
+
+        verify(assets, never()).insert(any());
+    }
+
+    @Test
+    void rejectsMediaKindWithoutAStoredContentType() {
+        when(storageTransfer.getFile("file-1"))
+                .thenReturn(Mono.just(storageFile("alice", StorageFileState.ACTIVE, null, 42L, Map.of())));
+        var request = new AssetRegisterRequest(
+                "file-1", "image", "upload", null, null, null, null, null,
+                Map.of(), null, 42L, null, null, null, List.of(), Map.of());
+
+        StepVerifier.create(service.register(request, ALICE))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api ->
+                                assertThat(api.getCode()).isEqualTo("asset-kind-content-type-mismatch")))
+                .verify();
+
+        verify(assets, never()).insert(any());
+    }
+
+    @Test
+    void rejectsADocumentKindForAMediaFile() {
+        when(storageTransfer.getFile("file-1"))
+                .thenReturn(Mono.just(storageFile("alice", StorageFileState.ACTIVE)));
+        var request = new AssetRegisterRequest(
+                "file-1", "document", "upload", null, null, null, null, null,
+                Map.of(), "application/pdf", 42L, null, null, null, List.of(), Map.of());
+
+        StepVerifier.create(service.register(request, ALICE))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api ->
+                                assertThat(api.getCode()).isEqualTo("asset-kind-content-type-mismatch")))
+                .verify();
+
+        verify(assets, never()).insert(any());
+    }
+
+    @Test
+    void ignoresClientContentTypeAndSize() {
+        when(storageTransfer.getFile("file-1"))
+                .thenReturn(Mono.just(storageFile("alice", StorageFileState.ACTIVE, "image/png; charset=binary", 42L, Map.of())));
+        when(assets.findByStorageFile("file-1", null, ALICE)).thenReturn(Mono.empty());
+        when(assets.insert(any())).thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
+        var request = new AssetRegisterRequest(
+                "file-1", "image", "upload", null, null, null, null, null,
+                Map.of(), "video/mp4", 999L, 999, 999, 999L, List.of(), Map.of());
+
+        StepVerifier.create(service.register(request, ALICE))
+                .assertNext(asset -> {
+                    assertThat(asset.contentType()).isEqualTo("image/png");
+                    assertThat(asset.size()).isEqualTo(42L);
+                })
+                .verifyComplete();
+    }
+
+    @Test
+    void archivesATaskResultBeforeTheTaskSucceeds() {
+        var taskId = UUID.randomUUID();
+        when(generationTasks.findById(taskId))
+                .thenReturn(Mono.just(generationTask(
+                        taskId,
+                        "alice",
+                        "workspace-a",
+                        GenerationTask.Status.ARCHIVING,
+                        List.of())));
+        when(storageTransfer.getFile("file-1")).thenReturn(Mono.just(storageFile(
+                "alice",
+                StorageFileState.ACTIVE,
+                "image/png",
+                42L,
+                Map.of("generationTaskId", taskId.toString()))));
+        when(assets.findByStorageFile("file-1", taskId, ALICE)).thenReturn(Mono.empty());
+        when(assets.insert(any())).thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
+        var request = new AssetRegisterRequest(
+                "file-1", "image", "creation", taskId, null, null, null, "prompt",
+                Map.of(), "image/png", 42L, null, null, null, List.of(), Map.of());
+
+        StepVerifier.create(service.registerArchived(request, ALICE))
+                .assertNext(asset -> {
+                    assertThat(asset.generationTaskId()).isEqualTo(taskId);
+                    assertThat(asset.contentType()).isEqualTo("image/png");
+                    assertThat(asset.size()).isEqualTo(42L);
+                })
+                .verifyComplete();
     }
 
     @Test
@@ -312,6 +540,15 @@ class AssetsTest {
     }
 
     private static StorageFile storageFile(String owner, StorageFileState state) {
+        return storageFile(owner, state, "image/png", 42L, Map.of());
+    }
+
+    private static StorageFile storageFile(
+            String owner,
+            StorageFileState state,
+            String contentType,
+            long size,
+            Map<String, String> attributes) {
         var file = new StorageFile();
         var metadata = new Metadata();
         metadata.setName("file-1");
@@ -320,10 +557,38 @@ class AssetsTest {
         spec.setOwner(owner);
         spec.setState(state);
         spec.setOriginalName("sample.png");
-        spec.setContentType("image/png");
-        spec.setSize(42L);
+        spec.setContentType(contentType);
+        spec.setSize(size);
+        spec.setAttributes(attributes);
         file.setSpec(spec);
         return file;
+    }
+
+    private static Asset taskAsset(
+            UUID id, String owner, String workspace, String storageFileId, UUID generationTaskId) {
+        return new Asset(
+                id,
+                owner,
+                workspace,
+                "image",
+                "creation",
+                storageFileId,
+                generationTaskId,
+                null,
+                "sample",
+                null,
+                "prompt",
+                Map.of("ratio", "1:1"),
+                "image/png",
+                42L,
+                1024,
+                768,
+                null,
+                List.of("cat"),
+                Map.of(),
+                CreationValues.ASSET_STATUS_ACTIVE,
+                NOW,
+                NOW);
     }
 
     private static Asset asset(
@@ -360,6 +625,16 @@ class AssetsTest {
 
     private static GenerationTask generationTask(
             UUID taskId, String owner, String workspace) {
+        return generationTask(
+                taskId, owner, workspace, GenerationTask.Status.SUCCEEDED, List.of());
+    }
+
+    private static GenerationTask generationTask(
+            UUID taskId,
+            String owner,
+            String workspace,
+            GenerationTask.Status status,
+            List<UUID> resultAssetIds) {
         return new GenerationTask(
                 taskId,
                 owner,
@@ -374,10 +649,10 @@ class AssetsTest {
                 "prompt",
                 Map.of(),
                 List.of(),
-                GenerationTask.Status.ARCHIVING,
+                status,
                 true,
                 "provider-task-1",
-                List.of(),
+                resultAssetIds.stream().map(UUID::toString).toList(),
                 null,
                 null,
                 null,

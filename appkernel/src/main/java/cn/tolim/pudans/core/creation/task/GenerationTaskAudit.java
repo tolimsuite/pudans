@@ -4,8 +4,10 @@ import cn.tolim.pudans.contract.audit.AuditRecord;
 import cn.tolim.pudans.contract.creation.GenerationTask;
 import cn.tolim.pudans.contract.creation.dto.GenerationTaskSummary;
 import cn.tolim.pudans.core.audit.AuditLog;
+import cn.tolim.pudans.infra.exception.ApiException;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.UUID;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
@@ -75,9 +77,77 @@ public class GenerationTaskAudit {
         auditLog.record(record);
     }
 
+    // 结算失败保留任务与预扣标识，供后台按稳定错误码对账。
+    public void settlementFailure(GenerationTask task, Throwable error) {
+        quotaFailure(
+                "GENERATION_TASK_SETTLEMENT_FAILURE",
+                "GenerationTask",
+                task.id().toString(),
+                task.id(),
+                task.ownerId(),
+                task.modelId(),
+                task.quotaReservationId(),
+                error);
+    }
+
+    // 释放失败保留任务与预扣标识，供后台按稳定错误码对账。
+    public void quotaReleaseFailure(GenerationTask task, Throwable error) {
+        quotaFailure(
+                "GENERATION_TASK_QUOTA_RELEASE_FAILURE",
+                "GenerationTask",
+                task.id().toString(),
+                task.id(),
+                task.ownerId(),
+                task.modelId(),
+                task.quotaReservationId(),
+                error);
+    }
+
+    // 无任务上下文时以预扣记录作为资源，不为审计反查数据库。
+    public void quotaReleaseFailure(UUID reservationId, Throwable error) {
+        quotaFailure(
+                "GENERATION_TASK_QUOTA_RELEASE_FAILURE",
+                "QuotaReservation",
+                reservationId.toString(),
+                null,
+                null,
+                null,
+                reservationId,
+                error);
+    }
+
+    // 预扣失败共用一套上下文，任务缺失时以预扣记录定位。
+    private void quotaFailure(
+            String operation,
+            String resourceType,
+            String resourceName,
+            UUID taskId,
+            String ownerId,
+            UUID modelId,
+            UUID quotaReservationId,
+            Throwable error) {
+        var record = auditLog.newRecord(resourceName, ownerId, operation);
+        record.setResourceType(resourceType);
+        record.setResourceName(resourceName);
+        record.setResult("FAILURE");
+        var context = new LinkedHashMap<String, Object>();
+        context.put("taskId", taskId);
+        context.put("quotaReservationId", quotaReservationId);
+        context.put("modelId", modelId);
+        if (error != null) {
+            context.put("errorType", error.getClass().getSimpleName());
+            if (error instanceof ApiException apiError) {
+                context.put("errorCode", apiError.getCode());
+            }
+        }
+        record.setContext(context);
+        auditLog.record(record);
+    }
+
     // 记录成功归档结果，不包含提示词和对象地址。
     public void completed(GenerationTask task, int storageFileCount, boolean assetsRegistered) {
-        var record = auditLog.newRecord(task.id().toString(), task.ownerId(), "GENERATION_TASK_COMPLETED");
+        var record = auditLog.newRecord(
+                task.id().toString(), task.ownerId(), "GENERATION_TASK_COMPLETED");
         record.setResourceType("GenerationTask");
         record.setResourceName(task.id().toString());
         record.setResult("SUCCESS");

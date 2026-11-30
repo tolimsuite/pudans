@@ -1,0 +1,27 @@
+package cn.tolim.pudans.core.creation.provider;
+
+import cn.tolim.pudans.contract.creation.CreationValues;
+import java.util.Map;
+import java.util.UUID;
+import reactor.core.publisher.Mono;
+
+public interface VoiceProviderGateway {
+
+    String QWEN_PROVIDER = CreationValues.VOICE_PROVIDER_QWEN;
+
+    String provider();
+
+    boolean configured();
+
+    Mono<CreatedVoice> create(VoiceRegistration registration);
+
+    record VoiceRegistration(
+            String name,
+            String kind,
+            UUID sourceAssetId,
+            String consentReference,
+            String designPrompt,
+            Map<String, Object> metadata) {}
+
+    record CreatedVoice(String providerModelId, String providerVoiceId) {}
+}

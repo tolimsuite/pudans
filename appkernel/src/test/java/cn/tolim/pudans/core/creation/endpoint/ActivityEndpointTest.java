@@ -3,20 +3,22 @@ package cn.tolim.pudans.core.creation.endpoint;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import cn.tolim.pudans.contract.creation.Activity;
 import cn.tolim.pudans.contract.creation.ActivitySubmission;
 import cn.tolim.pudans.contract.creation.CreationValues;
-import cn.tolim.pudans.contract.creation.Subject;
 import cn.tolim.pudans.contract.creation.dto.ActivityFeed;
 import cn.tolim.pudans.contract.creation.dto.ActivitySubmissionPage;
 import cn.tolim.pudans.contract.creation.dto.ActivitySubmissionRequest;
+import cn.tolim.pudans.contract.creation.dto.ActivitySubmissionReviewRequest;
+import cn.tolim.pudans.contract.creation.dto.ActivityUpsertRequest;
 import cn.tolim.pudans.contract.creation.dto.CreatorFollowResult;
-import cn.tolim.pudans.contract.creation.dto.SubjectPage;
+import cn.tolim.pudans.contract.creation.dto.WorkPage;
 import cn.tolim.pudans.core.creation.content.Activities;
 import cn.tolim.pudans.core.creation.content.Creators;
-import cn.tolim.pudans.core.creation.content.Subjects;
 import cn.tolim.pudans.infra.utils.ReactiveRequestIdentity;
 import cn.tolim.pudans.infra.utils.RequestIdentity;
 import java.time.Instant;
@@ -43,9 +45,6 @@ class ActivityEndpointTest {
     Activities activities;
 
     @Mock
-    Subjects subjects;
-
-    @Mock
     Creators creators;
 
     @Mock
@@ -58,32 +57,35 @@ class ActivityEndpointTest {
 
     @BeforeEach
     void setUp() {
-        var endpoint = new ActivityEndpoint(activities, subjects, creators, identity, audits);
+        var endpoint = new ActivityEndpoint(activities, creators, identity, audits);
         client = WebTestClient.bindToRouterFunction(endpoint.endpoint()).build();
+        lenient().when(audits.record(any(), any(), any(), any(), anyMap())).thenReturn(Mono.empty());
     }
 
     @Test
-    void listsEverySubjectForAdministrativeInspection() {
-        when(subjects.all(null, null))
-                .thenReturn(Mono.just(new SubjectPage(List.of(), null, 20, "暂无主体。", NOW)));
+    void listsEveryActivityForAdministrativeInspection() {
+        when(activities.allFeed(null, null, null, null, null))
+                .thenReturn(Mono.just(new ActivityFeed(List.of(), null, 20, "暂无活动。", NOW)));
 
         client.get()
-                .uri("/subjects/-/all")
+                .uri("/activities/-/all")
                 .exchange()
                 .expectStatus()
                 .isOk()
                 .expectBody()
                 .jsonPath("$.items")
-                .isArray();
+                .isArray()
+                .jsonPath("$.emptyState")
+                .isEqualTo("暂无活动。");
     }
 
     @Test
-    void listsEveryActivityForAdministrativeInspection() {
-        when(activities.allFeed(null, null, null))
+    void filtersAdministrativeActivitiesByStatus() {
+        when(activities.allFeed(null, null, "draft", null, null))
                 .thenReturn(Mono.just(new ActivityFeed(List.of(), null, 20, "暂无活动。", NOW)));
 
         client.get()
-                .uri("/activities/-/all")
+                .uri("/activities/-/all?status=draft")
                 .exchange()
                 .expectStatus()
                 .isOk()
@@ -105,8 +107,10 @@ class ActivityEndpointTest {
                 null,
                 null,
                 null,
+                null,
                 CreationValues.CONTENT_STATUS_DRAFT,
                 CreationValues.VISIBILITY_PRIVATE,
+                false,
                 null,
                 null,
                 NOW,
@@ -121,12 +125,15 @@ class ActivityEndpointTest {
                 .expectBody()
                 .jsonPath("$.id")
                 .isEqualTo(activity.id().toString());
+
+        verify(audits).record(
+                any(), eq("APPROVE_ACTIVITY"), eq("Activity"), eq(activity.id().toString()), anyMap());
     }
 
     @Test
     void returnsAnEmptyActivityFeedWithoutPublishedActivities() {
         when(identity.resolve(any())).thenReturn(Mono.just(ALICE));
-        when(activities.feed(ALICE, null, null, null))
+        when(activities.feed(ALICE, null, null, null, null))
                 .thenReturn(Mono.just(new ActivityFeed(List.of(), null, 20, "暂无公开活动。", NOW)));
 
         client.get()
@@ -139,6 +146,26 @@ class ActivityEndpointTest {
                 .isArray()
                 .jsonPath("$.emptyState")
                 .isEqualTo("暂无公开活动。");
+    }
+
+    @Test
+    void listsPublicWorksForAVisibleActivity() {
+        var activityId = UUID.randomUUID();
+        when(identity.resolve(any())).thenReturn(Mono.just(ALICE));
+        when(activities.works(ALICE, activityId, null, null))
+                .thenReturn(Mono.just(
+                        new WorkPage(List.of(), null, 20, "暂无公开作品。", NOW)));
+
+        client.get()
+                .uri("/activities/{id}/works", activityId)
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .jsonPath("$.items")
+                .isArray()
+                .jsonPath("$.emptyState")
+                .isEqualTo("暂无公开作品。");
     }
 
     @Test
@@ -180,6 +207,13 @@ class ActivityEndpointTest {
                 .isEqualTo(workId.toString())
                 .jsonPath("$.status")
                 .isEqualTo("submitted");
+
+        verify(audits).record(
+                any(),
+                eq("SUBMIT_ACTIVITY"),
+                eq("ActivitySubmission"),
+                eq(submission.id().toString()),
+                anyMap());
     }
 
     @Test
@@ -202,20 +236,176 @@ class ActivityEndpointTest {
     }
 
     @Test
-    void listsOnlyTheCurrentOwnersSubjects() {
-        var subject = subject(UUID.randomUUID());
+    void createsAnActivityAndRecordsAnAudit() {
+        var activityId = UUID.randomUUID();
+        var request = new ActivityUpsertRequest(
+                "官方活动",
+                null,
+                "image-design",
+                null,
+                null,
+                null,
+                true,
+                NOW.plusSeconds(3600),
+                NOW.plusSeconds(7200));
+        var activity = new Activity(
+                activityId,
+                "alice",
+                "workspace-a",
+                "官方活动",
+                null,
+                "image-design",
+                null,
+                null,
+                null,
+                CreationValues.CONTENT_STATUS_DRAFT,
+                CreationValues.VISIBILITY_PRIVATE,
+                true,
+                request.startsAt(),
+                request.endsAt(),
+                NOW,
+                NOW);
         when(identity.resolve(any())).thenReturn(Mono.just(ALICE));
-        when(subjects.mine(ALICE, null, null))
-                .thenReturn(Mono.just(new SubjectPage(List.of(subject), null, 20, null, NOW)));
+        when(activities.create(ALICE, request)).thenReturn(Mono.just(activity));
+
+        client.post()
+                .uri("/activities/-/create")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(request)
+                .exchange()
+                .expectStatus()
+                .isCreated()
+                .expectBody()
+                .jsonPath("$.id")
+                .isEqualTo(activityId.toString());
+
+        verify(audits).record(
+                any(), eq("CREATE_ACTIVITY"), eq("Activity"), eq(activityId.toString()), anyMap());
+    }
+
+    @Test
+    void updatesAnActivityWithTheResolvedIdentity() {
+        var activityId = UUID.randomUUID();
+        var request = new ActivityUpsertRequest(
+                "更新活动", null, null, null, null, null, true, null, null);
+        var activity = new Activity(
+                activityId,
+                "alice",
+                "workspace-a",
+                "更新活动",
+                null,
+                null,
+                null,
+                null,
+                null,
+                CreationValues.CONTENT_STATUS_DRAFT,
+                CreationValues.VISIBILITY_PRIVATE,
+                true,
+                null,
+                null,
+                NOW,
+                NOW);
+        when(identity.resolve(any())).thenReturn(Mono.just(ALICE));
+        when(activities.update(ALICE, activityId, request)).thenReturn(Mono.just(activity));
+
+        client.put()
+                .uri("/activities/{id}", activityId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(request)
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .jsonPath("$.title")
+                .isEqualTo("更新活动");
+
+        verify(audits).record(
+                any(), eq("UPDATE_ACTIVITY"), eq("Activity"), eq(activityId.toString()), anyMap());
+    }
+
+    @Test
+    void listsTheActivitySubmissionQueueForAdministrators() {
+        var activityId = UUID.randomUUID();
+        var submission = new ActivitySubmission(
+                UUID.randomUUID(),
+                activityId,
+                UUID.randomUUID(),
+                "alice",
+                "workspace-a",
+                CreationValues.SUBMISSION_STATUS_SUBMITTED,
+                null,
+                NOW,
+                null,
+                NOW,
+                NOW);
+        when(activities.submissions(activityId, "submitted", null, null))
+                .thenReturn(Mono.just(new ActivitySubmissionPage(
+                        List.of(submission), "next", 20, null)));
 
         client.get()
-                .uri("/subjects/-/mine")
+                .uri("/activities/{id}/submission-queue?status=submitted", activityId)
                 .exchange()
                 .expectStatus()
                 .isOk()
                 .expectBody()
                 .jsonPath("$.items[0].id")
-                .isEqualTo(subject.id().toString());
+                .isEqualTo(submission.id().toString())
+                .jsonPath("$.nextCursor")
+                .isEqualTo("next");
+    }
+
+    @Test
+    void reviewsASubmissionAndRecordsAnAudit() {
+        var activityId = UUID.randomUUID();
+        var submission = new ActivitySubmission(
+                UUID.randomUUID(),
+                activityId,
+                UUID.randomUUID(),
+                "alice",
+                "workspace-a",
+                CreationValues.SUBMISSION_STATUS_SUBMITTED,
+                null,
+                NOW,
+                null,
+                NOW,
+                NOW);
+        var approved = new ActivitySubmission(
+                submission.id(),
+                submission.activityId(),
+                submission.workId(),
+                submission.ownerId(),
+                submission.workspaceId(),
+                CreationValues.SUBMISSION_STATUS_APPROVED,
+                "通过",
+                submission.submittedAt(),
+                NOW,
+                submission.createdAt(),
+                NOW);
+        var request = new ActivitySubmissionReviewRequest("通过");
+        when(activities.reviewSubmission(
+                        activityId,
+                        submission.id(),
+                        CreationValues.SUBMISSION_STATUS_APPROVED,
+                        request))
+                .thenReturn(Mono.just(approved));
+
+        client.post()
+                .uri("/activities/{id}/submission-queue/{submissionId}/approve", activityId, submission.id())
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(request)
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .jsonPath("$.status")
+                .isEqualTo("approved");
+
+        verify(audits).record(
+                any(),
+                eq("APPROVE_ACTIVITY_SUBMISSION"),
+                eq("ActivitySubmission"),
+                eq(submission.id().toString()),
+                anyMap());
     }
 
     @Test
@@ -244,20 +434,4 @@ class ActivityEndpointTest {
                 .isEqualTo(12);
     }
 
-    private static Subject subject(UUID id) {
-        return new Subject(
-                id,
-                "alice",
-                "workspace-a",
-                "subject",
-                "description",
-                "character",
-                null,
-                List.of(),
-                Map.of(),
-                "active",
-                CreationValues.VISIBILITY_PRIVATE,
-                NOW,
-                NOW);
-    }
 }

@@ -7,6 +7,7 @@ import static org.springdoc.core.fn.builders.schema.Builder.schemaBuilder;
 
 import cn.tolim.pudans.contract.creation.dto.GenerationTaskEvent;
 import cn.tolim.pudans.contract.creation.dto.GenerationTaskPage;
+import cn.tolim.pudans.contract.creation.dto.GenerationTaskQuote;
 import cn.tolim.pudans.contract.creation.dto.GenerationTaskResultView;
 import cn.tolim.pudans.contract.creation.dto.GenerationTaskStartRequest;
 import cn.tolim.pudans.contract.creation.dto.GenerationTaskStatusView;
@@ -70,6 +71,16 @@ public class GenerationTaskEndpoint implements CustomEndpoint {
                                         .mediaType(MediaType.APPLICATION_JSON_VALUE)
                                         .schema(schemaBuilder().implementation(GenerationTaskStartRequest.class))))
                         .response(responseBuilder().implementation(GenerationTaskSummary.class)))
+                .POST("/generationtasks/-/quote", this::quote, builder -> builder
+                        .operationId("quoteGenerationTask")
+                        .description("Validate a media generation request and quote its cost without creating a task.")
+                        .tag(TAG)
+                        .requestBody(requestBodyBuilder()
+                                .required(true)
+                                .content(contentBuilder()
+                                        .mediaType(MediaType.APPLICATION_JSON_VALUE)
+                                        .schema(schemaBuilder().implementation(GenerationTaskStartRequest.class))))
+                        .response(responseBuilder().implementation(GenerationTaskQuote.class)))
                 .GET("/generationtasks/-/mine", this::mine, builder -> builder
                         .operationId("listGenerationTasks")
                         .description("List generation tasks owned by the current user and workspace.")
@@ -115,14 +126,27 @@ public class GenerationTaskEndpoint implements CustomEndpoint {
                 .build();
     }
 
+    // 启动前拒绝客户端自带预扣标识，幂等键从请求头透传。
     private Mono<ServerResponse> start(ServerRequest request) {
         return request
                 .bodyToMono(GenerationTaskStartRequest.class)
                 .switchIfEmpty(Mono.error(new ServerWebInputException("请求体不能为空。")))
-                .flatMap(body -> identity.resolve(request).flatMap(owner -> tasks.start(
-                        owner,
-                        body,
-                        request.headers().firstHeader(IDEMPOTENCY_HEADER))))
+                .flatMap(body -> {
+                    if (body.quotaReservationId() != null) {
+                        return Mono.error(new ApiException(
+                                HttpStatus.BAD_REQUEST,
+                                "generation-quota-reservation-forbidden",
+                                "生成任务预扣由服务端创建，客户端不能指定预扣标识。"));
+                    }
+                    return identity
+                            .resolve(request)
+                            .zipWith(identity.roles())
+                            .flatMap(identity -> tasks.start(
+                                    identity.getT1(),
+                                    identity.getT2(),
+                                    body,
+                                    request.headers().firstHeader(IDEMPOTENCY_HEADER)));
+                })
                 .flatMap(result -> {
                     var extra = new LinkedHashMap<String, Object>();
                     extra.put("replayed", !result.created());
@@ -138,6 +162,23 @@ public class GenerationTaskEndpoint implements CustomEndpoint {
                 .flatMap(result -> ServerResponse.status(
                                 result.created() ? HttpStatus.CREATED : HttpStatus.OK)
                         .bodyValue(result.task()));
+    }
+
+    // 报价只计算不落库，预扣标识同样由服务端生成。
+    private Mono<ServerResponse> quote(ServerRequest request) {
+        return request
+                .bodyToMono(GenerationTaskStartRequest.class)
+                .switchIfEmpty(Mono.error(new ServerWebInputException("请求体不能为空。")))
+                .flatMap(body -> {
+                    if (body.quotaReservationId() != null) {
+                        return Mono.error(new ApiException(
+                                HttpStatus.BAD_REQUEST,
+                                "generation-quota-reservation-forbidden",
+                                "生成任务预扣由服务端创建，客户端不能指定预扣标识。"));
+                    }
+                    return identity.resolve(request).flatMap(owner -> tasks.quote(owner, body));
+                })
+                .flatMap(view -> ServerResponse.ok().bodyValue(view));
     }
 
     private Mono<ServerResponse> mine(ServerRequest request) {
@@ -236,12 +277,15 @@ public class GenerationTaskEndpoint implements CustomEndpoint {
         });
     }
 
+    // 重试前校验角色，避免普通用户重跑他人任务。
     private Mono<ServerResponse> retry(ServerRequest request) {
         return Mono.defer(() -> {
             var taskId = uuidPath(request);
             return identity
                     .resolve(request)
-                    .flatMap(owner -> tasks.retry(owner, taskId))
+                    .zipWith(identity.roles())
+                    .flatMap(identity -> tasks.retry(
+                            identity.getT1(), identity.getT2(), taskId))
                     .flatMap(task -> audits
                             .record(
                                     request.exchange(),

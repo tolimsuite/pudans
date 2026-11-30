@@ -1,27 +1,40 @@
 package cn.tolim.pudans.core.creation.task;
 
+import cn.tolim.pudans.contract.ai.AiQuotaReservation;
+import cn.tolim.pudans.contract.creation.CreationValues;
 import cn.tolim.pudans.contract.creation.GenerationTask;
+import cn.tolim.pudans.contract.creation.VoiceProfile;
 import cn.tolim.pudans.contract.creation.dto.GenerationTaskAttemptView;
 import cn.tolim.pudans.contract.creation.dto.GenerationTaskPage;
+import cn.tolim.pudans.contract.creation.dto.GenerationTaskQuote;
 import cn.tolim.pudans.contract.creation.dto.GenerationTaskResultView;
 import cn.tolim.pudans.contract.creation.dto.GenerationTaskStartRequest;
 import cn.tolim.pudans.contract.creation.dto.GenerationTaskStatusView;
 import cn.tolim.pudans.contract.creation.dto.GenerationTaskSummary;
 import cn.tolim.pudans.contract.storage.StorageFile;
 import cn.tolim.pudans.contract.storage.StorageFileState;
+import cn.tolim.pudans.core.ai.quota.AiPricing;
+import cn.tolim.pudans.core.ai.quota.AiQuotas;
+import cn.tolim.pudans.core.creation.content.Voices;
 import cn.tolim.pudans.core.creation.provider.GenerationModelCatalog;
 import cn.tolim.pudans.core.creation.provider.GenerationModelProfile;
+import cn.tolim.pudans.core.creation.provider.GenerationParameterSchema;
 import cn.tolim.pudans.core.creation.provider.MediaGenerationGateway;
 import cn.tolim.pudans.core.creation.provider.MediaGenerationGateways;
 import cn.tolim.pudans.core.storage.FileRecords;
 import cn.tolim.pudans.core.storage.StorageFileQuery;
 import cn.tolim.pudans.infra.exception.ApiException;
+import cn.tolim.pudans.infra.r2dbc.agent.AgentRunRepository;
+import cn.tolim.pudans.infra.r2dbc.agent.AgentSessionRepository;
+import cn.tolim.pudans.infra.r2dbc.creation.AssetRepository;
 import cn.tolim.pudans.infra.r2dbc.creation.GenerationTaskStore;
 import cn.tolim.pudans.infra.utils.Digests;
 import cn.tolim.pudans.infra.utils.RequestIdentity;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -45,11 +58,41 @@ import reactor.core.scheduler.Schedulers;
 @RequiredArgsConstructor
 public class GenerationTasks {
 
+    private static final BigDecimal ONE = BigDecimal.ONE;
+
+    private static final String UNIT_REQUEST = "request";
+
+    private static final String UNIT_IMAGE = "image";
+
+    private static final String UNIT_VIDEO_SECOND = "video_second";
+
+    private static final String UNIT_AUDIO_SECOND = "audio_second";
+
+    private static final String UNIT_TTS_CHARACTER = "tts_character";
+
+    private static final String CURRENCY_CREDITS = "credits";
+
+    private static final String SETTING_DURATION = "duration";
+
+    private static final String SETTING_QUANTITY = "quantity";
+
+    private static final String SETTING_N = "n";
+
+    private static final String SETTING_RATE = "rate";
+
     private static final Set<GenerationTask.Status> CANCELLABLE = Set.of(
             GenerationTask.Status.QUEUED,
             GenerationTask.Status.RETRY_QUEUED,
             GenerationTask.Status.DISPATCHING,
             GenerationTask.Status.PROVIDER_RUNNING);
+
+    private static final Set<GenerationTask.Operation> VIDEO_MODES = Set.of(
+            GenerationTask.Operation.TEXT,
+            GenerationTask.Operation.REFERENCE,
+            GenerationTask.Operation.FRAME,
+            GenerationTask.Operation.EDIT,
+            GenerationTask.Operation.MOTION,
+            GenerationTask.Operation.CONTINUE);
 
     private static final int RESULT_PAGE_SIZE = 100;
 
@@ -80,6 +123,20 @@ public class GenerationTasks {
 
     private final FileRecords fileRecords;
 
+    private final AiPricing pricing;
+
+    private final AiQuotas quotas;
+
+    private final AssetRepository assets;
+
+    private final Voices voices;
+
+    private final GenerationTaskAudit audit;
+
+    private final AgentSessionRepository agentSessions;
+
+    private final AgentRunRepository agentRuns;
+
     private Clock clock = Clock.systemUTC();
 
     public record StartResult(GenerationTaskSummary task, boolean created) {}
@@ -87,12 +144,25 @@ public class GenerationTasks {
     // 创建任务前先由模型目录校验模型能力与 settings schema。
     public Mono<StartResult> start(
             RequestIdentity identity, GenerationTaskStartRequest request, String idempotencyKey) {
+        return start(identity, Set.of(), request, idempotencyKey);
+    }
+
+    // 生成任务由服务端重新报价并预占，HTTP 与内部调用都不信任请求携带的预扣标识。
+    public Mono<StartResult> start(
+            RequestIdentity identity,
+            Collection<String> roles,
+            GenerationTaskStartRequest request,
+            String idempotencyKey) {
         var idempotencyError = validateIdempotency(idempotencyKey);
         if (idempotencyError != null) {
             return Mono.error(idempotencyError);
         }
         if (request == null) {
             return Mono.error(requestRequired());
+        }
+        var reservationError = validateClientReservation(request);
+        if (reservationError != null) {
+            return Mono.error(reservationError);
         }
         var scopedKey = scopedIdempotencyKey(identity, idempotencyKey);
         return store.findByIdempotencyKey(scopedKey)
@@ -103,48 +173,145 @@ public class GenerationTasks {
                                 HttpStatus.CONFLICT,
                                 "generation-idempotency-key-conflict",
                                 "幂等键已被其他归属使用。")))
-                .switchIfEmpty(Mono.defer(() -> {
-                    var validation = validateStart(request);
-                    if (validation != null) {
-                        return Mono.error(validation);
-                    }
-                    var mediaType = GenerationTask.MediaType.fromCode(request.mediaType());
-                    var operation = GenerationTask.Operation.fromCode(request.operation());
-                    var catalog = catalogs.getIfAvailable();
-                    if (catalog == null) {
-                        return Mono.error(catalogMissing());
-                    }
-                    return catalog.resolve(request.modelId())
-                            .switchIfEmpty(Mono.error(modelMissing()))
-                            .flatMap(profile -> {
-                                if (!profile.mediaTypes().contains(mediaType)
-                                        || !profile.operations().contains(operation)) {
-                                    return Mono.error(new ApiException(
-                                            HttpStatus.BAD_REQUEST,
-                                            "generation-model-capability-unsupported",
-                                            "当前模型不支持该媒体类型或生成操作。"));
-                                }
-                                var gateway = gateways.find(profile.provider()).orElse(null);
-                                if (gateway == null) {
-                                    return Mono.error(providerMissing());
-                                }
-                                return catalog
-                                        .validate(
-                                                profile,
-                                                mediaType,
-                                                operation,
-                                                request.prompt(),
-                                                settings(request),
-                                                inputAssetIds(request))
-                                        .then(ensureParent(identity, request.parentTaskId()))
+                .switchIfEmpty(Mono.defer(() -> prepareQuote(identity, request)
+                        .flatMap(prepared -> reserve(
+                                        identity, roles, request, prepared.quote())
+                                .flatMap(reserved -> ensureParent(
+                                                identity, request.parentTaskId())
                                         .then(Mono.defer(() -> insert(
                                                 identity,
                                                 request,
                                                 scopedKey,
+                                                reserved.taskId(),
+                                                prepared.mediaType(),
+                                                prepared.operation(),
+                                                prepared.settings(),
+                                                reserved.reservation().id())))
+                                        .onErrorResume(error -> releaseQuietly(
+                                                        reserved.reservation().id())
+                                                .then(Mono.error(error)))))));
+    }
+
+    // 只读报价复用启动校验链，不落库也不预占，供前端确认积分。
+    public Mono<GenerationTaskQuote> quote(
+            RequestIdentity identity, GenerationTaskStartRequest request) {
+        if (request == null) {
+            return Mono.error(requestRequired());
+        }
+        return prepareQuote(identity, request)
+                .map(prepared -> quoteView(request, prepared));
+    }
+
+    // 启动与报价共用同一校验入口，避免两套规则漂移。
+    private Mono<PreparedQuote> prepareQuote(
+            RequestIdentity identity, GenerationTaskStartRequest request) {
+        var validation = validateStart(request);
+        if (validation != null) {
+            return Mono.error(validation);
+        }
+        return validateAgentScope(identity, request)
+                .then(Mono.defer(() -> resolveQuote(identity, request)));
+    }
+
+    // 报价只读目录与价格，不落库也不预占；模型能力不符直接拒绝。
+    private Mono<PreparedQuote> resolveQuote(
+            RequestIdentity identity, GenerationTaskStartRequest request) {
+        var mediaType = GenerationTask.MediaType.fromCode(request.mediaType());
+        var operation = GenerationTask.Operation.fromCode(request.operation());
+        var catalog = catalogs.getIfAvailable();
+        if (catalog == null) {
+            return Mono.error(catalogMissing());
+        }
+        return catalog.resolve(request.modelId(), mediaType)
+                .switchIfEmpty(Mono.error(modelMissing()))
+                .flatMap(profile -> {
+                    if (!profile.mediaTypes().contains(mediaType)) {
+                        return Mono.error(new ApiException(
+                                HttpStatus.BAD_REQUEST,
+                                "generation-model-media-type-unsupported",
+                                "当前模型不支持该媒体类型。"));
+                    }
+                    var rawSettings = settings(request);
+                    var normalizedSettings = catalog.normalize(profile, mediaType, rawSettings);
+                    return catalog
+                            .validate(
+                                    profile,
+                                    mediaType,
+                                    operation,
+                                    request.prompt(),
+                                    normalizedSettings,
+                                    inputAssetIds(request))
+                            .then(validateAssetOwnership(
+                                    identity, inputAssetIds(request), request.parentAssetId()))
+                            .then(Mono.defer(() -> validateVoice(
+                                    identity,
+                                    normalizedSettings,
+                                    profile,
+                                    mediaType,
+                                    operation)))
+                            .then(Mono.defer(() -> {
+                                if (gateways.find(profile.provider()).isEmpty()) {
+                                    return Mono.error(providerMissing());
+                                }
+                                var units = mediaUnits(
+                                        mediaType, operation, request.prompt(), normalizedSettings);
+                                return pricing
+                                        .quoteMedia(request.modelId(), units, now())
+                                        .map(quote -> new PreparedQuote(
                                                 mediaType,
-                                                operation)));
-                            });
-                }));
+                                                operation,
+                                                normalizedSettings,
+                                                units,
+                                                quote));
+                            }));
+                });
+    }
+
+    // 语音任务必须校验音色归属与模型匹配，防止跨租户使用。
+    private Mono<Void> validateVoice(
+            RequestIdentity identity,
+            Map<String, Object> settings,
+            GenerationModelProfile profile,
+            GenerationTask.MediaType mediaType,
+            GenerationTask.Operation operation) {
+        var value = settings.get(GenerationParameterSchema.VOICE_ID);
+        if (value == null) {
+            if (mediaType == GenerationTask.MediaType.AUDIO
+                    && operation == GenerationTask.Operation.SPEECH) {
+                return Mono.error(voiceRequired());
+            }
+            return Mono.empty();
+        }
+        UUID voiceId;
+        try {
+            voiceId = UUID.fromString(value.toString().trim());
+        } catch (IllegalArgumentException error) {
+            return Mono.error(voiceIdInvalid());
+        }
+        return voices
+                .requireUsableForSpeech(identity, voiceId)
+                .flatMap(voice -> voiceModelMatches(voice, profile, mediaType, operation)
+                        ? Mono.<Void>empty()
+                        : Mono.error(voiceModelMismatch()));
+    }
+
+    // 仅千问语音要求模型一致，其他供应商音色允许跨模型复用。
+    private static boolean voiceModelMatches(
+            VoiceProfile voice,
+            GenerationModelProfile profile,
+            GenerationTask.MediaType mediaType,
+            GenerationTask.Operation operation) {
+        if (mediaType != GenerationTask.MediaType.AUDIO
+                || operation != GenerationTask.Operation.SPEECH) {
+            return true;
+        }
+        if (!CreationValues.VOICE_PROVIDER_QWEN.equals(voice.provider())) {
+            return true;
+        }
+        if (!StringUtils.hasText(voice.providerModelId())) {
+            return true;
+        }
+        return voice.providerModelId().trim().equals(profile.providerModel().trim());
     }
 
     public Mono<GenerationTaskPage> mine(
@@ -212,10 +379,11 @@ public class GenerationTasks {
                         () -> store.findById(taskId).switchIfEmpty(Mono.error(taskNotFound()))));
     }
 
+    // 先写取消标记再尝试远端取消，数据库状态作为最终事实。
     private Mono<GenerationTaskSummary> cancelTask(
             GenerationTask task, Supplier<Mono<GenerationTask>> reload) {
         if (task.status() == GenerationTask.Status.CANCELLED) {
-            return Mono.just(summary(task));
+            return releaseQuietly(task).map(GenerationTasks::summary);
         }
         if (!CANCELLABLE.contains(task.status())) {
             return Mono.error(notCancellable());
@@ -232,17 +400,24 @@ public class GenerationTasks {
                                 outcome.errorCode(),
                                 outcome.errorMessage(),
                                 now())
+                        .flatMap(this::releaseQuietly)
                         .flatMap(cancelled -> events
                                 .publish(cancelled, GenerationTaskEvents.TASK_CANCELLED, cancelledData(cancelled))
                                 .thenReturn(summary(cancelled)))
                         .switchIfEmpty(Mono.defer(() -> reload.get()
                                 .flatMap(current -> current.status() == GenerationTask.Status.CANCELLED
-                                        ? Mono.just(summary(current))
+                                        ? releaseQuietly(current).map(GenerationTasks::summary)
                                         : Mono.error(notCancellable())))));
     }
 
-    // 已发送请求的重试必须先与供应商对账，禁止重复提交和重复计费。
+    // 重试沿用原任务参数生成新尝试，已发送请求时先与供应商对账。
     public Mono<GenerationTaskSummary> retry(RequestIdentity identity, UUID taskId) {
+        return retry(identity, Set.of(), taskId);
+    }
+
+    // 重试由服务端重新报价预占，内部重放使用独立幂等键。
+    public Mono<GenerationTaskSummary> retry(
+            RequestIdentity identity, Collection<String> roles, UUID taskId) {
         return requireOwned(identity, taskId).flatMap(task -> {
             if (task.status() != GenerationTask.Status.FAILED) {
                 return Mono.error(new ApiException(
@@ -250,28 +425,40 @@ public class GenerationTasks {
                         "generation-task-not-retryable",
                         "只有失败任务可以重试。"));
             }
-            return store.countAttempts(taskId).flatMap(count -> {
-                if (count >= GenerationTaskKeys.MAX_ATTEMPTS) {
-                    return Mono.error(new ApiException(
-                            HttpStatus.CONFLICT,
-                            "generation-task-attempts-exhausted",
-                            "任务尝试次数已达上限。"));
+            var modeError = validateVideoMode(task.mediaType(), task.operation());
+            if (modeError != null) {
+                return Mono.error(modeError);
+            }
+            return validateAssetOwnership(identity, task.inputAssetIds(), task.parentAssetId())
+                    .then(Mono.defer(() -> retryAfterAssetCheck(task, roles)));
+        });
+    }
+
+    // 已发出请求的任务先查供应商状态，避免重复提交生成。
+    private Mono<GenerationTaskSummary> retryAfterAssetCheck(
+            GenerationTask task, Collection<String> roles) {
+        var taskId = task.id();
+        return store.countAttempts(taskId).flatMap(count -> {
+            if (count >= GenerationTaskKeys.MAX_ATTEMPTS) {
+                return Mono.error(new ApiException(
+                        HttpStatus.CONFLICT,
+                        "generation-task-attempts-exhausted",
+                        "任务尝试次数已达上限。"));
+            }
+            return routeFor(task.mediaType(), task.modelId()).flatMap(route -> {
+                if (!task.providerRequestSent()) {
+                    return enqueueRetry(task, false, null, route, roles);
                 }
-                return routeFor(task.modelId()).flatMap(route -> {
-                    if (!task.providerRequestSent()) {
-                        return enqueueRetry(task, false, null);
-                    }
-                    return latestAttempt(taskId)
-                            .flatMap(attempt -> route.gateway()
-                                    .find(reference(task, route.profile(), attempt.orElse(null)))
-                                    .subscribeOn(Schedulers.boundedElastic())
-                                    .timeout(GenerationTaskTimeouts.PROVIDER_STATUS)
-                                    .switchIfEmpty(Mono.error(providerStatusUnavailable()))
-                                    .flatMap(state -> retryAcceptedTask(task, state))
-                                    .onErrorResume(error -> error instanceof ApiException
-                                            ? Mono.error(error)
-                                            : Mono.error(providerStatusUnavailable())));
-                });
+                return latestAttempt(taskId)
+                        .flatMap(attempt -> route.gateway()
+                                .find(reference(task, route.profile(), attempt.orElse(null)))
+                                .subscribeOn(Schedulers.boundedElastic())
+                                .timeout(GenerationTaskTimeouts.PROVIDER_STATUS)
+                                .switchIfEmpty(Mono.error(providerStatusUnavailable()))
+                                .flatMap(state -> retryAcceptedTask(task, state, route, roles))
+                                .onErrorResume(error -> error instanceof ApiException
+                                        ? Mono.error(error)
+                                        : Mono.error(providerStatusUnavailable())));
             });
         });
     }
@@ -310,10 +497,13 @@ public class GenerationTasks {
         return store.transition(taskId, expected, target);
     }
 
+    // 成功落库后结算配额，结算失败不回滚已产生的结果。
     Mono<GenerationTask> succeed(UUID taskId, UUID attemptId, List<String> resultAssetIds) {
-        return store.succeed(taskId, attemptId, resultAssetIds, now());
+        return store.succeed(taskId, attemptId, resultAssetIds, now())
+                .flatMap(this::settleQuietly);
     }
 
+    // 失败落库后释放预占，保留错误码供前端提示与重试判断。
     Mono<GenerationTask> fail(
             UUID taskId,
             UUID attemptId,
@@ -323,16 +513,18 @@ public class GenerationTasks {
             boolean providerRequestSent,
             String providerTaskId) {
         return store.fail(
-                taskId,
-                attemptId,
-                expected,
-                errorCode,
-                errorMessage,
-                providerRequestSent,
-                providerTaskId,
-                now());
+                        taskId,
+                        attemptId,
+                        expected,
+                        errorCode,
+                        errorMessage,
+                        providerRequestSent,
+                        providerTaskId,
+                        now())
+                .flatMap(this::releaseQuietly);
     }
 
+    // 供应商侧已取消时同步本地状态并释放配额。
     Mono<GenerationTask> cancelByProvider(
             UUID taskId, String errorCode, String errorMessage) {
         return store.cancel(
@@ -345,7 +537,11 @@ public class GenerationTasks {
                         errorCode,
                         errorMessage,
                         now())
-                .switchIfEmpty(store.findById(taskId));
+                .flatMap(this::releaseQuietly)
+                .switchIfEmpty(Mono.defer(() -> store.findById(taskId)
+                        .flatMap(current -> current.status() == GenerationTask.Status.CANCELLED
+                                ? releaseQuietly(current)
+                                : Mono.just(current))));
     }
 
     Mono<GenerationTask.Attempt> markAttemptSubmitted(
@@ -387,12 +583,12 @@ public class GenerationTasks {
                         : cancellations.cancelled(task));
     }
 
-    Mono<Route> routeFor(UUID modelId) {
+    Mono<Route> routeFor(GenerationTask.MediaType mediaType, UUID modelId) {
         var catalog = catalogs.getIfAvailable();
         if (catalog == null) {
             return Mono.error(catalogMissing());
         }
-        return catalog.resolve(modelId)
+        return catalog.resolve(modelId, mediaType)
                 .switchIfEmpty(Mono.error(modelMissing()))
                 .flatMap(profile -> {
                     var gateway = gateways.find(profile.provider()).orElse(null);
@@ -404,14 +600,218 @@ public class GenerationTasks {
 
     record Route(GenerationModelProfile profile, MediaGenerationGateway gateway) {}
 
+    // 任务标识在预占前生成，确保配额记录与最终任务使用同一服务端标识。
+    private Mono<ReservedStart> reserve(
+            RequestIdentity identity,
+            Collection<String> roles,
+            GenerationTaskStartRequest request,
+            AiPricing.UnitPriceQuote quote) {
+        var taskId = UUID.randomUUID();
+        return quotas.reserve(
+                        identity,
+                        roles == null ? Set.of() : roles,
+                        new AiQuotas.ReservationRequest(
+                                request.runId(),
+                                taskId,
+                                quote.credits(),
+                                0,
+                                0,
+                                "generation:" + taskId))
+                .map(reservation -> new ReservedStart(taskId, reservation));
+    }
+
+    // 仅提交与当前媒体类型相匹配的计量单位，价格规则自行选择。
+    private static Map<String, BigDecimal> mediaUnits(
+            GenerationTask.MediaType mediaType,
+            GenerationTask.Operation operation,
+            String prompt,
+            Map<String, Object> settings) {
+        var values = settings == null ? Map.<String, Object>of() : settings;
+        var units = new LinkedHashMap<String, BigDecimal>();
+        units.put(UNIT_REQUEST, ONE);
+        var quantity = quantity(values);
+        switch (mediaType) {
+            case IMAGE -> units.put(UNIT_IMAGE, quantity);
+            case VIDEO -> {
+                var duration = duration(values);
+                if (duration != null) {
+                    units.put(UNIT_VIDEO_SECOND, duration.multiply(quantity));
+                }
+            }
+            case AUDIO -> {
+                if (operation == GenerationTask.Operation.SPEECH) {
+                    units.put(
+                            UNIT_TTS_CHARACTER,
+                            speechCharacters(prompt, values).multiply(quantity));
+                } else {
+                    var duration = duration(values);
+                    if (duration == null) {
+                        throw new ApiException(
+                                HttpStatus.BAD_REQUEST,
+                                "generation-duration-invalid",
+                                "模型未声明时长能力，无法安全生成。");
+                    }
+                    units.put(UNIT_AUDIO_SECOND, duration.multiply(quantity));
+                }
+            }
+        }
+        return Map.copyOf(units);
+    }
+
+    // 语音按文本码点计费，忽略客户端时长与语速。
+    private static BigDecimal speechCharacters(String prompt, Map<String, Object> settings) {
+        if (!StringUtils.hasText(prompt)) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "generation-speech-prompt-required",
+                    "语音生成必须提供文本内容。");
+        }
+        validateSpeechRate(settings.get(SETTING_RATE));
+        return BigDecimal.valueOf(prompt.codePointCount(0, prompt.length()));
+    }
+
+    // 语速只做正数校验，具体范围由模型参数 schema 负责。
+    private static void validateSpeechRate(Object value) {
+        if (value == null) {
+            return;
+        }
+        BigDecimal rate;
+        try {
+            rate = value instanceof Number number
+                    ? new BigDecimal(number.toString())
+                    : new BigDecimal(value.toString().trim());
+        } catch (NumberFormatException error) {
+            throw speechRateInvalid();
+        }
+        if (rate.signum() <= 0) {
+            throw speechRateInvalid();
+        }
+    }
+
+    // 语速非法时统一返回 400，避免暴露解析细节。
+    private static ApiException speechRateInvalid() {
+        return new ApiException(
+                HttpStatus.BAD_REQUEST,
+                "generation-speech-rate-invalid",
+                "语音语速必须是大于 0 的数值。");
+    }
+
+    // 兼容 n 与 quantity 两种历史字段，缺省为 1。
+    private static BigDecimal quantity(Map<String, Object> settings) {
+        var value = settings.containsKey(SETTING_N)
+                ? settings.get(SETTING_N)
+                : settings.get(SETTING_QUANTITY);
+        var quantity = positiveDecimal(value, "生成数量必须是大于 0 的数值。");
+        return quantity == null ? ONE : quantity;
+    }
+
+    // 时长缺失由调用方决定是否报错，图片等类型不需要。
+    private static BigDecimal duration(Map<String, Object> settings) {
+        return positiveDecimal(
+                settings.get(SETTING_DURATION), "生成时长必须是大于 0 的数值。");
+    }
+
+    // 统一数字解析与正数校验，避免各参数重复实现。
+    private static BigDecimal positiveDecimal(Object value, String message) {
+        if (value == null) {
+            return null;
+        }
+        BigDecimal resolved;
+        try {
+            resolved = value instanceof Number number
+                    ? new BigDecimal(number.toString())
+                    : new BigDecimal(value.toString().trim());
+        } catch (NumberFormatException error) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST, "generation-parameter-invalid", message);
+        }
+        if (resolved.signum() <= 0) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST, "generation-parameter-invalid", message);
+        }
+        return resolved;
+    }
+
+    // 释放失败不改变任务终态，无任务上下文时按预扣记录写审计。
+    private Mono<Void> releaseQuietly(UUID reservationId) {
+        if (reservationId == null) {
+            return Mono.empty();
+        }
+        return quotas.release(reservationId)
+                .then()
+                .onErrorResume(error -> {
+                    log.warn("生成任务配额释放失败：reservation={}", reservationId, error);
+                    auditReleaseFailure(
+                            reservationId, () -> audit.quotaReleaseFailure(reservationId, error));
+                    return Mono.empty();
+                });
+    }
+
+    // 任务释放失败保留数据库终态，并记录任务与预扣的对账审计。
+    private Mono<GenerationTask> releaseQuietly(GenerationTask task) {
+        if (task == null) {
+            return Mono.empty();
+        }
+        var reservationId = task.quotaReservationId();
+        if (reservationId == null) {
+            return Mono.just(task);
+        }
+        return quotas.release(reservationId)
+                .thenReturn(task)
+                .onErrorResume(error -> {
+                    log.warn(
+                            "生成任务配额释放失败：task={} reservation={}",
+                            task.id(),
+                            reservationId,
+                            error);
+                    auditReleaseFailure(task.id(), () -> audit.quotaReleaseFailure(task, error));
+                    return Mono.just(task);
+                });
+    }
+
+    // 审计失败只告警，保持静默释放不向调用方抛错。
+    private void auditReleaseFailure(UUID reference, Runnable writer) {
+        try {
+            writer.run();
+        } catch (RuntimeException auditError) {
+            log.warn("生成任务配额释放失败审计写入异常：reference={}", reference, auditError);
+        }
+    }
+
+    // 结算失败不能回滚已完成的结果，但要留下可对账的审计记录。
+    private Mono<GenerationTask> settleQuietly(GenerationTask task) {
+        if (task == null || task.quotaReservationId() == null) {
+            return task == null ? Mono.empty() : Mono.just(task);
+        }
+        return quotas.settleReserved(task.quotaReservationId())
+                .thenReturn(task)
+                .onErrorResume(error -> {
+                    log.warn(
+                            "生成任务配额结算失败：task={} reservation={}",
+                            task.id(),
+                            task.quotaReservationId(),
+                            error);
+                    try {
+                        audit.settlementFailure(task, error);
+                    } catch (RuntimeException auditError) {
+                        log.warn("生成任务结算失败审计写入异常：task={}", task.id(), auditError);
+                    }
+                    return Mono.just(task);
+                });
+    }
+
+    // 落库失败或命中他人幂等键时释放预占，保证配额不悬挂。
     private Mono<StartResult> insert(
             RequestIdentity identity,
             GenerationTaskStartRequest request,
             String scopedKey,
+            UUID taskId,
             GenerationTask.MediaType mediaType,
-            GenerationTask.Operation operation) {
+            GenerationTask.Operation operation,
+            Map<String, Object> normalizedSettings,
+            UUID quotaReservationId) {
         var task = new GenerationTask(
-                UUID.randomUUID(),
+                taskId,
                 identity.ownerId(),
                 identity.workspaceId(),
                 request.sessionId(),
@@ -422,7 +822,7 @@ public class GenerationTasks {
                 operation,
                 request.modelId(),
                 request.prompt(),
-                settings(request),
+                normalizedSettings,
                 inputAssetIds(request),
                 GenerationTask.Status.QUEUED,
                 false,
@@ -430,7 +830,7 @@ public class GenerationTasks {
                 List.of(),
                 null,
                 null,
-                request.quotaReservationId(),
+                quotaReservationId,
                 scopedKey,
                 now(),
                 null,
@@ -440,12 +840,14 @@ public class GenerationTasks {
                 var existing = insertion.task();
                 if (!Objects.equals(existing.ownerId(), identity.ownerId())
                         || !Objects.equals(existing.workspaceId(), identity.workspaceId())) {
-                    return Mono.error(new ApiException(
-                            HttpStatus.CONFLICT,
-                            "generation-idempotency-key-conflict",
-                            "幂等键已被其他归属使用。"));
+                    return releaseQuietly(quotaReservationId)
+                            .then(Mono.error(new ApiException(
+                                    HttpStatus.CONFLICT,
+                                    "generation-idempotency-key-conflict",
+                                    "幂等键已被其他归属使用。")));
                 }
-                return Mono.just(new StartResult(summary(existing), false));
+                return releaseQuietly(quotaReservationId)
+                        .thenReturn(new StartResult(summary(existing), false));
             }
             var created = insertion.task();
             var data = new LinkedHashMap<String, Object>();
@@ -460,17 +862,17 @@ public class GenerationTasks {
         });
     }
 
+    // 入队失败把任务置为失败并广播事件，避免队列故障留下假排队。
     private Mono<StartResult> failQueued(GenerationTask task, Throwable error) {
         log.warn("生成任务入队失败：task={}", task.id(), error);
-        return store.fail(
+        return fail(
                         task.id(),
                         null,
                         Set.of(GenerationTask.Status.QUEUED),
                         "generation-queue-unavailable",
                         "任务队列暂时不可用。",
                         false,
-                        null,
-                        now())
+                        null)
                 .flatMap(failed -> events.publish(
                         failed, GenerationTaskEvents.TASK_FAILED, failedData(failed)))
                 .then(Mono.error(new ApiException(
@@ -479,13 +881,26 @@ public class GenerationTasks {
                         "任务队列暂时不可用。")));
     }
 
+    // 重试重新报价预占后入队，失败时释放新预占。
     private Mono<GenerationTaskSummary> enqueueRetry(
-            GenerationTask task, boolean providerRequestSent, String providerTaskId) {
-        return store.retry(task.id(), providerRequestSent, providerTaskId)
-                .switchIfEmpty(Mono.error(new ApiException(
-                        HttpStatus.CONFLICT,
-                        "generation-task-not-retryable",
-                        "任务状态已变化，不能重试。")))
+            GenerationTask task,
+            boolean providerRequestSent,
+            String providerTaskId,
+            Route route,
+            Collection<String> roles) {
+        return retryReservation(task, route, roles).flatMap(reserved -> store
+                .retry(
+                        task.id(),
+                        providerRequestSent,
+                        providerTaskId,
+                        reserved.reservation().id(),
+                        reserved.settings())
+                .switchIfEmpty(Mono.defer(() -> Mono.error(new ApiException(
+                                HttpStatus.CONFLICT,
+                                "generation-task-not-retryable",
+                                "任务状态已变化，不能重试。"))))
+                .onErrorResume(error -> releaseQuietly(reserved.reservation().id())
+                        .then(Mono.error(error)))
                 .flatMap(queued -> {
                     var data = new LinkedHashMap<String, Object>();
                     data.put("taskId", queued.id());
@@ -495,24 +910,28 @@ public class GenerationTasks {
                     return events.publish(queued, GenerationTaskEvents.TASK_QUEUED, data)
                             .then(queue.enqueue(queued.id(), "retry"))
                             .thenReturn(summary(queued))
-                            .onErrorResume(error -> store.fail(
+                            .onErrorResume(error -> fail(
                                             queued.id(),
                                             null,
                                             Set.of(GenerationTask.Status.RETRY_QUEUED),
                                             "generation-queue-unavailable",
                                             "任务队列暂时不可用。",
                                             providerRequestSent,
-                                            providerTaskId,
-                                            now())
+                                            providerTaskId)
+                                    .switchIfEmpty(Mono.defer(() -> releaseQuietly(queued)))
                                     .then(Mono.error(new ApiException(
                                             HttpStatus.SERVICE_UNAVAILABLE,
                                             "generation-queue-unavailable",
                                             "任务队列暂时不可用。"))));
-                });
+                }));
     }
 
+    // 按供应商回报的阶段决定续用远端任务还是重新提交。
     private Mono<GenerationTaskSummary> retryAcceptedTask(
-            GenerationTask task, MediaGenerationGateway.State state) {
+            GenerationTask task,
+            MediaGenerationGateway.State state,
+            Route route,
+            Collection<String> roles) {
         var phase = state.phase();
         if (phase == null) {
             return Mono.error(providerStatusUnavailable());
@@ -523,8 +942,10 @@ public class GenerationTasks {
                     true,
                     StringUtils.hasText(state.providerTaskId())
                             ? state.providerTaskId()
-                            : task.providerTaskId());
-            case FAILED, CANCELLED -> enqueueRetry(task, false, null);
+                            : task.providerTaskId(),
+                    route,
+                    roles);
+            case FAILED, CANCELLED -> enqueueRetry(task, false, null, route, roles);
             case UNKNOWN -> Mono.error(new ApiException(
                     HttpStatus.CONFLICT,
                     "generation-provider-task-unknown",
@@ -536,11 +957,72 @@ public class GenerationTasks {
         };
     }
 
+    // 重试使用独立幂等键重新预占，避免复用失败任务已释放的预扣。
+    private Mono<ReservedRetry> retryReservation(
+            GenerationTask task, Route route, Collection<String> roles) {
+        if (task == null || task.modelId() == null) {
+            return Mono.error(new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "generation-model-required",
+                    "生成任务必须选择模型。"));
+        }
+        return validateRetry(task, route.profile())
+                .flatMap(normalizedSettings -> pricing
+                        .quoteMedia(
+                                task.modelId(),
+                                mediaUnits(
+                                        task.mediaType(),
+                                        task.operation(),
+                                        task.prompt(),
+                                        normalizedSettings),
+                                now())
+                        .flatMap(quote -> quotas
+                                .reserve(
+                                        new RequestIdentity(
+                                                task.ownerId(), task.workspaceId()),
+                                        roles == null ? Set.of() : roles,
+                                        new AiQuotas.ReservationRequest(
+                                                task.runId(),
+                                                task.id(),
+                                                quote.credits(),
+                                                0,
+                                                0,
+                                                "generation-retry:" + task.id() + ":"
+                                                        + UUID.randomUUID()))
+                                .map(reservation ->
+                                        new ReservedRetry(normalizedSettings, reservation))));
+    }
+
+    // 重试前按当前能力矩阵补齐缺失参数，防止旧任务绕过当前约束。
+    private Mono<Map<String, Object>> validateRetry(
+            GenerationTask task, GenerationModelProfile profile) {
+        var catalog = catalogs.getIfAvailable();
+        if (catalog == null) {
+            return Mono.error(catalogMissing());
+        }
+        var normalized = catalog.normalize(profile, task.mediaType(), task.settings());
+        return catalog.validate(
+                        profile,
+                        task.mediaType(),
+                        task.operation(),
+                        task.prompt(),
+                        normalized,
+                        task.inputAssetIds())
+                .then(validateVoice(
+                        new RequestIdentity(task.ownerId(), task.workspaceId()),
+                        normalized,
+                        profile,
+                        task.mediaType(),
+                        task.operation()))
+                .thenReturn(normalized);
+    }
+
+    // 只有确认供应商未受理或已终止时才发起远端取消。
     private Mono<CancelOutcome> cancelProvider(GenerationTask task) {
         if (!task.providerRequestSent()) {
             return Mono.just(CancelOutcome.NONE);
         }
-        return routeFor(task.modelId())
+        return routeFor(task.mediaType(), task.modelId())
                 .flatMap(route -> latestAttempt(task.id())
                         .flatMap(attempt -> route.gateway()
                                 .cancel(reference(task, route.profile(), attempt.orElse(null)))
@@ -585,6 +1067,7 @@ public class GenerationTasks {
                 .then();
     }
 
+    // 结果视图说明资产登记状态，前端据此区分可播放与待登记。
     private Mono<GenerationTaskResultView> resultView(GenerationTask task) {
         return archivedFiles(task).map(files -> {
             var archived = files.stream()
@@ -592,10 +1075,10 @@ public class GenerationTasks {
                     .toList();
             var registrationState = !task.resultAssetIds().isEmpty()
                     ? "registered"
-                    : archived.isEmpty() ? "not-archived" : "pending-p4";
+                    : archived.isEmpty() ? "not-archived" : "registration-pending";
             var message = switch (registrationState) {
                 case "registered" -> "生成结果已登记为逻辑资产。";
-                case "pending-p4" -> "结果已归档为 StorageFile，逻辑资产登记由 P4 完成。";
+                case "registration-pending" -> "结果已归档为 StorageFile，逻辑资产登记尚未完成。";
                 default -> "任务成功但没有可用的归档结果。";
             };
             return new GenerationTaskResultView(
@@ -656,7 +1139,12 @@ public class GenerationTasks {
         return null;
     }
 
+    // 启动参数必须包含模型、媒体类型与合法操作。
     private static ApiException validateStart(GenerationTaskStartRequest request) {
+        var reservationError = validateClientReservation(request);
+        if (reservationError != null) {
+            return reservationError;
+        }
         if (request.modelId() == null) {
             return new ApiException(
                     HttpStatus.BAD_REQUEST, "generation-model-required", "生成任务必须选择模型。");
@@ -669,19 +1157,167 @@ public class GenerationTasks {
             return new ApiException(
                     HttpStatus.BAD_REQUEST, "generation-operation-required", "生成操作不能为空。");
         }
+        GenerationTask.MediaType mediaType;
         try {
-            GenerationTask.MediaType.fromCode(request.mediaType());
+            mediaType = GenerationTask.MediaType.fromCode(request.mediaType());
         } catch (IllegalArgumentException error) {
             return new ApiException(
                     HttpStatus.BAD_REQUEST, "generation-media-type-invalid", "媒体类型不受支持。");
         }
+        GenerationTask.Operation operation;
         try {
-            GenerationTask.Operation.fromCode(request.operation());
+            operation = GenerationTask.Operation.fromCode(request.operation());
         } catch (IllegalArgumentException error) {
             return new ApiException(
                     HttpStatus.BAD_REQUEST, "generation-operation-invalid", "生成操作不受支持。");
         }
+        var modeError = validateVideoMode(mediaType, operation);
+        if (modeError != null) {
+            return modeError;
+        }
         return null;
+    }
+
+    // 预扣只能由服务端创建，客户端携带一律拒绝。
+    private static ApiException validateClientReservation(GenerationTaskStartRequest request) {
+        if (request.quotaReservationId() == null) {
+            return null;
+        }
+        return new ApiException(
+                HttpStatus.BAD_REQUEST,
+                "generation-quota-reservation-forbidden",
+                "生成任务预扣由服务端创建，客户端不能指定预扣标识。");
+    }
+
+    // 运行与预算维度必须属于当前身份，避免把生成成本记到他人运行上。
+    private Mono<Void> validateAgentScope(
+            RequestIdentity identity, GenerationTaskStartRequest request) {
+        var sessionId = request.sessionId();
+        var runId = request.runId();
+        if (sessionId == null) {
+            return runId == null ? Mono.empty() : Mono.error(agentSessionRequired());
+        }
+        return agentSessions
+                .findByIdAndOwnerIdAndWorkspaceId(
+                        sessionId, identity.ownerId(), identity.workspaceId())
+                .switchIfEmpty(Mono.error(agentSessionNotFound()))
+                .flatMap(session -> {
+                    if (runId == null) {
+                        return Mono.empty();
+                    }
+                    return agentRuns
+                            .findByIdAndSessionId(runId, sessionId)
+                            .switchIfEmpty(Mono.error(agentRunNotFound()))
+                            .then();
+                });
+    }
+
+    // 会话型生成必须显式带上会话标识。
+    private static ApiException agentSessionRequired() {
+        return new ApiException(
+                HttpStatus.BAD_REQUEST,
+                "generation-agent-session-required",
+                "指定 Agent 运行时必须同时提供会话标识。");
+    }
+
+    // 会话不可见时按不存在处理，避免跨用户探测。
+    private static ApiException agentSessionNotFound() {
+        return new ApiException(
+                HttpStatus.NOT_FOUND,
+                "generation-agent-session-not-found",
+                "Agent 会话不存在或不属于当前空间。");
+    }
+
+    // Run 缺失或不属于当前会话时统一按不存在处理。
+    private static ApiException agentRunNotFound() {
+        return new ApiException(
+                HttpStatus.NOT_FOUND,
+                "generation-agent-run-not-found",
+                "Agent 运行不存在或不属于该会话。");
+    }
+
+    // 视频只支持声明的六种生成模式，其他组合直接拒绝。
+    private static ApiException validateVideoMode(
+            GenerationTask.MediaType mediaType, GenerationTask.Operation operation) {
+        if (mediaType == GenerationTask.MediaType.VIDEO && !VIDEO_MODES.contains(operation)) {
+            return new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "generation-video-mode-unsupported",
+                    "视频生成仅支持文生、参考、首尾帧、编辑、运镜和延长六种模式。");
+        }
+        return null;
+    }
+
+    // 任务启动与重试都要先确认输入的图片、视频与父资产属于当前用户和空间。
+    private Mono<Void> validateAssetOwnership(
+            RequestIdentity identity, List<String> inputAssetIds, UUID parentAssetId) {
+        var parsed = new ArrayList<UUID>();
+        for (var value : inputAssetIds == null ? List.<String>of() : inputAssetIds) {
+            if (!StringUtils.hasText(value)) {
+                return Mono.error(inputAssetInvalid());
+            }
+            try {
+                parsed.add(UUID.fromString(value.trim()));
+            } catch (IllegalArgumentException error) {
+                return Mono.error(inputAssetInvalid());
+            }
+        }
+        var inputValidation = Flux.fromIterable(parsed)
+                .distinct()
+                .concatMap(assetId -> assets
+                        .findOwned(assetId, identity)
+                        .switchIfEmpty(Mono.error(inputAssetNotFound())))
+                .then();
+        if (parentAssetId == null) {
+            return inputValidation;
+        }
+        return inputValidation.then(assets
+                .findOwned(parentAssetId, identity)
+                .switchIfEmpty(Mono.error(parentAssetNotFound()))
+                .then());
+    }
+
+    // 输入资产类型必须与生成媒体类型匹配。
+    private static ApiException inputAssetInvalid() {
+        return new ApiException(
+                HttpStatus.BAD_REQUEST,
+                "generation-input-asset-invalid",
+                "输入资产标识无效。");
+    }
+
+    // 音色标识必须是合法 UUID，格式错误直接拒绝。
+    private static ApiException voiceIdInvalid() {
+        return new ApiException(HttpStatus.BAD_REQUEST, "voice-id-invalid", "音色标识无效。");
+    }
+
+    // 语音合成必须明确指定音色，避免供应商默认值漂移。
+    private static ApiException voiceRequired() {
+        return new ApiException(
+                HttpStatus.BAD_REQUEST, "generation-voice-required", "语音生成需要明确的音色标识。");
+    }
+
+    // 音色所属厂商模型必须与本次生成模型一致。
+    private static ApiException voiceModelMismatch() {
+        return new ApiException(
+                HttpStatus.CONFLICT,
+                "voice-model-mismatch",
+                "音色所属模型与本次生成模型不一致。");
+    }
+
+    // 输入资产不可见时返回 404，不区分越权与缺失。
+    private static ApiException inputAssetNotFound() {
+        return new ApiException(
+                HttpStatus.NOT_FOUND,
+                "generation-input-asset-not-found",
+                "输入资产不存在或不属于当前空间。");
+    }
+
+    // 父资产不可见时与缺失同样处理。
+    private static ApiException parentAssetNotFound() {
+        return new ApiException(
+                HttpStatus.NOT_FOUND,
+                "generation-parent-asset-not-found",
+                "父资产不存在或不属于当前空间。");
     }
 
     private static ApiException requestRequired() {
@@ -719,6 +1355,25 @@ public class GenerationTasks {
                 task.createdAt(),
                 task.startedAt(),
                 task.finishedAt());
+    }
+
+    // 报价视图附带服务端计量单位，前端无需重复计算。
+    private static GenerationTaskQuote quoteView(
+            GenerationTaskStartRequest request, PreparedQuote prepared) {
+        var quote = prepared.quote();
+        return new GenerationTaskQuote(
+                quote.pricingRuleId(),
+                quote.pricingMode(),
+                request.modelId(),
+                prepared.mediaType().getCode(),
+                prepared.operation().getCode(),
+                CURRENCY_CREDITS,
+                quote.credits(),
+                quote.unit(),
+                quote.units(),
+                prepared.units(),
+                quote.multiplier(),
+                quote.peak());
     }
 
     private static GenerationTaskStatusView view(
@@ -779,6 +1434,18 @@ public class GenerationTasks {
 
         static final CancelOutcome NONE = new CancelOutcome(null, null);
     }
+
+    private record ReservedStart(UUID taskId, AiQuotaReservation reservation) {}
+
+    private record ReservedRetry(
+            Map<String, Object> settings, AiQuotaReservation reservation) {}
+
+    private record PreparedQuote(
+            GenerationTask.MediaType mediaType,
+            GenerationTask.Operation operation,
+            Map<String, Object> settings,
+            Map<String, BigDecimal> units,
+            AiPricing.UnitPriceQuote quote) {}
 
     private static ApiException catalogMissing() {
         return new ApiException(

@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import cn.tolim.pudans.contract.creation.Asset;
@@ -14,6 +15,7 @@ import cn.tolim.pudans.contract.creation.dto.AssetRegisterRequest;
 import cn.tolim.pudans.contract.storage.StorageFile;
 import cn.tolim.pudans.contract.storage.StorageFileState;
 import cn.tolim.pudans.extension.contract.Metadata;
+import cn.tolim.pudans.infra.exception.ApiException;
 import cn.tolim.pudans.infra.utils.RequestIdentity;
 import java.time.Instant;
 import java.util.List;
@@ -76,7 +78,7 @@ class ArchivedResultAssetsTest {
                         "runId", runId.toString()));
         var firstAsset = asset(UUID.randomUUID());
         var secondAsset = asset(UUID.randomUUID());
-        when(assets.register(any(AssetRegisterRequest.class), eq(IDENTITY)))
+        when(assets.registerArchived(any(AssetRegisterRequest.class), eq(IDENTITY)))
                 .thenReturn(Mono.just(firstAsset))
                 .thenReturn(Mono.just(secondAsset));
 
@@ -86,7 +88,7 @@ class ArchivedResultAssetsTest {
                 .verifyComplete();
 
         var requests = ArgumentCaptor.forClass(AssetRegisterRequest.class);
-        verify(assets, times(2)).register(requests.capture(), eq(IDENTITY));
+        verify(assets, times(2)).registerArchived(requests.capture(), eq(IDENTITY));
         var registrations = requests.getAllValues();
         assertThat(registrations)
                 .allSatisfy(request -> {
@@ -119,8 +121,57 @@ class ArchivedResultAssetsTest {
                 });
     }
 
+    @Test
+    void derivesTheAssetKindFromTheArchivedFileContentType() {
+        var taskId = UUID.randomUUID();
+        var videoTask = task(taskId, UUID.randomUUID(), null, null, GenerationTask.MediaType.VIDEO);
+        var preview = storageFile(
+                "file-1", "preview.png", "image/png", 42L, Map.of("providerAssetId", "provider-preview"));
+        var speech = storageFile(
+                "file-2", "speech.mp3", "audio/mpeg", 2048L, Map.of("providerAssetId", "provider-speech"));
+        when(assets.registerArchived(any(AssetRegisterRequest.class), eq(IDENTITY)))
+                .thenReturn(Mono.just(asset(UUID.randomUUID())))
+                .thenReturn(Mono.just(asset(UUID.randomUUID())));
+
+        StepVerifier.create(registrar.register(IDENTITY, videoTask, List.of(preview, speech)))
+                .assertNext(ids -> assertThat(ids).hasSize(2))
+                .verifyComplete();
+
+        var requests = ArgumentCaptor.forClass(AssetRegisterRequest.class);
+        verify(assets, times(2)).registerArchived(requests.capture(), eq(IDENTITY));
+        assertThat(requests.getAllValues())
+                .extracting(AssetRegisterRequest::kind)
+                .containsExactly("image", "audio");
+    }
+
+    @Test
+    void rejectsArchivedFilesThatAreNotDisplayableMedia() {
+        var task = task(UUID.randomUUID(), UUID.randomUUID(), null, null);
+        var document = storageFile(
+                "file-1", "script.pdf", "application/pdf", 42L, Map.of("providerAssetId", "provider-doc"));
+
+        StepVerifier.create(registrar.register(IDENTITY, task, List.of(document)))
+                .expectErrorSatisfies(error -> {
+                    assertThat(error).isInstanceOf(ApiException.class);
+                    assertThat(((ApiException) error).getCode())
+                            .isEqualTo("generation-result-assets-invalid");
+                })
+                .verify();
+
+        verifyNoInteractions(assets);
+    }
+
     private static GenerationTask task(
             UUID taskId, UUID modelId, UUID parentAssetId, UUID runId) {
+        return task(taskId, modelId, parentAssetId, runId, GenerationTask.MediaType.IMAGE);
+    }
+
+    private static GenerationTask task(
+            UUID taskId,
+            UUID modelId,
+            UUID parentAssetId,
+            UUID runId,
+            GenerationTask.MediaType mediaType) {
         return new GenerationTask(
                 taskId,
                 IDENTITY.ownerId(),
@@ -129,7 +180,7 @@ class ArchivedResultAssetsTest {
                 runId,
                 null,
                 parentAssetId,
-                GenerationTask.MediaType.IMAGE,
+                mediaType,
                 GenerationTask.Operation.TEXT,
                 modelId,
                 "prompt",

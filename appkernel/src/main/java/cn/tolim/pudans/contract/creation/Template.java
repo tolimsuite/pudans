@@ -13,6 +13,7 @@ public record Template(
         String title,
         String description,
         String mediaType,
+        String categoryKey,
         String prompt,
         Map<String, Object> settings,
         Map<String, Object> parameterSchema,

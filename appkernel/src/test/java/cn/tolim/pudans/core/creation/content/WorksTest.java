@@ -2,9 +2,11 @@ package cn.tolim.pudans.core.creation.content;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -12,21 +14,28 @@ import static org.mockito.Mockito.when;
 import cn.tolim.pudans.contract.creation.Asset;
 import cn.tolim.pudans.contract.creation.CreationValues;
 import cn.tolim.pudans.contract.creation.Work;
+import cn.tolim.pudans.contract.user.User;
+import cn.tolim.pudans.contract.creation.dto.ExploreItem;
 import cn.tolim.pudans.contract.creation.dto.WorkReportRequest;
 import cn.tolim.pudans.contract.creation.dto.WorkRemixRequest;
 import cn.tolim.pudans.core.storage.StorageTransfer;
 import cn.tolim.pudans.core.storage.download.DownloadUrl;
+import cn.tolim.pudans.core.user.Accounts;
 import cn.tolim.pudans.infra.exception.ApiException;
 import cn.tolim.pudans.infra.r2dbc.creation.AssetRepository;
+import cn.tolim.pudans.infra.r2dbc.creation.AssetRepository.ExploreRow;
+import cn.tolim.pudans.infra.r2dbc.creation.CreationCursor;
 import cn.tolim.pudans.infra.r2dbc.creation.InteractionRepository;
 import cn.tolim.pudans.infra.r2dbc.creation.WorkRepository;
 import cn.tolim.pudans.infra.utils.RequestIdentity;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -54,12 +63,21 @@ class WorksTest {
     @Mock
     StorageTransfer storageTransfer;
 
+    @Mock
+    ContentCategories categories;
+
+    @Mock
+    Accounts accounts;
+
     private Works service;
 
     @BeforeEach
     void setUp() {
-        service = new Works(works, interactions, assets, storageTransfer);
+        service = new Works(works, interactions, assets, storageTransfer, categories, accounts);
         service.setClock(Clock.fixed(NOW, ZoneOffset.UTC));
+        lenient().when(accounts.getUser(anyString())).thenReturn(Mono.empty());
+        lenient().when(storageTransfer.downloadUrl(anyString(), isNull())).thenReturn(Mono.empty());
+        lenient().when(categories.validate(any())).thenReturn(Mono.empty());
     }
 
     @Test
@@ -101,17 +119,1128 @@ class WorksTest {
     }
 
     @Test
-    void publicFeedDropsRowsThatAreNotPublishedAndPublic() {
-        var draft = work(UUID.randomUUID(), "bob", "workspace-b", "draft", "public", null, 0, 0);
-        var published = work(
-                UUID.randomUUID(), "bob", "workspace-b", "published", "public", NOW, 1, 1);
-        when(works.feed(isNull(), isNull(), isNull(), isNull(), isNull(), eq(21)))
-                .thenReturn(Mono.just(List.of(draft, published)));
+    void exploreFeedAttachesMetadataFromAPublishedPublicWork() {
+        var assetId = UUID.randomUUID();
+        var workId = UUID.randomUUID();
+        var row = exploreRow(
+                assetId,
+                "alice",
+                "video",
+                "succeeded",
+                "file-1",
+                workId,
+                "published work",
+                "thumb-1",
+                NOW);
+        when(assets.explore(isNull(), isNull(), eq(21))).thenReturn(Mono.just(List.of(row)));
+        when(accounts.getUser("alice")).thenReturn(Mono.just(user("Alice")));
+        when(storageTransfer.downloadUrl("file-1", null))
+                .thenReturn(Mono.just(downloadUrl("https://storage.example/file-1")));
+        when(storageTransfer.downloadUrl("thumb-1", null))
+                .thenReturn(Mono.just(downloadUrl("https://storage.example/thumb-1")));
 
-        StepVerifier.create(service.exploreFeed(ALICE, null, null, null, null, null, null))
+        StepVerifier.create(service.exploreFeed(null, null, null, null))
                 .assertNext(feed -> {
-                    assertThat(feed.items()).extracting(Work::id).containsExactly(published.id());
+                    assertThat(feed.items()).hasSize(1);
+                    var item = feed.items().getFirst();
+                    assertThat(item.workId()).isEqualTo(workId);
+                    assertThat(item.title()).isEqualTo("published work");
+                    assertThat(item.authorName()).isEqualTo("Alice");
+                    assertThat(item.playbackUrl())
+                            .isEqualTo("https://storage.example/file-1");
+                    assertThat(item.thumbnailUrl())
+                            .isEqualTo("https://storage.example/thumb-1");
+                })
+                .verifyComplete();
+    }
+
+    @Test
+    void exploreFeedMapsRemixMetadataForGeneratedAssets() {
+        var assetId = UUID.randomUUID();
+        var workId = UUID.randomUUID();
+        var modelId = UUID.randomUUID();
+        var row = exploreRow(
+                assetId,
+                "alice",
+                ALICE.workspaceId(),
+                "video",
+                "generated asset",
+                "succeeded",
+                "file-remix",
+                workId,
+                "published remix work",
+                CreationValues.CONTENT_STATUS_PUBLISHED,
+                CreationValues.VISIBILITY_PUBLIC,
+                NOW.minusSeconds(60),
+                null,
+                "thumb-remix",
+                NOW,
+                "task prompt",
+                Map.of("ratio", "16:9", "resolution", "1080P", "duration", 10),
+                modelId,
+                "model display name");
+        when(assets.explore(isNull(), isNull(), eq(21))).thenReturn(Mono.just(List.of(row)));
+        when(accounts.getUser("alice")).thenReturn(Mono.just(user("Alice")));
+        when(storageTransfer.downloadUrl("file-remix", null))
+                .thenReturn(Mono.just(downloadUrl("https://storage.example/file-remix")));
+        when(storageTransfer.downloadUrl("thumb-remix", null))
+                .thenReturn(Mono.just(downloadUrl("https://storage.example/thumb-remix")));
+
+        StepVerifier.create(service.exploreFeed(null, null, null, null))
+                .assertNext(feed -> {
+                    assertThat(feed.items()).hasSize(1);
+                    var item = feed.items().getFirst();
+                    assertThat(item.prompt()).isEqualTo("task prompt");
+                    assertThat(item.modelId()).isEqualTo(modelId);
+                    assertThat(item.model()).isEqualTo("model display name");
+                    assertThat(item.aspectRatio()).isEqualTo("16:9");
+                    assertThat(item.resolution()).isEqualTo("1080P");
+                    assertThat(item.durationMs()).isEqualTo(10_000L);
+                })
+                .verifyComplete();
+    }
+
+    @Test
+    void exploreFeedParsesNumericStringDurationFromTaskSettings() {
+        var assetId = UUID.randomUUID();
+        var workId = UUID.randomUUID();
+        var row = exploreRow(
+                assetId,
+                "alice",
+                ALICE.workspaceId(),
+                "video",
+                "generated asset",
+                "succeeded",
+                "file-string-duration",
+                workId,
+                "published work",
+                CreationValues.CONTENT_STATUS_PUBLISHED,
+                CreationValues.VISIBILITY_PUBLIC,
+                NOW.minusSeconds(60),
+                null,
+                null,
+                NOW,
+                "task prompt",
+                Map.of("duration", "10"),
+                null,
+                null);
+        when(assets.explore(isNull(), isNull(), eq(21))).thenReturn(Mono.just(List.of(row)));
+        when(accounts.getUser("alice")).thenReturn(Mono.just(user("Alice")));
+        when(storageTransfer.downloadUrl("file-string-duration", null))
+                .thenReturn(Mono.just(downloadUrl("https://storage.example/file-string-duration")));
+
+        StepVerifier.create(service.exploreFeed(null, null, null, null))
+                .assertNext(feed -> assertThat(feed.items().getFirst().durationMs()).isEqualTo(10_000L))
+                .verifyComplete();
+    }
+
+    @Test
+    void exploreFeedOmitsBlankPromptAndFallsBackToImageSizeSettings() {
+        var assetId = UUID.randomUUID();
+        var workId = UUID.randomUUID();
+        var row = exploreRow(
+                assetId,
+                "alice",
+                ALICE.workspaceId(),
+                "image",
+                "uploaded image",
+                null,
+                "file-image",
+                workId,
+                "published image",
+                CreationValues.CONTENT_STATUS_PUBLISHED,
+                CreationValues.VISIBILITY_PUBLIC,
+                NOW.minusSeconds(30),
+                null,
+                null,
+                NOW,
+                "   ",
+                Map.of("size", "1024*1024"),
+                null,
+                null);
+        when(assets.explore(isNull(), isNull(), eq(21))).thenReturn(Mono.just(List.of(row)));
+        when(accounts.getUser("alice")).thenReturn(Mono.just(user("Alice")));
+        when(storageTransfer.downloadUrl("file-image", null))
+                .thenReturn(Mono.just(downloadUrl("https://storage.example/file-image")));
+
+        StepVerifier.create(service.exploreFeed(null, null, null, null))
+                .assertNext(feed -> {
+                    var item = feed.items().getFirst();
+                    assertThat(item.prompt()).isNull();
+                    assertThat(item.modelId()).isNull();
+                    assertThat(item.model()).isNull();
+                    assertThat(item.aspectRatio()).isNull();
+                    assertThat(item.resolution()).isEqualTo("1024*1024");
+                    assertThat(item.durationMs()).isNull();
+                })
+                .verifyComplete();
+    }
+
+    @Test
+    void ownedFeedMapsTerminalTaskStates() {
+        var failedAssetId = UUID.randomUUID();
+        var cancelledAssetId = UUID.randomUUID();
+        var rows = List.of(
+                exploreRow(
+                        failedAssetId,
+                        "alice",
+                        "video",
+                        "failed",
+                        "failed-file",
+                        UUID.randomUUID(),
+                        "failed work",
+                        null,
+                        NOW),
+                exploreRow(
+                        cancelledAssetId,
+                        "alice",
+                        "video",
+                        "cancelled",
+                        null,
+                        UUID.randomUUID(),
+                        "cancelled work",
+                        null,
+                        NOW.minusSeconds(1)));
+        when(assets.exploreOwned(
+                        eq(ALICE.ownerId()),
+                        eq(ALICE.workspaceId()),
+                        eq("video"),
+                        isNull(),
+                        eq(21)))
+                .thenReturn(Mono.just(rows));
+        when(storageTransfer.downloadUrl("failed-file", null))
+                .thenReturn(Mono.just(downloadUrl("https://storage.example/failed-file")));
+
+        StepVerifier.create(service.ownedFeed(ALICE, "video", "latest", null, null))
+                .assertNext(feed -> {
+                    assertThat(feed.items()).extracting(ExploreItem::assetId)
+                            .containsExactly(failedAssetId, cancelledAssetId);
+                    assertThat(feed.items()).extracting(ExploreItem::status)
+                            .containsExactly("failed", "cancelled");
+                    assertThat(feed.items().getFirst().playbackUrl())
+                            .isEqualTo("https://storage.example/failed-file");
+                })
+                .verifyComplete();
+    }
+
+    @Test
+    void ownedFeedMapsQueuedTasksToDraft() {
+        var assetId = UUID.randomUUID();
+        var row = exploreRow(
+                assetId,
+                "alice",
+                "audio",
+                "queued",
+                "file-audio",
+                UUID.randomUUID(),
+                "audio work",
+                null,
+                NOW);
+        when(assets.exploreOwned(
+                        eq(ALICE.ownerId()),
+                        eq(ALICE.workspaceId()),
+                        eq("audio"),
+                        isNull(),
+                        eq(21)))
+                .thenReturn(Mono.just(List.of(row)));
+        when(accounts.getUser("alice")).thenReturn(Mono.just(user("Alice")));
+        when(storageTransfer.downloadUrl("file-audio", null))
+                .thenReturn(Mono.just(downloadUrl("https://storage.example/file-audio")));
+
+        StepVerifier.create(service.ownedFeed(ALICE, "audio", null, null, null))
+                .assertNext(feed -> {
+                    assertThat(feed.items()).hasSize(1);
+                    assertThat(feed.items().getFirst().status()).isEqualTo("draft");
+                    assertThat(feed.items().getFirst().kind()).isEqualTo("audio");
+                    assertThat(feed.items().getFirst().playbackUrl())
+                            .isEqualTo("https://storage.example/file-audio");
+                })
+                .verifyComplete();
+    }
+
+    @Test
+    void ownedFeedMapsRunningTasksToGenerating() {
+        var assetId = UUID.randomUUID();
+        var row = exploreRow(
+                assetId,
+                "alice",
+                "video",
+                "provider_running",
+                null,
+                UUID.randomUUID(),
+                "running work",
+                null,
+                NOW);
+        when(assets.exploreOwned(
+                        eq(ALICE.ownerId()),
+                        eq(ALICE.workspaceId()),
+                        eq("video"),
+                        isNull(),
+                        eq(21)))
+                .thenReturn(Mono.just(List.of(row)));
+
+        StepVerifier.create(service.ownedFeed(ALICE, "video", null, null, null))
+                .assertNext(feed -> assertThat(feed.items())
+                        .extracting(ExploreItem::status)
+                        .containsExactly("generating"))
+                .verifyComplete();
+    }
+
+    @Test
+    void ownedFeedMapsWorkStatusWhenTaskStatusIsMissing() {
+        var draftAssetId = UUID.randomUUID();
+        var publishedAssetId = UUID.randomUUID();
+        var processAssetId = UUID.randomUUID();
+        var rows = List.of(
+                exploreRow(
+                        draftAssetId,
+                        "alice",
+                        ALICE.workspaceId(),
+                        "image",
+                        "draft asset",
+                        null,
+                        "draft-file",
+                        UUID.randomUUID(),
+                        "draft work",
+                        CreationValues.CONTENT_STATUS_DRAFT,
+                        CreationValues.VISIBILITY_PRIVATE,
+                        null,
+                        null,
+                        null,
+                        NOW),
+                exploreRow(
+                        publishedAssetId,
+                        "alice",
+                        ALICE.workspaceId(),
+                        "image",
+                        "published asset",
+                        null,
+                        "published-file",
+                        UUID.randomUUID(),
+                        "published work",
+                        CreationValues.CONTENT_STATUS_PUBLISHED,
+                        CreationValues.VISIBILITY_PUBLIC,
+                        NOW,
+                        null,
+                        null,
+                        NOW.minusSeconds(1)),
+                exploreRow(
+                        processAssetId,
+                        "alice",
+                        ALICE.workspaceId(),
+                        "image",
+                        "process asset",
+                        null,
+                        "process-file",
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        NOW.minusSeconds(2)));
+        when(assets.exploreOwned(
+                        eq(ALICE.ownerId()),
+                        eq(ALICE.workspaceId()),
+                        isNull(),
+                        isNull(),
+                        eq(21)))
+                .thenReturn(Mono.just(rows));
+
+        StepVerifier.create(service.ownedFeed(ALICE, null, null, null, null))
+                .assertNext(feed -> {
+                    assertThat(feed.items()).extracting(ExploreItem::status)
+                            .containsExactly("draft", "completed", "draft");
+                    assertThat(feed.items().getFirst().workId()).isNotNull();
+                    assertThat(feed.items().getFirst().title()).isEqualTo("draft work");
+                    assertThat(feed.items().get(1).workId()).isNotNull();
+                    assertThat(feed.items().get(1).title()).isEqualTo("published work");
+                    assertThat(feed.items().getLast().workId()).isNull();
+                })
+                .verifyComplete();
+    }
+
+    @Test
+    void ownedFeedPrefersTaskStatusOverWorkStatus() {
+        var failedAssetId = UUID.randomUUID();
+        var succeededAssetId = UUID.randomUUID();
+        var rows = List.of(
+                exploreRow(
+                        failedAssetId,
+                        "alice",
+                        ALICE.workspaceId(),
+                        "video",
+                        "failed asset",
+                        "failed",
+                        "failed-file",
+                        UUID.randomUUID(),
+                        "published work",
+                        CreationValues.CONTENT_STATUS_PUBLISHED,
+                        CreationValues.VISIBILITY_PUBLIC,
+                        NOW,
+                        null,
+                        null,
+                        NOW),
+                exploreRow(
+                        succeededAssetId,
+                        "alice",
+                        ALICE.workspaceId(),
+                        "video",
+                        "succeeded asset",
+                        "succeeded",
+                        "succeeded-file",
+                        UUID.randomUUID(),
+                        "draft work",
+                        CreationValues.CONTENT_STATUS_DRAFT,
+                        CreationValues.VISIBILITY_PRIVATE,
+                        null,
+                        null,
+                        null,
+                        NOW.minusSeconds(1)));
+        when(assets.exploreOwned(
+                        eq(ALICE.ownerId()),
+                        eq(ALICE.workspaceId()),
+                        isNull(),
+                        isNull(),
+                        eq(21)))
+                .thenReturn(Mono.just(rows));
+
+        StepVerifier.create(service.ownedFeed(ALICE, null, null, null, null))
+                .assertNext(feed -> {
+                    assertThat(feed.items()).extracting(ExploreItem::status)
+                            .containsExactly("failed", "completed");
+                    assertThat(feed.items().getFirst().workId()).isNotNull();
+                    assertThat(feed.items().get(1).workId()).isNotNull();
+                    assertThat(feed.items().get(1).title()).isEqualTo("draft work");
+                })
+                .verifyComplete();
+    }
+
+    @Test
+    void exploreFeedReturnsOnlyAssetsFromPublishedPublicWorks() {
+        var draftAssetId = UUID.randomUUID();
+        var draftWorkId = UUID.randomUUID();
+        var processAssetId = UUID.randomUUID();
+        var failedAssetId = UUID.randomUUID();
+        var cancelledAssetId = UUID.randomUUID();
+        var publicAssetId = UUID.randomUUID();
+        var publicWorkId = UUID.randomUUID();
+        var rows = List.of(
+                exploreRow(
+                        draftAssetId,
+                        "bob",
+                        "workspace-b",
+                        "image",
+                        "draft asset",
+                        "queued",
+                        "draft-file",
+                        draftWorkId,
+                        "draft work",
+                        CreationValues.CONTENT_STATUS_DRAFT,
+                        CreationValues.VISIBILITY_PRIVATE,
+                        null,
+                        null,
+                        "private-thumb",
+                        NOW),
+                exploreRow(
+                        processAssetId,
+                        "dave",
+                        "workspace-b",
+                        "image",
+                        "frame-0001.png",
+                        null,
+                        "process-file",
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        NOW.minusSeconds(1)),
+                exploreRow(
+                        failedAssetId,
+                        "carol",
+                        "workspace-b",
+                        "video",
+                        "failed asset",
+                        "failed",
+                        "failed-file",
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        NOW.minusSeconds(2)),
+                exploreRow(
+                        cancelledAssetId,
+                        "carol",
+                        "workspace-b",
+                        "audio",
+                        "cancelled asset",
+                        "cancelled",
+                        "cancelled-file",
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        NOW.minusSeconds(3)),
+                exploreRow(
+                        publicAssetId,
+                        "erin",
+                        "workspace-b",
+                        "image",
+                        "public asset",
+                        "succeeded",
+                        "public-file",
+                        publicWorkId,
+                        "public work",
+                        CreationValues.CONTENT_STATUS_PUBLISHED,
+                        CreationValues.VISIBILITY_PUBLIC,
+                        NOW,
+                        null,
+                        "public-thumb",
+                        NOW.minusSeconds(4)),
+                exploreRow(
+                        UUID.randomUUID(),
+                        "frank",
+                        "workspace-b",
+                        "image",
+                        "archived asset",
+                        "succeeded",
+                        "archived-file",
+                        UUID.randomUUID(),
+                        "archived work",
+                        CreationValues.CONTENT_STATUS_ARCHIVED,
+                        CreationValues.VISIBILITY_PRIVATE,
+                        null,
+                        null,
+                        null,
+                        NOW.minusSeconds(5)),
+                exploreRow(
+                        UUID.randomUUID(),
+                        "grace",
+                        "workspace-b",
+                        "image",
+                        "unpublished asset",
+                        "succeeded",
+                        "unpublished-file",
+                        UUID.randomUUID(),
+                        "unpublished work",
+                        CreationValues.CONTENT_STATUS_PUBLISHED,
+                        CreationValues.VISIBILITY_PRIVATE,
+                        NOW,
+                        NOW,
+                        null,
+                        NOW.minusSeconds(6)),
+                exploreRow(
+                        UUID.randomUUID(),
+                        "heidi",
+                        "workspace-b",
+                        "image",
+                        "missing media",
+                        "succeeded",
+                        null,
+                        UUID.randomUUID(),
+                        "missing media work",
+                        CreationValues.CONTENT_STATUS_DRAFT,
+                        CreationValues.VISIBILITY_PRIVATE,
+                        null,
+                        null,
+                        null,
+                        NOW.minusSeconds(7)),
+                exploreRow(
+                        UUID.randomUUID(),
+                        "ivan",
+                        "workspace-b",
+                        "image",
+                        "blank media",
+                        "succeeded",
+                        "   ",
+                        UUID.randomUUID(),
+                        "blank media work",
+                        CreationValues.CONTENT_STATUS_DRAFT,
+                        CreationValues.VISIBILITY_PRIVATE,
+                        null,
+                        null,
+                        null,
+                        NOW.minusSeconds(8)));
+        when(assets.explore(isNull(), isNull(), eq(21))).thenReturn(Mono.just(rows));
+        when(accounts.getUser("erin")).thenReturn(Mono.just(user("Erin")));
+        when(storageTransfer.downloadUrl("public-file", null))
+                .thenReturn(Mono.just(downloadUrl("https://storage.example/public-file")));
+        when(storageTransfer.downloadUrl("public-thumb", null))
+                .thenReturn(Mono.just(downloadUrl("https://storage.example/public-thumb")));
+
+        StepVerifier.create(service.exploreFeed(null, null, null, null))
+                .assertNext(feed -> {
+                    assertThat(feed.items()).extracting(ExploreItem::assetId)
+                            .containsExactly(publicAssetId);
+                    assertThat(feed.items()).extracting(ExploreItem::status)
+                            .containsExactly("completed");
+                    assertThat(feed.items()).extracting(ExploreItem::title)
+                            .containsExactly("public work");
+                    assertThat(feed.items()).extracting(ExploreItem::authorName)
+                            .containsExactly("Erin");
+                    var item = feed.items().getFirst();
+                    assertThat(item.workId()).isEqualTo(publicWorkId);
+                    assertThat(item.playbackUrl())
+                            .isEqualTo("https://storage.example/public-file");
+                    assertThat(item.thumbnailUrl())
+                            .isEqualTo("https://storage.example/public-thumb");
+                    assertThat(feed.nextCursor()).isNull();
                     assertThat(feed.emptyState()).isNull();
+                })
+                .verifyComplete();
+
+        verify(storageTransfer, never()).downloadUrl("draft-file", null);
+        verify(storageTransfer, never()).downloadUrl("process-file", null);
+        verify(storageTransfer, never()).downloadUrl("failed-file", null);
+        verify(storageTransfer, never()).downloadUrl("cancelled-file", null);
+        verify(storageTransfer, never()).downloadUrl("private-thumb", null);
+        verify(storageTransfer, never()).downloadUrl("archived-file", null);
+        verify(storageTransfer, never()).downloadUrl("unpublished-file", null);
+        verify(accounts, never()).getUser("bob");
+        verify(accounts, never()).getUser("dave");
+        verify(accounts, never()).getUser("carol");
+        verify(accounts, never()).getUser("frank");
+        verify(accounts, never()).getUser("grace");
+        verify(accounts, never()).getUser("heidi");
+        verify(accounts, never()).getUser("ivan");
+    }
+
+    @Test
+    void exploreFeedExcludesTasklessAssetsWithoutAPublishedWork() {
+        var publicAssetId = UUID.randomUUID();
+        var orphanAssetId = UUID.randomUUID();
+        var rows = List.of(
+                exploreRow(
+                        publicAssetId,
+                        "erin",
+                        "workspace-b",
+                        "audio",
+                        "taskless public asset",
+                        null,
+                        "public-audio",
+                        UUID.randomUUID(),
+                        "taskless public work",
+                        CreationValues.CONTENT_STATUS_PUBLISHED,
+                        CreationValues.VISIBILITY_PUBLIC,
+                        NOW,
+                        null,
+                        null,
+                        NOW.minusSeconds(1)),
+                exploreRow(
+                        orphanAssetId,
+                        "frank",
+                        "workspace-b",
+                        "audio",
+                        "taskless orphan asset",
+                        null,
+                        "orphan-audio",
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        NOW.minusSeconds(2)));
+        when(assets.explore(isNull(), isNull(), eq(21))).thenReturn(Mono.just(rows));
+        when(accounts.getUser("erin")).thenReturn(Mono.just(user("Erin")));
+        when(storageTransfer.downloadUrl("public-audio", null))
+                .thenReturn(Mono.just(downloadUrl("https://storage.example/public-audio")));
+
+        StepVerifier.create(service.exploreFeed(null, null, null, null))
+                .assertNext(feed -> {
+                    assertThat(feed.items()).extracting(ExploreItem::assetId)
+                            .containsExactly(publicAssetId);
+                    assertThat(feed.items()).extracting(ExploreItem::status)
+                            .containsExactly("completed");
+                    assertThat(feed.items()).extracting(ExploreItem::title)
+                            .containsExactly("taskless public work");
+                    assertThat(feed.items().getFirst().playbackUrl())
+                            .isEqualTo("https://storage.example/public-audio");
+                })
+                .verifyComplete();
+
+        verify(storageTransfer, never()).downloadUrl("orphan-audio", null);
+        verify(accounts, never()).getUser("frank");
+    }
+
+    @Test
+    void exploreFeedExcludesAnotherOwnersDraftMedia() {
+        var assetId = UUID.randomUUID();
+        var workId = UUID.randomUUID();
+        var row = exploreRow(
+                assetId,
+                "bob",
+                "workspace-b",
+                "video",
+                "draft-frame.png",
+                "queued",
+                "private-file",
+                workId,
+                "OTHER_OWNER_DRAFT_TITLE",
+                CreationValues.CONTENT_STATUS_DRAFT,
+                CreationValues.VISIBILITY_PRIVATE,
+                null,
+                null,
+                "private-thumb",
+                NOW);
+        when(assets.explore(isNull(), isNull(), eq(21))).thenReturn(Mono.just(List.of(row)));
+
+        StepVerifier.create(service.exploreFeed(null, null, null, null))
+                .assertNext(feed -> assertThat(feed.items()).isEmpty())
+                .verifyComplete();
+
+        verify(storageTransfer, never()).downloadUrl("private-file", null);
+        verify(storageTransfer, never()).downloadUrl("private-thumb", null);
+        verify(accounts, never()).getUser("bob");
+    }
+
+    @Test
+    void exploreFeedExcludesQueuedRunningFailedAndCancelledRowsWithoutPublishedWork() {
+        var queuedAssetId = UUID.randomUUID();
+        var runningAssetId = UUID.randomUUID();
+        var failedAssetId = UUID.randomUUID();
+        var cancelledAssetId = UUID.randomUUID();
+        var rows = List.of(
+                exploreRow(
+                        queuedAssetId,
+                        "bob",
+                        "image",
+                        "queued",
+                        "queued-file",
+                        null,
+                        null,
+                        null,
+                        NOW),
+                exploreRow(
+                        runningAssetId,
+                        "bob",
+                        "image",
+                        "provider_running",
+                        "running-file",
+                        null,
+                        null,
+                        null,
+                        NOW.minusSeconds(1)),
+                exploreRow(
+                        failedAssetId,
+                        "bob",
+                        "video",
+                        "failed",
+                        "failed-file",
+                        null,
+                        null,
+                        null,
+                        NOW.minusSeconds(2)),
+                exploreRow(
+                        cancelledAssetId,
+                        "bob",
+                        "video",
+                        "cancelled",
+                        "cancelled-file",
+                        null,
+                        null,
+                        null,
+                        NOW.minusSeconds(3)));
+        when(assets.explore(isNull(), isNull(), eq(21))).thenReturn(Mono.just(rows));
+
+        StepVerifier.create(service.exploreFeed(null, null, null, null))
+                .assertNext(feed -> assertThat(feed.items()).isEmpty())
+                .verifyComplete();
+
+        verify(storageTransfer, never()).downloadUrl("queued-file", null);
+        verify(storageTransfer, never()).downloadUrl("running-file", null);
+        verify(storageTransfer, never()).downloadUrl("failed-file", null);
+        verify(storageTransfer, never()).downloadUrl("cancelled-file", null);
+        verify(accounts, never()).getUser("bob");
+    }
+
+    @Test
+    void exploreFeedExcludesProcessAssetsWithoutAPublishedWork() {
+        var assetId = UUID.randomUUID();
+        var row = exploreRow(
+                assetId,
+                "alice",
+                "workspace-b",
+                "image",
+                "frame-0001.png",
+                null,
+                "process-file",
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                NOW);
+        when(assets.explore(isNull(), isNull(), eq(21))).thenReturn(Mono.just(List.of(row)));
+
+        StepVerifier.create(service.exploreFeed(null, null, null, null))
+                .assertNext(feed -> assertThat(feed.items()).isEmpty())
+                .verifyComplete();
+
+        verify(storageTransfer, never()).downloadUrl("process-file", null);
+        verify(accounts, never()).getUser("alice");
+    }
+
+    @Test
+    void ownedFeedKeepsProcessAssetsWithoutAPublishedWork() {
+        var assetId = UUID.randomUUID();
+        var row = exploreRow(
+                assetId,
+                "alice",
+                ALICE.workspaceId(),
+                "image",
+                "frame-0001.png",
+                null,
+                "process-file",
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                NOW);
+        when(assets.exploreOwned(
+                        eq(ALICE.ownerId()),
+                        eq(ALICE.workspaceId()),
+                        isNull(),
+                        isNull(),
+                        eq(21)))
+                .thenReturn(Mono.just(List.of(row)));
+        when(storageTransfer.downloadUrl("process-file", null))
+                .thenReturn(Mono.just(downloadUrl("https://storage.example/process-file")));
+
+        StepVerifier.create(service.ownedFeed(ALICE, null, null, null, null))
+                .assertNext(feed -> {
+                    assertThat(feed.items()).hasSize(1);
+                    var item = feed.items().getFirst();
+                    assertThat(item.assetId()).isEqualTo(assetId);
+                    assertThat(item.workId()).isNull();
+                    assertThat(item.title()).isEqualTo("frame-0001.png");
+                    assertThat(item.status()).isEqualTo("draft");
+                    assertThat(item.playbackUrl())
+                            .isEqualTo("https://storage.example/process-file");
+                })
+                .verifyComplete();
+    }
+
+    @Test
+    void exploreFeedExcludesArchivedAndUnpublishedWorkAssets() {
+        var visibleAssetId = UUID.randomUUID();
+        var rows = List.of(
+                exploreRow(
+                        visibleAssetId,
+                        "bob",
+                        "image",
+                        "succeeded",
+                        "visible-file",
+                        UUID.randomUUID(),
+                        "visible work",
+                        CreationValues.CONTENT_STATUS_PUBLISHED,
+                        CreationValues.VISIBILITY_PUBLIC,
+                        NOW,
+                        null,
+                        null,
+                        NOW),
+                exploreRow(
+                        UUID.randomUUID(),
+                        "bob",
+                        "workspace-b",
+                        "image",
+                        "archived asset",
+                        "succeeded",
+                        "archived-file",
+                        UUID.randomUUID(),
+                        "archived work",
+                        CreationValues.CONTENT_STATUS_ARCHIVED,
+                        CreationValues.VISIBILITY_PRIVATE,
+                        null,
+                        null,
+                        null,
+                        NOW.minusSeconds(1)),
+                exploreRow(
+                        UUID.randomUUID(),
+                        "bob",
+                        "workspace-b",
+                        "image",
+                        "unpublished asset",
+                        "succeeded",
+                        "unpublished-file",
+                        UUID.randomUUID(),
+                        "unpublished work",
+                        CreationValues.CONTENT_STATUS_PUBLISHED,
+                        CreationValues.VISIBILITY_PRIVATE,
+                        NOW,
+                        NOW,
+                        null,
+                        NOW.minusSeconds(2)));
+        when(assets.explore(isNull(), isNull(), eq(21))).thenReturn(Mono.just(rows));
+
+        StepVerifier.create(service.exploreFeed(null, null, null, null))
+                .assertNext(feed -> assertThat(feed.items())
+                        .extracting(ExploreItem::assetId)
+                        .containsExactly(visibleAssetId))
+                .verifyComplete();
+    }
+
+    @Test
+    void ownedFeedRejectsRowsFromAnotherOwnerOrWorkspace() {
+        var ownAssetId = UUID.randomUUID();
+        var rows = List.of(
+                exploreRow(
+                        ownAssetId,
+                        "alice",
+                        ALICE.workspaceId(),
+                        "image",
+                        "own asset",
+                        "succeeded",
+                        "own-file",
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        NOW),
+                exploreRow(
+                        UUID.randomUUID(),
+                        "bob",
+                        ALICE.workspaceId(),
+                        "image",
+                        "other owner asset",
+                        "succeeded",
+                        "other-owner-file",
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        NOW.minusSeconds(1)),
+                exploreRow(
+                        UUID.randomUUID(),
+                        "alice",
+                        "workspace-b",
+                        "image",
+                        "other workspace asset",
+                        "succeeded",
+                        "other-workspace-file",
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        NOW.minusSeconds(2)));
+        when(assets.exploreOwned(
+                        eq(ALICE.ownerId()),
+                        eq(ALICE.workspaceId()),
+                        isNull(),
+                        isNull(),
+                        eq(21)))
+                .thenReturn(Mono.just(rows));
+
+        StepVerifier.create(service.ownedFeed(ALICE, null, null, null, null))
+                .assertNext(feed -> assertThat(feed.items())
+                        .extracting(ExploreItem::assetId)
+                        .containsExactly(ownAssetId))
+                .verifyComplete();
+
+        verify(storageTransfer, never()).downloadUrl("other-owner-file", null);
+        verify(storageTransfer, never()).downloadUrl("other-workspace-file", null);
+    }
+
+    @Test
+    void exploreItemContractExposesOnlyPublicFields() {
+        var componentNames = new ArrayList<String>();
+        for (var component : ExploreItem.class.getRecordComponents()) {
+            componentNames.add(component.getName());
+        }
+
+        assertThat(componentNames)
+                .contains(
+                        "assetId",
+                        "workId",
+                        "kind",
+                        "status",
+                        "title",
+                        "authorName",
+                        "playbackUrl",
+                        "thumbnailUrl",
+                        "width",
+                        "height",
+                        "durationMs",
+                        "prompt",
+                        "modelId",
+                        "model",
+                        "aspectRatio",
+                        "resolution",
+                        "createdAt")
+                .doesNotContain("ownerId", "workspaceId", "settings", "metadata", "storageFileId");
+    }
+
+    @Test
+    void publicFeedExcludesOwnerDraftMediaWhileOwnedFeedKeepsIt() {
+        var assetId = UUID.randomUUID();
+        var workId = UUID.randomUUID();
+        var row = exploreRow(
+                assetId,
+                "alice",
+                ALICE.workspaceId(),
+                "video",
+                "own draft asset",
+                "queued",
+                "file-own-draft",
+                workId,
+                "own draft work",
+                CreationValues.CONTENT_STATUS_DRAFT,
+                CreationValues.VISIBILITY_PRIVATE,
+                null,
+                null,
+                "private-thumb",
+                NOW);
+        when(assets.explore(eq("video"), isNull(), eq(21))).thenReturn(Mono.just(List.of(row)));
+        when(assets.exploreOwned(
+                        eq(ALICE.ownerId()),
+                        eq(ALICE.workspaceId()),
+                        eq("video"),
+                        isNull(),
+                        eq(21)))
+                .thenReturn(Mono.just(List.of(row)));
+        when(accounts.getUser("alice")).thenReturn(Mono.just(user("Alice")));
+        when(storageTransfer.downloadUrl("file-own-draft", null))
+                .thenReturn(Mono.just(downloadUrl("https://storage.example/file-own-draft")));
+        when(storageTransfer.downloadUrl("private-thumb", null))
+                .thenReturn(Mono.just(downloadUrl("https://storage.example/private-thumb")));
+
+        StepVerifier.create(service.exploreFeed("video", null, null, null))
+                .assertNext(feed -> assertThat(feed.items()).isEmpty())
+                .verifyComplete();
+
+        StepVerifier.create(service.ownedFeed(ALICE, "VIDEO", "latest", null, null))
+                .assertNext(feed -> {
+                    assertThat(feed.items()).hasSize(1);
+                    var item = feed.items().getFirst();
+                    assertThat(item.workId()).isEqualTo(workId);
+                    assertThat(item.title()).isEqualTo("own draft work");
+                    assertThat(item.thumbnailUrl())
+                            .isEqualTo("https://storage.example/private-thumb");
+                    assertThat(item.status()).isEqualTo("draft");
+                })
+                .verifyComplete();
+    }
+
+    @Test
+    void exploreFeedRejectsUnknownMediaTypesAndSorts() {
+        StepVerifier.create(service.exploreFeed("text", null, null, null))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(400);
+                            assertThat(api.getCode()).isEqualTo("explore-media-type-invalid");
+                        }))
+                .verify();
+
+        StepVerifier.create(service.exploreFeed(null, "popular", null, null))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(400);
+                            assertThat(api.getCode()).isEqualTo("explore-sort-invalid");
+                        }))
+                .verify();
+    }
+
+    @Test
+    void exploreFeedAcceptsAllAndUppercaseMediaCategories() {
+        when(assets.explore(isNull(), isNull(), eq(21))).thenReturn(Mono.just(List.of()));
+        StepVerifier.create(service.exploreFeed("ALL", null, null, null))
+                .assertNext(feed -> assertThat(feed.items()).isEmpty())
+                .verifyComplete();
+
+        when(assets.explore(eq("video"), isNull(), eq(21))).thenReturn(Mono.just(List.of()));
+        StepVerifier.create(service.exploreFeed("VIDEO", null, null, null))
+                .assertNext(feed -> assertThat(feed.items()).isEmpty())
+                .verifyComplete();
+
+        when(assets.explore(eq("image"), isNull(), eq(21))).thenReturn(Mono.just(List.of()));
+        StepVerifier.create(service.exploreFeed("IMAGE", null, null, null))
+                .assertNext(feed -> assertThat(feed.items()).isEmpty())
+                .verifyComplete();
+
+        when(assets.explore(eq("audio"), isNull(), eq(21))).thenReturn(Mono.just(List.of()));
+        StepVerifier.create(service.exploreFeed("AUDIO", null, null, null))
+                .assertNext(feed -> assertThat(feed.items()).isEmpty())
+                .verifyComplete();
+    }
+
+    @Test
+    void exploreFeedKeepsRowsWhenAuthorOrSignedUrlsCannotBeResolved() {
+        var assetId = UUID.randomUUID();
+        var row = exploreRow(
+                assetId,
+                "bob",
+                "image",
+                "queued",
+                "protected-file",
+                UUID.randomUUID(),
+                "public work",
+                "protected-thumb",
+                NOW);
+        when(assets.explore(isNull(), isNull(), eq(21))).thenReturn(Mono.just(List.of(row)));
+        when(accounts.getUser("bob")).thenReturn(Mono.error(new IllegalStateException("missing user")));
+        when(storageTransfer.downloadUrl("protected-file", null))
+                .thenReturn(Mono.error(new IllegalStateException("signing failed")));
+        when(storageTransfer.downloadUrl("protected-thumb", null))
+                .thenReturn(Mono.error(new IllegalStateException("signing failed")));
+
+        StepVerifier.create(service.exploreFeed(null, null, null, null))
+                .assertNext(feed -> {
+                    assertThat(feed.items()).hasSize(1);
+                    assertThat(feed.items().getFirst().authorName()).isNull();
+                    assertThat(feed.items().getFirst().playbackUrl()).isNull();
+                    assertThat(feed.items().getFirst().thumbnailUrl()).isNull();
+                })
+                .verifyComplete();
+    }
+
+    @Test
+    void exploreFeedUsesAssetCreationTimeForAStableCursor() {
+        var rows = IntStream.range(0, 21)
+                .mapToObj(index -> exploreRow(
+                        UUID.randomUUID(),
+                        "bob",
+                        "image",
+                        "succeeded",
+                        "file-" + index,
+                        UUID.randomUUID(),
+                        "work",
+                        null,
+                        NOW.minusSeconds(index)))
+                .toList();
+        when(assets.explore(isNull(), isNull(), eq(21))).thenReturn(Mono.just(rows));
+
+        StepVerifier.create(service.exploreFeed(null, null, null, null))
+                .assertNext(feed -> {
+                    assertThat(feed.items()).hasSize(20);
+                    assertThat(feed.nextCursor()).isNotNull();
+                    var position = CreationCursor.decode(feed.nextCursor());
+                    assertThat(position.sortTime()).isEqualTo(rows.get(19).createdAt());
+                    assertThat(position.id()).isEqualTo(rows.get(19).assetId());
                 })
                 .verifyComplete();
     }
@@ -121,10 +1250,10 @@ class WorksTest {
         var draft = work(UUID.randomUUID(), "bob", "workspace-b", "draft", "private", null, 0, 0);
         var published = work(
                 UUID.randomUUID(), "bob", "workspace-b", "published", "public", NOW, 1, 1);
-        when(works.allFeed(isNull(), isNull(), isNull(), isNull(), isNull(), eq(21)))
+        when(works.allFeed(isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), eq(21)))
                 .thenReturn(Mono.just(List.of(draft, published)));
 
-        StepVerifier.create(service.allFeed(null, null, null, null, null, null))
+        StepVerifier.create(service.allFeed(null, null, null, null, null, null, null))
                 .assertNext(feed -> {
                     assertThat(feed.items()).extracting(Work::id)
                             .containsExactly(draft.id(), published.id());
@@ -134,11 +1263,65 @@ class WorksTest {
     }
 
     @Test
-    void emptyFeedHasAnEmptyStateAndNoCursor() {
-        when(works.feed(isNull(), isNull(), isNull(), isNull(), isNull(), eq(21)))
+    void publicActivityWorksUsesThePublishedAtAndWorkIdCursor() {
+        var activityId = UUID.randomUUID();
+        var first = work(UUID.randomUUID(), "bob", "workspace-b", "published", "public", NOW, 1, 1);
+        var second = work(
+                UUID.randomUUID(),
+                "bob",
+                "workspace-b",
+                "published",
+                "public",
+                NOW.minusSeconds(1),
+                1,
+                1);
+        var third = work(
+                UUID.randomUUID(),
+                "bob",
+                "workspace-b",
+                "published",
+                "public",
+                NOW.minusSeconds(2),
+                1,
+                1);
+        when(works.publicByActivity(eq(activityId), isNull(), eq(3)))
+                .thenReturn(Mono.just(List.of(first, second, third)));
+
+        StepVerifier.create(service.publicActivityWorks(activityId, null, 2))
+                .assertNext(page -> {
+                    assertThat(page.items()).extracting(Work::id)
+                            .containsExactly(first.id(), second.id());
+                    var position = CreationCursor.decode(page.nextCursor());
+                    assertThat(position.sortTime()).isEqualTo(second.publishedAt());
+                    assertThat(position.id()).isEqualTo(second.id());
+                    assertThat(page.limit()).isEqualTo(2);
+                    assertThat(page.emptyState()).isNull();
+                    assertThat(page.generatedAt()).isEqualTo(NOW);
+                })
+                .verifyComplete();
+    }
+
+    @Test
+    void emptyPublicActivityWorksHasADedicatedEmptyState() {
+        var activityId = UUID.randomUUID();
+        when(works.publicByActivity(eq(activityId), isNull(), eq(21)))
                 .thenReturn(Mono.just(List.of()));
 
-        StepVerifier.create(service.exploreFeed(ALICE, null, null, null, null, null, null))
+        StepVerifier.create(service.publicActivityWorks(activityId, null, null))
+                .assertNext(page -> {
+                    assertThat(page.items()).isEmpty();
+                    assertThat(page.nextCursor()).isNull();
+                    assertThat(page.emptyState()).isEqualTo("暂无公开作品。");
+                })
+                .verifyComplete();
+    }
+
+    @Test
+    void emptyFeedHasAnEmptyStateAndNoCursor() {
+        when(assets.explore(isNull(), isNull(), eq(21)))
+                .thenReturn(Mono.just(List.of()));
+
+        StepVerifier.create(service.exploreFeed(null, null, null, null))
                 .assertNext(feed -> {
                     assertThat(feed.items()).isEmpty();
                     assertThat(feed.nextCursor()).isNull();
@@ -181,6 +1364,130 @@ class WorksTest {
     }
 
     @Test
+    void archivesAPrivateWork() {
+        var workId = UUID.randomUUID();
+        var draft = work(workId, "bob", "workspace-b", "draft", "private", null, 0, 0);
+        var archived = work(workId, "bob", "workspace-b", "archived", "private", null, 0, 0);
+        when(works.findById(workId)).thenReturn(Mono.just(draft));
+        when(works.updateStatus(workId, "archived", "private", null, NOW))
+                .thenReturn(Mono.just(archived));
+
+        StepVerifier.create(service.archive(workId))
+                .assertNext(result -> assertThat(result.status()).isEqualTo("archived"))
+                .verifyComplete();
+    }
+
+    @Test
+    void rejectsArchivingAPublishedWork() {
+        var workId = UUID.randomUUID();
+        when(works.findById(workId)).thenReturn(Mono.just(
+                work(workId, "bob", "workspace-b", "published", "public", NOW, 0, 0)));
+
+        StepVerifier.create(service.archive(workId))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(409);
+                            assertThat(api.getCode()).isEqualTo("work-published-archive-conflict");
+                        }))
+                .verify();
+    }
+
+    @Test
+    void rejectsArchivingAnAlreadyArchivedWork() {
+        var workId = UUID.randomUUID();
+        when(works.findById(workId)).thenReturn(Mono.just(
+                work(workId, "bob", "workspace-b", "archived", "private", null, 0, 0)));
+
+        StepVerifier.create(service.archive(workId))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(409);
+                            assertThat(api.getCode()).isEqualTo("work-already-archived");
+                        }))
+                .verify();
+    }
+
+    @Test
+    void rejectsApprovingAnArchivedWork() {
+        var workId = UUID.randomUUID();
+        when(works.findById(workId)).thenReturn(Mono.just(
+                work(workId, "bob", "workspace-b", "archived", "private", null, 0, 0)));
+
+        StepVerifier.create(service.approve(workId))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(409);
+                            assertThat(api.getCode()).isEqualTo("work-archived");
+                        }))
+                .verify();
+
+        verify(works, never()).updateStatus(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void rejectsRejectingAnArchivedWork() {
+        var workId = UUID.randomUUID();
+        when(works.findById(workId)).thenReturn(Mono.just(
+                work(workId, "bob", "workspace-b", "archived", "private", null, 0, 0)));
+
+        StepVerifier.create(service.reject(workId))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(409);
+                            assertThat(api.getCode()).isEqualTo("work-archived");
+                        }))
+                .verify();
+
+        verify(works, never()).updateStatus(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void softDeletesAWorkThroughTheRepository() {
+        var workId = UUID.randomUUID();
+        when(works.softDelete(workId, NOW)).thenReturn(Mono.just(true));
+
+        StepVerifier.create(service.softDelete(workId)).verifyComplete();
+    }
+
+    @Test
+    void softDeleteHidesAnAlreadyDeletedWork() {
+        var workId = UUID.randomUUID();
+        when(works.softDelete(workId, NOW)).thenReturn(Mono.just(false));
+
+        StepVerifier.create(service.softDelete(workId))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(404);
+                            assertThat(api.getCode()).isEqualTo("work-not-found");
+                        }))
+                .verify();
+    }
+
+    @Test
+    void movesAWorkToAnActiveCategory() {
+        var workId = UUID.randomUUID();
+        var draft = work(workId, "bob", "workspace-b", "draft", "private", null, 0, 0);
+        when(works.findById(workId)).thenReturn(Mono.just(draft));
+        when(categories.validate("video-cinema")).thenReturn(Mono.empty());
+        when(works.updateCategory(workId, "video-cinema", NOW)).thenReturn(Mono.just(draft));
+
+        StepVerifier.create(service.moveCategory(workId, "video-cinema"))
+                .assertNext(result -> assertThat(result.id()).isEqualTo(workId))
+                .verifyComplete();
+    }
+
+    @Test
+    void rejectsMovingAWorkWithoutACategory() {
+        StepVerifier.create(service.moveCategory(UUID.randomUUID(), "  "))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(400);
+                            assertThat(api.getCode()).isEqualTo("content-category-required");
+                        }))
+                .verify();
+    }
+
+    @Test
     void rejectsPublishingAWorkThatHasNotBeenApproved() {
         var workId = UUID.randomUUID();
         when(works.findById(workId)).thenReturn(Mono.just(work(
@@ -191,6 +1498,43 @@ class WorksTest {
                         .isInstanceOfSatisfying(ApiException.class, api -> {
                             assertThat(api.getStatusCode().value()).isEqualTo(409);
                             assertThat(api.getCode()).isEqualTo("work-not-approved");
+                        }))
+                .verify();
+    }
+
+    @Test
+    void unpublishesAPublishedWorkAndKeepsItApproved() {
+        var workId = UUID.randomUUID();
+        var published = work(workId, "bob", "workspace-b", "published", "public", NOW, 0, 0);
+        var approved = work(workId, "bob", "workspace-b", "approved", "private", null, 0, 0);
+        when(works.findById(workId)).thenReturn(Mono.just(published));
+        when(works.updateStatus(
+                        workId,
+                        CreationValues.CONTENT_STATUS_APPROVED,
+                        CreationValues.VISIBILITY_PRIVATE,
+                        null,
+                        NOW))
+                .thenReturn(Mono.just(approved));
+
+        StepVerifier.create(service.unpublish(workId))
+                .assertNext(result -> {
+                    assertThat(result.status()).isEqualTo(CreationValues.CONTENT_STATUS_APPROVED);
+                    assertThat(result.visibility()).isEqualTo(CreationValues.VISIBILITY_PRIVATE);
+                })
+                .verifyComplete();
+    }
+
+    @Test
+    void rejectsUnpublishingAWorkThatIsNotPublished() {
+        var workId = UUID.randomUUID();
+        when(works.findById(workId)).thenReturn(Mono.just(work(
+                workId, "bob", "workspace-b", "draft", "private", null, 0, 0)));
+
+        StepVerifier.create(service.unpublish(workId))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(409);
+                            assertThat(api.getCode()).isEqualTo("work-not-published");
                         }))
                 .verify();
     }
@@ -287,6 +1631,82 @@ class WorksTest {
     }
 
     @Test
+    void playRejectsAnotherOwnersPrivateDraftBeforeResolvingTheAsset() {
+        var workId = UUID.randomUUID();
+        var assetId = UUID.randomUUID();
+        when(works.findById(workId)).thenReturn(Mono.just(work(
+                workId, "bob", "workspace-b", "draft", "private", null, 0, 0, assetId)));
+
+        StepVerifier.create(service.play(ALICE, workId))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(404);
+                            assertThat(api.getCode()).isEqualTo("work-not-found");
+                        }))
+                .verify();
+
+        verify(assets, never()).findById(any());
+        verify(storageTransfer, never()).downloadUrl(anyString(), isNull());
+    }
+
+    @Test
+    void playAllowsTheOwnerToPreviewAPrivateDraft() {
+        var workId = UUID.randomUUID();
+        var assetId = UUID.randomUUID();
+        when(works.findById(workId)).thenReturn(Mono.just(work(
+                workId, "alice", "workspace-a", "draft", "private", null, 0, 0, assetId)));
+        when(assets.findById(assetId)).thenReturn(Mono.just(asset(
+                assetId, "alice", "workspace-a", "file-1")));
+        when(storageTransfer.downloadUrl("file-1", null))
+                .thenReturn(Mono.just(new DownloadUrl("https://storage.example/file-1", NOW)));
+
+        StepVerifier.create(service.play(ALICE, workId))
+                .assertNext(play -> assertThat(play.downloadUrl())
+                        .isEqualTo("https://storage.example/file-1"))
+                .verifyComplete();
+    }
+
+    @Test
+    void playRejectsAPublicWorkWhoseAssetBelongsToAnotherOwner() {
+        var workId = UUID.randomUUID();
+        var assetId = UUID.randomUUID();
+        when(works.findById(workId)).thenReturn(Mono.just(work(
+                workId, "bob", "workspace-b", "published", "public", NOW, 0, 0, assetId)));
+        when(assets.findById(assetId)).thenReturn(Mono.just(asset(
+                assetId, "carol", "workspace-b", "file-1")));
+
+        StepVerifier.create(service.play(ALICE, workId))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(409);
+                            assertThat(api.getCode()).isEqualTo("work-play-not-ready");
+                        }))
+                .verify();
+
+        verify(storageTransfer, never()).downloadUrl(anyString(), isNull());
+    }
+
+    @Test
+    void playRejectsAPublicWorkWhoseAssetBelongsToAnotherWorkspace() {
+        var workId = UUID.randomUUID();
+        var assetId = UUID.randomUUID();
+        when(works.findById(workId)).thenReturn(Mono.just(work(
+                workId, "bob", "workspace-b", "published", "public", NOW, 0, 0, assetId)));
+        when(assets.findById(assetId)).thenReturn(Mono.just(asset(
+                assetId, "bob", "workspace-a", "file-1")));
+
+        StepVerifier.create(service.play(ALICE, workId))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(409);
+                            assertThat(api.getCode()).isEqualTo("work-play-not-ready");
+                        }))
+                .verify();
+
+        verify(storageTransfer, never()).downloadUrl(anyString(), isNull());
+    }
+
+    @Test
     void reportRecordsARealInteractionWithoutModerationResult() {
         var workId = UUID.randomUUID();
         var reportId = UUID.randomUUID();
@@ -366,6 +1786,174 @@ class WorksTest {
                 NOW);
     }
 
+    private static ExploreRow exploreRow(
+            UUID assetId,
+            String ownerId,
+            String workspaceId,
+            String kind,
+            String assetName,
+            String taskStatus,
+            String storageFileId,
+            UUID workId,
+            String workTitle,
+            String workStatus,
+            String workVisibility,
+            Instant workPublishedAt,
+            Instant workUnpublishedAt,
+            String thumbnailStorageFileId,
+            Instant createdAt) {
+        return exploreRow(
+                assetId,
+                ownerId,
+                workspaceId,
+                kind,
+                assetName,
+                taskStatus,
+                storageFileId,
+                workId,
+                workTitle,
+                workStatus,
+                workVisibility,
+                workPublishedAt,
+                workUnpublishedAt,
+                thumbnailStorageFileId,
+                createdAt,
+                null,
+                null,
+                null,
+                null);
+    }
+
+    private static ExploreRow exploreRow(
+            UUID assetId,
+            String ownerId,
+            String workspaceId,
+            String kind,
+            String assetName,
+            String taskStatus,
+            String storageFileId,
+            UUID workId,
+            String workTitle,
+            String workStatus,
+            String workVisibility,
+            Instant workPublishedAt,
+            Instant workUnpublishedAt,
+            String thumbnailStorageFileId,
+            Instant createdAt,
+            String prompt,
+            Map<String, Object> settings,
+            UUID modelId,
+            String modelLabel) {
+        return new ExploreRow(
+                assetId,
+                ownerId,
+                workspaceId,
+                kind,
+                assetName,
+                null,
+                null,
+                null,
+                createdAt,
+                storageFileId,
+                taskStatus,
+                workId,
+                workTitle,
+                workStatus,
+                workVisibility,
+                workPublishedAt,
+                workUnpublishedAt,
+                thumbnailStorageFileId,
+                prompt,
+                settings,
+                modelId,
+                modelLabel);
+    }
+
+    private static ExploreRow exploreRow(
+            UUID assetId,
+            String ownerId,
+            String kind,
+            String taskStatus,
+            String storageFileId,
+            UUID workId,
+            String workTitle,
+            String thumbnailStorageFileId,
+            Instant createdAt) {
+        return workId == null
+                ? exploreRow(
+                        assetId,
+                        ownerId,
+                        kind,
+                        taskStatus,
+                        storageFileId,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        thumbnailStorageFileId,
+                        createdAt)
+                : exploreRow(
+                        assetId,
+                        ownerId,
+                        kind,
+                        taskStatus,
+                        storageFileId,
+                        workId,
+                        workTitle,
+                        CreationValues.CONTENT_STATUS_PUBLISHED,
+                        CreationValues.VISIBILITY_PUBLIC,
+                        createdAt,
+                        null,
+                        thumbnailStorageFileId,
+                        createdAt);
+    }
+
+    private static ExploreRow exploreRow(
+            UUID assetId,
+            String ownerId,
+            String kind,
+            String taskStatus,
+            String storageFileId,
+            UUID workId,
+            String workTitle,
+            String workStatus,
+            String workVisibility,
+            Instant workPublishedAt,
+            Instant workUnpublishedAt,
+            String thumbnailStorageFileId,
+            Instant createdAt) {
+        return exploreRow(
+                assetId,
+                ownerId,
+                ALICE.workspaceId(),
+                kind,
+                null,
+                taskStatus,
+                storageFileId,
+                workId,
+                workTitle,
+                workStatus,
+                workVisibility,
+                workPublishedAt,
+                workUnpublishedAt,
+                thumbnailStorageFileId,
+                createdAt);
+    }
+
+    private static User user(String displayName) {
+        var user = new User();
+        var spec = new User.UserSpec();
+        spec.setDisplayName(displayName);
+        user.setSpec(spec);
+        return user;
+    }
+
+    private static DownloadUrl downloadUrl(String url) {
+        return new DownloadUrl(url, NOW.plusSeconds(300));
+    }
+
     private static Work work(
             UUID id,
             String owner,
@@ -394,6 +1982,7 @@ class WorksTest {
                 workspace,
                 "title",
                 "description",
+                null,
                 null,
                 primaryAssetId,
                 null,

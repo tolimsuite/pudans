@@ -11,6 +11,7 @@ public record Work(
         String workspaceId,
         String title,
         String description,
+        String categoryKey,
         UUID coverAssetId,
         UUID primaryAssetId,
         UUID templateId,

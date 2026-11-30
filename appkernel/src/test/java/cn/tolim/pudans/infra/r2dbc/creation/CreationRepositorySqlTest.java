@@ -3,28 +3,38 @@ package cn.tolim.pudans.infra.r2dbc.creation;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
 import cn.tolim.pudans.contract.creation.Asset;
+import cn.tolim.pudans.contract.creation.Activity;
+import cn.tolim.pudans.contract.creation.ActivitySubmission;
 import cn.tolim.pudans.contract.creation.CreationValues;
+import cn.tolim.pudans.contract.creation.GenerationTask;
 import cn.tolim.pudans.contract.creation.Subject;
 import cn.tolim.pudans.contract.creation.Template;
+import cn.tolim.pudans.contract.creation.VoiceProfile;
 import cn.tolim.pudans.contract.creation.Work;
 import cn.tolim.pudans.infra.utils.RequestIdentity;
 import io.r2dbc.spi.Row;
 import io.r2dbc.spi.RowMetadata;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.BiFunction;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentMatchers;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.r2dbc.core.DatabaseClient;
@@ -65,11 +75,14 @@ class CreationRepositorySqlTest {
 
     private final List<String> queries = new ArrayList<>();
 
+    private DatabaseClient.GenericExecuteSpec lastSpec;
+
     @BeforeEach
     void setUp() {
-        when(databaseClient.sql(anyString())).thenAnswer(invocation -> {
+        lenient().when(databaseClient.sql(anyString())).thenAnswer(invocation -> {
             queries.add(invocation.getArgument(0));
-            return executeSpec();
+            lastSpec = executeSpec();
+            return lastSpec;
         });
     }
 
@@ -92,8 +105,355 @@ class CreationRepositorySqlTest {
 
         assertSql(() -> repository.insert(work), WORK_JSON_ALIASES);
         assertSql(() -> repository.findById(work.id()), WORK_JSON_ALIASES);
-        assertSql(() -> repository.feed(null, null, null, null, null, 20), WORK_JSON_ALIASES);
+        assertThat(queries.getLast()).contains("deleted_at IS NULL");
         assertSql(() -> repository.related(work, 12), WORK_JSON_ALIASES);
+        assertSql(
+                () -> repository.publicByActivity(work.id(), null, 12),
+                WORK_JSON_ALIASES);
+        assertSql(
+                () -> repository.updateStatus(
+                        work.id(),
+                        CreationValues.CONTENT_STATUS_APPROVED,
+                        CreationValues.VISIBILITY_PRIVATE,
+                        null,
+                        NOW),
+                "deleted_at IS NULL");
+        assertSql(
+                () -> repository.updateCategory(work.id(), "image-design", NOW),
+                "deleted_at IS NULL");
+        assertSql(
+                () -> repository.allFeed(null, null, null, null, null, null, 20),
+                "deleted_at IS NULL");
+        assertSql(() -> repository.softDelete(work.id(), NOW), "deleted_at = :deletedAt");
+    }
+
+    @Test
+    void publicExploreQueryRequiresPublishedPublicWorksAndBlocksArchivedWorks() {
+        var repository = new AssetRepository(databaseClient);
+
+        assertSql(
+                () -> repository.explore(
+                        "video",
+                        new CreationCursor.Position(NOW, UUID.randomUUID()),
+                        21),
+                "FROM assets a",
+                "a.name AS asset_name",
+                "LEFT JOIN generation_tasks t",
+                "t.owner_id = a.owner_id",
+                "t.workspace_id = a.workspace_id",
+                "LEFT JOIN LATERAL",
+                "candidate.owner_id = a.owner_id",
+                "candidate.workspace_id = a.workspace_id",
+                "candidate.deleted_at IS NULL",
+                "candidate.status = :publishedStatus",
+                "candidate.visibility = :publicVisibility",
+                "candidate.published_at IS NOT NULL",
+                "candidate.unpublished_at IS NULL",
+                "ORDER BY candidate.published_at DESC, candidate.id DESC",
+                "cover.kind = 'image'",
+                "cover.storage_file_id IS NOT NULL",
+                "btrim(cover.storage_file_id) <> ''",
+                "COALESCE(cover.metadata_jsonb ->> 'artifactStatus',",
+                "a.status = :activeStatus",
+                "a.source = :creationSource",
+                "a.kind IN ('image', 'video', 'audio')",
+                "a.storage_file_id IS NOT NULL",
+                "btrim(a.storage_file_id) <> ''",
+                "COALESCE(a.metadata_jsonb ->> 'artifactStatus',",
+                ":displayableArtifactStatus) = :displayableArtifactStatus",
+                "a.content_type IS NULL",
+                "btrim(a.content_type) = ''",
+                "lower(btrim(a.content_type)) LIKE (a.kind || '/%')",
+                "NOT EXISTS",
+                "FROM works blocked",
+                "blocked.owner_id = a.owner_id",
+                "blocked.workspace_id = a.workspace_id",
+                "blocked.deleted_at IS NOT NULL",
+                "blocked.status = :archivedStatus",
+                "blocked.unpublished_at IS NOT NULL",
+                "(CAST(:mediaType AS varchar) IS NULL OR a.kind = :mediaType)",
+                "(a.created_at, a.id) <",
+                "ORDER BY a.created_at DESC, a.id DESC",
+                "LIMIT :fetchLimit");
+        var query = queries.getLast();
+        assertThat(query).doesNotContain("a.generation_task_id IS NOT NULL");
+        assertThat(query).contains("AND w.id IS NOT NULL");
+        assertThat(query).doesNotContain(":categoryKey");
+        assertThat(query).doesNotContain("candidate.category_key");
+        assertThat(query).doesNotContain("ORDER BY CASE");
+        assertThat(query).doesNotContain(":ownerId");
+        assertThat(query).doesNotContain(":workspaceId");
+        assertThat(query).contains("(t.id IS NULL OR t.status = :succeededTaskStatus)");
+        assertThat(query)
+                .contains(
+                        "COALESCE(NULLIF(btrim(a.prompt), ''), t.prompt) AS prompt",
+                        "COALESCE(NULLIF(a.settings_jsonb, '{}'::jsonb), t.settings_jsonb)::text AS settings_json",
+                        "t.model_id AS task_model_id",
+                        "COALESCE(m.display_name, m.logical_name) AS model_label",
+                        "LEFT JOIN ai_models m ON m.id = t.model_id");
+        assertThat(query).doesNotContain("metadata_jsonb::text");
+        assertThat(query).doesNotContain("AS metadata_json");
+        assertThat(query).doesNotContain("storage_files");
+        var lateral = query.substring(0, query.indexOf(") w ON TRUE"));
+        assertThat(lateral)
+                .contains("candidate.status = :publishedStatus")
+                .contains("candidate.visibility = :publicVisibility")
+                .contains("candidate.published_at IS NOT NULL")
+                .contains("candidate.unpublished_at IS NULL");
+        var assetVisibility = query.substring(query.indexOf(") w ON TRUE"));
+        assertThat(assetVisibility)
+                .contains("AND w.id IS NOT NULL")
+                .contains("NOT EXISTS")
+                .contains("blocked.status = :archivedStatus");
+        assertThat(query.indexOf("AND w.id IS NOT NULL"))
+                .isGreaterThan(query.indexOf("a.content_type IS NULL"))
+                .isLessThan(query.indexOf("(CAST(:mediaType AS varchar) IS NULL OR a.kind = :mediaType)"));
+        // 历史生成结果缺少标记时仍展示，直接上传的创作媒体同样按可展示处理。
+        assertThat(query).containsPattern(
+                "COALESCE\\(a\\.metadata_jsonb ->> 'artifactStatus',\\s+"
+                        + ":displayableArtifactStatus\\)\\s+= :displayableArtifactStatus");
+        verify(lastSpec).bind("publishedStatus", CreationValues.CONTENT_STATUS_PUBLISHED);
+        verify(lastSpec).bind("publicVisibility", CreationValues.VISIBILITY_PUBLIC);
+        verify(lastSpec).bind("archivedStatus", CreationValues.CONTENT_STATUS_ARCHIVED);
+        verify(lastSpec).bind("mediaType", "video");
+        verify(lastSpec).bind("displayableArtifactStatus", "displayable");
+        verify(lastSpec).bind("activeStatus", CreationValues.ASSET_STATUS_ACTIVE);
+        verify(lastSpec).bind("creationSource", "creation");
+        verify(lastSpec).bind("succeededTaskStatus", GenerationTask.Status.SUCCEEDED.getCode());
+        verify(lastSpec).bind("fetchLimit", 21);
+        verify(lastSpec, never()).bind(eq("categoryKey"), any());
+        verify(lastSpec, never()).bindNull("ownerId", String.class);
+        verify(lastSpec, never()).bindNull("workspaceId", String.class);
+    }
+
+    @Test
+    void ownedExploreFeedBindsOnlyTheResolvedOwnerAndWorkspaceBeforePagination() {
+        var repository = new AssetRepository(databaseClient);
+        var position = new CreationCursor.Position(NOW, UUID.randomUUID());
+
+        assertSql(
+                () -> repository.exploreOwned(
+                        IDENTITY.ownerId(), IDENTITY.workspaceId(), "audio", position, 21),
+                "a.owner_id = :ownerId",
+                "a.workspace_id = :workspaceId",
+                "LEFT JOIN LATERAL",
+                "CAST(:cursorTime AS timestamptz) IS NULL",
+                "ORDER BY a.created_at DESC, a.id DESC",
+                "LIMIT :fetchLimit");
+        var query = queries.getLast();
+        assertThat(query).doesNotContain(":publishedStatus");
+        assertThat(query).doesNotContain(":publicVisibility");
+        assertThat(query).doesNotContain(":categoryKey");
+        assertThat(query).doesNotContain(":archivedStatus");
+        assertThat(query).doesNotContain("NOT EXISTS");
+        assertThat(query).doesNotContain("a.generation_task_id IS NOT NULL");
+        assertThat(query).doesNotContain("candidate.category_key");
+        var lateralWhere = query.substring(
+                query.indexOf("FROM works candidate"), query.indexOf("ORDER BY candidate.updated_at"));
+        assertThat(lateralWhere)
+                .contains("candidate.owner_id = a.owner_id")
+                .contains("candidate.workspace_id = a.workspace_id")
+                .contains("candidate.deleted_at IS NULL");
+        assertThat(query.indexOf("a.owner_id = :ownerId"))
+                .isLessThan(query.indexOf("(a.created_at, a.id) <"));
+        assertThat(query.indexOf("a.owner_id = :ownerId"))
+                .isLessThan(query.indexOf("ORDER BY a.created_at"));
+        assertThat(query.indexOf("a.workspace_id = :workspaceId"))
+                .isLessThan(query.indexOf("(a.created_at, a.id) <"));
+        assertThat(query)
+                .contains(
+                        "COALESCE(NULLIF(btrim(a.prompt), ''), t.prompt) AS prompt",
+                        "COALESCE(NULLIF(a.settings_jsonb, '{}'::jsonb), t.settings_jsonb)::text AS settings_json",
+                        "t.model_id AS task_model_id",
+                        "COALESCE(m.display_name, m.logical_name) AS model_label",
+                        "LEFT JOIN ai_models m ON m.id = t.model_id");
+        assertThat(query).doesNotContain("metadata_jsonb::text");
+        assertThat(query).doesNotContain("AS metadata_json");
+        verify(lastSpec).bind("ownerId", IDENTITY.ownerId());
+        verify(lastSpec).bind("workspaceId", IDENTITY.workspaceId());
+        verify(lastSpec).bind("mediaType", "audio");
+        verify(lastSpec, never()).bind(eq("publishedStatus"), any());
+        verify(lastSpec, never()).bind(eq("publicVisibility"), any());
+        verify(lastSpec, never()).bind(eq("categoryKey"), any());
+        verify(lastSpec, never()).bindNull("ownerId", String.class);
+        verify(lastSpec, never()).bindNull("workspaceId", String.class);
+    }
+
+    @Test
+    void assetInsertKeepsExplicitHiddenAndDerivesDisplayableArtifactStatusOnTheServer() {
+        var repository = new AssetRepository(databaseClient);
+
+        repository.insert(asset(
+                UUID.randomUUID(),
+                "file-1",
+                "image",
+                "image/png",
+                Map.of("artifactStatus", "hidden", "modelId", "model-1")));
+        assertThat(capturedMetadata())
+                .contains("\"artifactStatus\":\"hidden\"")
+                .contains("\"modelId\":\"model-1\"");
+
+        repository.insert(asset(
+                UUID.randomUUID(),
+                "file-1",
+                "image",
+                "image/png",
+                Map.of("artifactStatus", "displayable")));
+        assertThat(capturedMetadata()).contains("\"artifactStatus\":\"displayable\"");
+
+        repository.insert(asset(UUID.randomUUID(), "file-1", "image", "image/png", Map.of()));
+        assertThat(capturedMetadata()).contains("\"artifactStatus\":\"displayable\"");
+
+        repository.insert(asset(UUID.randomUUID(), "file-1", "image", null, Map.of()));
+        assertThat(capturedMetadata()).contains("\"artifactStatus\":\"displayable\"");
+
+        repository.insert(asset(null, "file-1", "image", "image/png", Map.of()));
+        assertThat(capturedMetadata()).contains("\"artifactStatus\":\"displayable\"");
+
+        repository.insert(asset(
+                null,
+                "file-1",
+                "image",
+                "image/png",
+                Map.of("artifactStatus", "displayable")));
+        assertThat(capturedMetadata()).contains("\"artifactStatus\":\"displayable\"");
+
+        repository.insert(asset(null, null, "image", "image/png", Map.of()));
+        assertThat(capturedMetadata()).contains("\"artifactStatus\":\"hidden\"");
+
+        repository.insert(asset(UUID.randomUUID(), "file-1", "image", "application/json", Map.of()));
+        assertThat(capturedMetadata()).contains("\"artifactStatus\":\"hidden\"");
+
+        repository.insert(asset(UUID.randomUUID(), "file-1", "image", "video/mp4", Map.of()));
+        assertThat(capturedMetadata()).contains("\"artifactStatus\":\"hidden\"");
+
+        repository.insert(asset(UUID.randomUUID(), null, "video", "video/mp4", Map.of()));
+        assertThat(capturedMetadata()).contains("\"artifactStatus\":\"hidden\"");
+
+        repository.insert(asset(UUID.randomUUID(), "file-1", "document", "application/pdf", Map.of()));
+        assertThat(capturedMetadata()).contains("\"artifactStatus\":\"hidden\"");
+    }
+
+    @Test
+    void generationTaskRetryPersistsNormalizedSettings() {
+        var repository = new GenerationTaskStore(databaseClient);
+
+        repository.retry(
+                UUID.randomUUID(),
+                false,
+                null,
+                UUID.randomUUID(),
+                Map.of("resolution", "720P"));
+
+        assertThat(queries.getLast())
+                .contains("settings_jsonb = CAST(:settingsJson AS jsonb)");
+        verify(lastSpec).bind("settingsJson", "{\"resolution\":\"720P\"}");
+    }
+
+    @Test
+    void activityWorksRequireApprovedSubmissionsAndPublishedPublicWorks() {
+        var repository = new WorkRepository(databaseClient);
+        var activityId = UUID.randomUUID();
+
+        assertSql(
+                () -> repository.publicByActivity(
+                        activityId, new CreationCursor.Position(NOW, UUID.randomUUID()), 21),
+                "JOIN activity_submissions s",
+                "s.work_id = w.id",
+                "s.activity_id = :activityId",
+                "s.status = :approvedStatus",
+                "w.deleted_at IS NULL",
+                "w.status = :publishedStatus",
+                "w.visibility = :publicVisibility",
+                "w.published_at IS NOT NULL",
+                "(w.published_at, w.id) <",
+                "ORDER BY w.published_at DESC, w.id DESC",
+                "LIMIT :fetchLimit");
+        assertThat(queries.getLast()).doesNotContain("w.activity_id = :activityId");
+    }
+
+    @Test
+    void activityWritesCarryCategoryAndOfficialState() {
+        var repository = new ActivityRepository(databaseClient);
+        var activity = activity();
+
+        assertSql(
+                () -> repository.insert(activity),
+                "category_key",
+                "official",
+                "RETURNING id, owner_id");
+        assertSql(
+                () -> repository.updateContent(activity, NOW),
+                "UPDATE activities",
+                "category_key = :categoryKey",
+                "official = :official",
+                "status NOT IN (:publishedStatus, :approvedStatus, :archivedStatus)");
+    }
+
+    @Test
+    void activityFeedFiltersOfficialPublishedPublicActivitiesBeforePagination() {
+        var repository = new ActivityRepository(databaseClient);
+
+        assertSql(
+                () -> repository.feed(null, null, null, 20),
+                "FROM activities",
+                "status = :publishedStatus",
+                "visibility = :publicVisibility",
+                "official = TRUE",
+                "(CAST(:categoryKey AS varchar) IS NULL OR category_key = :categoryKey)",
+                "(COALESCE(starts_at, created_at), id) <",
+                "ORDER BY COALESCE(starts_at, created_at) DESC, id DESC",
+                "LIMIT :fetchLimit");
+        var query = queries.getLast();
+        assertThat(query.indexOf("official = TRUE"))
+                .isGreaterThan(query.indexOf("WHERE status = :publishedStatus"))
+                .isLessThan(query.indexOf("ORDER BY COALESCE(starts_at, created_at)"));
+        assertThat(query.indexOf("LIMIT :fetchLimit"))
+                .isGreaterThan(query.indexOf("ORDER BY COALESCE(starts_at, created_at)"));
+    }
+
+    @Test
+    void administrativeActivityFeedFiltersStatusBeforePagination() {
+        var repository = new ActivityRepository(databaseClient);
+
+        assertSql(
+                () -> repository.allFeed(null, null, "draft", null, 20),
+                "FROM activities",
+                "(CAST(:status AS varchar) IS NULL OR status = :status)",
+                "ORDER BY updated_at DESC, id DESC",
+                "LIMIT :fetchLimit");
+        var query = queries.getLast();
+        assertThat(query.indexOf("status = :status"))
+                .isLessThan(query.indexOf("ORDER BY updated_at"))
+                .isLessThan(query.indexOf("LIMIT :fetchLimit"));
+    }
+
+    @Test
+    void activitySubmissionQueueUsesCursorAndReviewIsConditional() {
+        var repository = new ActivitySubmissionRepository(databaseClient);
+        var activityId = UUID.randomUUID();
+        var submissionId = UUID.randomUUID();
+
+        assertSql(
+                () -> repository.listAll(
+                        activityId,
+                        CreationValues.SUBMISSION_STATUS_SUBMITTED,
+                        new CreationCursor.Position(NOW, submissionId),
+                        21),
+                "submitted_at, id",
+                "CAST(:status AS varchar) IS NULL",
+                "LIMIT :fetchLimit");
+        assertSql(
+                () -> repository.review(
+                        activityId,
+                        submissionId,
+                        CreationValues.SUBMISSION_STATUS_APPROVED,
+                        "通过",
+                        NOW,
+                        NOW),
+                "status = :submittedStatus",
+                "review_note = :reviewNote",
+                "RETURNING id");
     }
 
     @Test
@@ -102,7 +462,95 @@ class CreationRepositorySqlTest {
         var template = template();
 
         assertSql(() -> repository.findById(template.id()), TEMPLATE_JSON_ALIASES);
-        assertSql(() -> repository.feed(null, null, 20), TEMPLATE_JSON_ALIASES);
+        assertSql(() -> repository.feed(null, null, null, null, 20), TEMPLATE_JSON_ALIASES);
+        assertSql(
+                () -> repository.ownedFeed("alice", "workspace-a", null, null, null, 20),
+                TEMPLATE_JSON_ALIASES);
+    }
+
+    @Test
+    void ownedTemplateFeedScopesToOwnerAndWorkspaceBeforePagination() {
+        var repository = new TemplateRepository(databaseClient);
+
+        assertSql(
+                () -> repository.ownedFeed(
+                        "alice", "workspace-a", "video", "submitted", null, 20),
+                "WHERE owner_id = :ownerId",
+                "AND workspace_id = :workspaceId",
+                "AND (CAST(:status AS varchar) IS NULL OR status = :status)",
+                "AND (CAST(:mediaType AS varchar) IS NULL OR media_type = :mediaType)",
+                "ORDER BY updated_at DESC, id DESC",
+                "LIMIT :fetchLimit");
+        var query = queries.getLast();
+        assertThat(query.indexOf("media_type = :mediaType"))
+                .isLessThan(query.indexOf("ORDER BY updated_at"));
+        assertThat(query.indexOf("status = :status"))
+                .isLessThan(query.indexOf("LIMIT :fetchLimit"));
+    }
+
+    @Test
+    void templateFeedRequiresPublishedPublicTemplates() {
+        var repository = new TemplateRepository(databaseClient);
+
+        assertSql(
+                () -> repository.feed(null, null, null, null, 20),
+                "status = :publishedStatus",
+                "visibility = :publicVisibility",
+                "published_at IS NOT NULL");
+    }
+
+    @Test
+    void templateFeedsFilterMediaTypeBeforePagination() {
+        var repository = new TemplateRepository(databaseClient);
+
+        assertSql(
+                () -> repository.feed(null, null, "audio", null, 20),
+                "(CAST(:mediaType AS varchar) IS NULL OR media_type = :mediaType)",
+                "LIMIT :fetchLimit");
+        var publicQuery = queries.getLast();
+        assertThat(publicQuery.indexOf("media_type = :mediaType"))
+                .isLessThan(publicQuery.indexOf("ORDER BY published_at"))
+                .isLessThan(publicQuery.indexOf("LIMIT :fetchLimit"));
+
+        assertSql(
+                () -> repository.allFeed(null, null, "video", null, null, 20),
+                "(CAST(:mediaType AS varchar) IS NULL OR media_type = :mediaType)",
+                "LIMIT :fetchLimit");
+        var administrativeQuery = queries.getLast();
+        assertThat(administrativeQuery.indexOf("media_type = :mediaType"))
+                .isLessThan(administrativeQuery.indexOf("ORDER BY updated_at"));
+    }
+
+    @Test
+    void administrativeTemplateFeedFiltersStatusBeforePagination() {
+        var repository = new TemplateRepository(databaseClient);
+
+        assertSql(
+                () -> repository.allFeed(null, null, null, "submitted", null, 20),
+                "(CAST(:status AS varchar) IS NULL OR status = :status)");
+        var query = queries.getLast();
+        assertThat(query.indexOf("status = :status"))
+                .isLessThan(query.indexOf("ORDER BY updated_at"))
+                .isLessThan(query.indexOf("LIMIT :fetchLimit"));
+    }
+
+    @Test
+    void templateRejectionPersistsTheReviewNoteAndRequiresSubmittedState() {
+        var repository = new TemplateRepository(databaseClient);
+
+        assertSql(
+                () -> repository.reject(UUID.randomUUID(), "内容不合规", NOW),
+                "status = :rejectedStatus",
+                "visibility = :privateVisibility",
+                "published_at = NULL",
+                "metadata_jsonb = CASE",
+                "COALESCE(metadata_jsonb, '{}'::jsonb) - 'reviewNote'",
+                "jsonb_set(",
+                "'{reviewNote}'",
+                "to_jsonb(CAST(:reviewNote AS varchar))",
+                "WHERE id = :id",
+                "status = :submittedStatus",
+                "RETURNING id");
     }
 
     @Test
@@ -115,6 +563,27 @@ class CreationRepositorySqlTest {
                 () -> repository.listMine(
                         IDENTITY.ownerId(), IDENTITY.workspaceId(), null, 20),
                 SUBJECT_JSON_ALIASES);
+        assertSql(
+                () -> repository.insert(subject),
+                withSubjectAliases(
+                        "INSERT INTO subjects",
+                        "CAST(:avatarAssetId AS uuid)",
+                        "CAST(:tags AS jsonb)"));
+        assertSql(
+                () -> repository.update(subject),
+                withSubjectAliases(
+                        "UPDATE subjects",
+                        "WHERE id = :id",
+                        "owner_id = :ownerId",
+                        "workspace_id = :workspaceId",
+                        "status <> :archivedStatus"));
+        assertSql(
+                () -> repository.archive(
+                        subject.id(), IDENTITY.ownerId(), IDENTITY.workspaceId(), NOW),
+                withSubjectAliases(
+                        "SET status = :archivedStatus",
+                        "owner_id = :ownerId",
+                        "workspace_id = :workspaceId"));
     }
 
     @Test
@@ -134,11 +603,117 @@ class CreationRepositorySqlTest {
         assertThat(queries.getLast()).doesNotContain("EXISTS");
     }
 
+    @Test
+    void voiceDispatchesUseJsonbAliasesAndScopedOwnership() {
+        var repository = new VoiceRepository(databaseClient);
+        var voice = voice();
+
+        assertSql(
+                () -> repository.insert(voice),
+                "INSERT INTO voice_profiles",
+                "CAST(:sourceAssetId AS uuid)",
+                "CAST(:metadata AS jsonb)",
+                "metadata_jsonb::text AS metadata_json");
+        assertSql(
+                () -> repository.listMine(
+                        IDENTITY.ownerId(), IDENTITY.workspaceId(), null, 21),
+                "owner_id = :ownerId",
+                "workspace_id = :workspaceId",
+                "metadata_jsonb::text AS metadata_json",
+                "LIMIT :fetchLimit");
+        assertSql(
+                () -> repository.listPublic(
+                        new CreationCursor.Position(NOW, voice.id()), 21),
+                "status = :activeStatus",
+                "visibility = :publicVisibility",
+                "updated_at DESC, id DESC",
+                "LIMIT :fetchLimit");
+        var publicQuery = queries.getLast();
+        assertThat(publicQuery).doesNotContain("owner_id = :ownerId");
+        assertThat(publicQuery).doesNotContain("workspace_id = :workspaceId");
+
+        assertSql(
+                () -> repository.listAll(null, 21),
+                "FROM voice_profiles",
+                "ORDER BY updated_at DESC, id DESC",
+                "LIMIT :fetchLimit");
+        assertThat(queries.getLast()).doesNotContain(":ownerId");
+        assertThat(queries.getLast()).doesNotContain(":workspaceId");
+    }
+
+    @Test
+    void voiceWritesKeepProviderIdentityImmutableAndDisableByStatus() {
+        var repository = new VoiceRepository(databaseClient);
+        var voice = voice();
+
+        assertSql(
+                () -> repository.updateContent(voice),
+                "SET name = :name",
+                "consent_reference = :consentReference",
+                "design_prompt = :designPrompt",
+                "metadata_jsonb = CAST(:metadata AS jsonb)",
+                "WHERE id = :id",
+                "owner_id = :ownerId",
+                "workspace_id = :workspaceId",
+                "status <> :disabledStatus");
+        var update = queries.getLast();
+        assertThat(update).doesNotContain("provider = :provider");
+        assertThat(update).doesNotContain("provider_model_id =");
+        assertThat(update).doesNotContain("provider_voice_id =");
+        assertThat(update).doesNotContain("kind = :kind");
+        assertThat(update).doesNotContain("visibility = :visibility");
+
+        assertSql(
+                () -> repository.archive(
+                        voice.id(), IDENTITY.ownerId(), IDENTITY.workspaceId(), NOW),
+                "UPDATE voice_profiles",
+                "SET status = :disabledStatus",
+                "visibility = :privateVisibility",
+                "owner_id = :ownerId",
+                "workspace_id = :workspaceId");
+        assertThat(queries.getLast()).doesNotContain("DELETE FROM");
+
+        assertSql(
+                () -> repository.publish(voice.id(), NOW),
+                "SET visibility = :publicVisibility",
+                "status = :activeStatus");
+        assertSql(
+                () -> repository.disable(voice.id(), NOW),
+                "SET status = :disabledStatus",
+                "visibility = :privateVisibility");
+        var disable = queries.getLast();
+        assertThat(disable).doesNotContain("DELETE FROM");
+        assertThat(disable).doesNotContain("owner_id = :ownerId");
+    }
+
+    @Test
+    void voiceSchemaEnforcesProviderVisibilityAndLengthRules() throws Exception {
+        var resource = new org.springframework.core.io.ClassPathResource("schema-postgresql.sql");
+        String schema;
+        try (var input = resource.getInputStream()) {
+            schema = new String(input.readAllBytes(), StandardCharsets.UTF_8);
+        }
+
+        assertThat(schema)
+                .contains("CREATE TABLE IF NOT EXISTS voice_profiles")
+                .contains("CHECK (kind IN ('SYSTEM', 'CLONED', 'DESIGNED'))")
+                .contains("CHECK (provider = 'qwen')")
+                .contains("CHECK (status IN ('PENDING', 'ACTIVE', 'REJECTED', 'DISABLED'))")
+                .contains("CHECK (visibility IN ('private', 'public'))")
+                .contains("UNIQUE (owner_id, workspace_id, name)")
+                .contains("source_asset_id UUID REFERENCES assets (id)");
+    }
+
     private void assertSql(Runnable operation, String... fragments) {
         var before = queries.size();
         operation.run();
         assertThat(queries).hasSize(before + 1);
         assertThat(queries.getLast()).contains(fragments);
+    }
+
+    private static String[] withSubjectAliases(String... fragments) {
+        return Stream.concat(Arrays.stream(fragments), Arrays.stream(SUBJECT_JSON_ALIASES))
+                .toArray(String[]::new);
     }
 
     private static DatabaseClient.GenericExecuteSpec executeSpec() {
@@ -168,27 +743,42 @@ class CreationRepositorySqlTest {
         }
     }
 
+    private String capturedMetadata() {
+        var metadata = ArgumentCaptor.forClass(Object.class);
+        verify(lastSpec).bind(eq("metadata"), metadata.capture());
+        return (String) metadata.getValue();
+    }
+
     private static Asset asset() {
+        return asset(UUID.randomUUID(), "file-1", "image", "image/png", Map.of());
+    }
+
+    private static Asset asset(
+            UUID generationTaskId,
+            String storageFileId,
+            String kind,
+            String contentType,
+            Map<String, Object> metadata) {
         return new Asset(
                 UUID.randomUUID(),
                 IDENTITY.ownerId(),
                 IDENTITY.workspaceId(),
-                "image",
+                kind,
                 "creation",
-                "file-1",
-                null,
+                storageFileId,
+                generationTaskId,
                 null,
                 "result",
                 null,
                 "prompt",
                 Map.of(),
-                "image/png",
+                contentType,
                 42L,
                 null,
                 null,
                 null,
                 List.of(),
-                Map.of(),
+                metadata,
                 CreationValues.ASSET_STATUS_ACTIVE,
                 NOW,
                 NOW);
@@ -200,6 +790,7 @@ class CreationRepositorySqlTest {
                 IDENTITY.ownerId(),
                 IDENTITY.workspaceId(),
                 "work",
+                null,
                 null,
                 null,
                 null,
@@ -220,6 +811,26 @@ class CreationRepositorySqlTest {
                 NOW);
     }
 
+    private static Activity activity() {
+        return new Activity(
+                UUID.randomUUID(),
+                IDENTITY.ownerId(),
+                IDENTITY.workspaceId(),
+                "activity",
+                "description",
+                "image-design",
+                "rules",
+                null,
+                null,
+                CreationValues.CONTENT_STATUS_DRAFT,
+                CreationValues.VISIBILITY_PRIVATE,
+                true,
+                NOW.plusSeconds(3600),
+                NOW.plusSeconds(7200),
+                NOW,
+                NOW);
+    }
+
     private static Template template() {
         return new Template(
                 UUID.randomUUID(),
@@ -229,6 +840,7 @@ class CreationRepositorySqlTest {
                 "Template",
                 null,
                 "image",
+                null,
                 "prompt",
                 Map.of(),
                 Map.of(),
@@ -255,6 +867,27 @@ class CreationRepositorySqlTest {
                 Map.of(),
                 "active",
                 CreationValues.VISIBILITY_PRIVATE,
+                NOW,
+                NOW);
+    }
+
+    private static VoiceProfile voice() {
+        return new VoiceProfile(
+                UUID.randomUUID(),
+                IDENTITY.ownerId(),
+                IDENTITY.workspaceId(),
+                "voice",
+                CreationValues.VOICE_KIND_CLONED,
+                CreationValues.VOICE_PROVIDER_QWEN,
+                "qwen-tts-model",
+                "provider-voice",
+                CreationValues.VOICE_STATUS_ACTIVE,
+                CreationValues.VISIBILITY_PRIVATE,
+                UUID.randomUUID(),
+                "consent-1",
+                null,
+                Map.of(),
+                NOW,
                 NOW,
                 NOW);
     }

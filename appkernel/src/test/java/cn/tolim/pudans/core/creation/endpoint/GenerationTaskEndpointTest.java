@@ -14,6 +14,7 @@ import cn.tolim.pudans.contract.creation.GenerationTask;
 import cn.tolim.pudans.contract.creation.dto.GenerationTaskAttemptView;
 import cn.tolim.pudans.contract.creation.dto.GenerationTaskEvent;
 import cn.tolim.pudans.contract.creation.dto.GenerationTaskPage;
+import cn.tolim.pudans.contract.creation.dto.GenerationTaskQuote;
 import cn.tolim.pudans.contract.creation.dto.GenerationTaskResultView;
 import cn.tolim.pudans.contract.creation.dto.GenerationTaskStartRequest;
 import cn.tolim.pudans.contract.creation.dto.GenerationTaskStatusView;
@@ -24,9 +25,11 @@ import cn.tolim.pudans.core.creation.task.GenerationTasks;
 import cn.tolim.pudans.infra.exception.ApiException;
 import cn.tolim.pudans.infra.utils.ReactiveRequestIdentity;
 import cn.tolim.pudans.infra.utils.RequestIdentity;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -112,7 +115,12 @@ class GenerationTaskEndpointTest {
     void startsANewTaskAndRecordsTheIdempotentRequest() {
         var summary = summary(GenerationTask.Status.QUEUED);
         when(identity.resolve(any())).thenReturn(Mono.just(ALICE));
-        when(tasks.start(eq(ALICE), any(GenerationTaskStartRequest.class), eq("request-1")))
+        when(identity.roles()).thenReturn(Mono.just(Set.of()));
+        when(tasks.start(
+                        eq(ALICE),
+                        eq(Set.of()),
+                        any(GenerationTaskStartRequest.class),
+                        eq("request-1")))
                 .thenReturn(Mono.just(new GenerationTasks.StartResult(summary, true)));
         when(audits.record(any(), eq("START_GENERATION_TASK"), eq(summary), eq(true), anyMap()))
                 .thenReturn(Mono.empty());
@@ -145,7 +153,12 @@ class GenerationTaskEndpointTest {
     void returnsTheExistingTaskWhenIdempotencyReplays() {
         var summary = summary(GenerationTask.Status.QUEUED);
         when(identity.resolve(any())).thenReturn(Mono.just(ALICE));
-        when(tasks.start(eq(ALICE), any(GenerationTaskStartRequest.class), eq("request-1")))
+        when(identity.roles()).thenReturn(Mono.just(Set.of()));
+        when(tasks.start(
+                        eq(ALICE),
+                        eq(Set.of()),
+                        any(GenerationTaskStartRequest.class),
+                        eq("request-1")))
                 .thenReturn(Mono.just(new GenerationTasks.StartResult(summary, false)));
         when(audits.record(any(), eq("START_GENERATION_TASK"), eq(summary), eq(true), anyMap()))
                 .thenReturn(Mono.empty());
@@ -176,6 +189,87 @@ class GenerationTaskEndpointTest {
     void rejectsAnEmptyStartBodyBeforeResolvingTheIdentity() {
         client.post()
                 .uri("/generationtasks/-/start")
+                .contentType(MediaType.APPLICATION_JSON)
+                .exchange()
+                .expectStatus()
+                .isBadRequest();
+
+        verifyNoInteractions(identity, tasks, audits);
+    }
+
+    @Test
+    void rejectsAClientSuppliedQuotaReservationBeforeResolvingTheIdentity() {
+        client.post()
+                .uri("/generationtasks/-/start")
+                .header("Idempotency-Key", "request-1")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(startRequest(UUID.randomUUID()))
+                .exchange()
+                .expectStatus()
+                .isBadRequest();
+
+        verifyNoInteractions(identity, tasks, audits);
+    }
+
+    @Test
+    void quotesAValidatedRequestWithoutAuditingOrStartingATask() {
+        var quote = new GenerationTaskQuote(
+                UUID.randomUUID(),
+                "unit_credit",
+                MODEL_ID,
+                "image",
+                "text",
+                "credits",
+                new BigDecimal("3.5"),
+                "image",
+                BigDecimal.ONE,
+                Map.of("request", BigDecimal.ONE, "image", BigDecimal.ONE),
+                BigDecimal.ONE,
+                false);
+        when(identity.resolve(any())).thenReturn(Mono.just(ALICE));
+        when(tasks.quote(eq(ALICE), any(GenerationTaskStartRequest.class)))
+                .thenReturn(Mono.just(quote));
+
+        client.post()
+                .uri("/generationtasks/-/quote")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(startRequest())
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .jsonPath("$.modelId")
+                .isEqualTo(MODEL_ID.toString())
+                .jsonPath("$.currency")
+                .isEqualTo("credits")
+                .jsonPath("$.credits")
+                .isEqualTo(3.5)
+                .jsonPath("$.unit")
+                .isEqualTo("image")
+                .jsonPath("$.usage.image")
+                .isEqualTo(1);
+
+        verify(tasks).quote(eq(ALICE), any(GenerationTaskStartRequest.class));
+        verifyNoInteractions(audits);
+    }
+
+    @Test
+    void rejectsAClientQuotaReservationForAQuoteBeforeResolvingTheIdentity() {
+        client.post()
+                .uri("/generationtasks/-/quote")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(startRequest(UUID.randomUUID()))
+                .exchange()
+                .expectStatus()
+                .isBadRequest();
+
+        verifyNoInteractions(identity, tasks, audits);
+    }
+
+    @Test
+    void rejectsAnEmptyQuoteBodyBeforeResolvingTheIdentity() {
+        client.post()
+                .uri("/generationtasks/-/quote")
                 .contentType(MediaType.APPLICATION_JSON)
                 .exchange()
                 .expectStatus()
@@ -282,8 +376,8 @@ class GenerationTaskEndpointTest {
                 List.of(),
                 List.of(new GenerationTaskResultView.ArchivedResult(
                         "file-1", "result.png", "image/png", 3L, "image")),
-                "pending-p4",
-                "结果已归档为 StorageFile，逻辑资产登记由 P4 完成。",
+                "registration-pending",
+                "结果已归档为 StorageFile，逻辑资产登记尚未完成。",
                 NOW);
         when(identity.resolve(any())).thenReturn(Mono.just(ALICE));
         when(tasks.result(ALICE, TASK_ID)).thenReturn(Mono.just(result));
@@ -295,7 +389,7 @@ class GenerationTaskEndpointTest {
                 .isOk()
                 .expectBody()
                 .jsonPath("$.registrationState")
-                .isEqualTo("pending-p4")
+                .isEqualTo("registration-pending")
                 .jsonPath("$.storageFiles[0].fileId")
                 .isEqualTo("file-1");
     }
@@ -325,7 +419,8 @@ class GenerationTaskEndpointTest {
     void retriesAndAuditsTheProviderState() {
         var summary = summary(GenerationTask.Status.RETRY_QUEUED);
         when(identity.resolve(any())).thenReturn(Mono.just(ALICE));
-        when(tasks.retry(ALICE, TASK_ID)).thenReturn(Mono.just(summary));
+        when(identity.roles()).thenReturn(Mono.just(Set.of()));
+        when(tasks.retry(ALICE, Set.of(), TASK_ID)).thenReturn(Mono.just(summary));
         when(audits.record(any(), eq("RETRY_GENERATION_TASK"), eq(summary), eq(true), anyMap()))
                 .thenReturn(Mono.empty());
 
@@ -437,6 +532,10 @@ class GenerationTaskEndpointTest {
     }
 
     private static GenerationTaskStartRequest startRequest() {
+        return startRequest(null);
+    }
+
+    private static GenerationTaskStartRequest startRequest(UUID quotaReservationId) {
         return new GenerationTaskStartRequest(
                 "image",
                 "text",
@@ -448,7 +547,7 @@ class GenerationTaskEndpointTest {
                 null,
                 null,
                 null,
-                null);
+                quotaReservationId);
     }
 
     private static GenerationTask task(GenerationTask.Status status) {
