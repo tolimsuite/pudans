@@ -17,9 +17,12 @@ const nextConfig: NextConfig = {
         return [
             { source: "/apis/:path*", destination: `${apiOrigin}/apis/:path*` },
             { source: "/login", destination: `${apiOrigin}/login` },
+            { source: "/login/:path*", destination: `${apiOrigin}/login/:path*` },
             { source: "/logout", destination: `${apiOrigin}/logout` },
+            { source: "/logout/:path*", destination: `${apiOrigin}/logout/:path*` },
             { source: "/sudo", destination: `${apiOrigin}/sudo` },
             { source: "/sudo/:path*", destination: `${apiOrigin}/sudo/:path*` },
+            { source: "/challenges/:path*", destination: `${apiOrigin}/challenges/:path*` },
             { source: "/workspace/:workspace", destination: "/:workspace" },
             { source: "/workspace/:workspace/:path*", destination: "/:workspace/:path*" },
             { source: "/setup", destination: "/" },
