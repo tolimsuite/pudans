@@ -1,14 +1,12 @@
 "use client";
 
-import { AddIcon, CloseIcon } from "tdesign-icons-react";
-import { Loading } from "tdesign-react";
+import { Tabs } from "tdesign-react";
 
 import type { ConversationTabItem } from "./conversation-types";
 import styles from "./conversation.module.css";
 
 type ConversationSessionTabsProps = {
     activeSessionId: string | null;
-    creating: boolean;
     onCreate: () => void;
     onClose: (sessionId: string) => void;
     onSelect: (sessionId: string) => void;
@@ -17,7 +15,6 @@ type ConversationSessionTabsProps = {
 
 export function ConversationSessionTabs({
     activeSessionId,
-    creating,
     onCreate,
     onClose,
     onSelect,
@@ -28,49 +25,26 @@ export function ConversationSessionTabs({
     }
 
     return (
-        <div aria-label="已打开的会话" className={styles.tabs} role="tablist">
-            {sessions.map((session) => {
-                const active = session.id === activeSessionId;
-
-                return (
-                    <div
-                        className={`${styles.tab} ${active ? styles.tabActive : ""}`}
-                        key={session.id}
-                        role="presentation"
-                    >
-                        <button
-                            aria-label={`切换到会话：${session.title}`}
-                            aria-selected={active}
-                            className={styles.tabLabel}
-                            onClick={() => onSelect(session.id)}
-                            role="tab"
-                            title={session.title}
-                            type="button"
-                        >
-                            {session.title}
-                        </button>
-                        <button
-                            aria-label={`关闭会话标签：${session.title}`}
-                            className={styles.tabClose}
-                            onClick={() => onClose(session.id)}
-                            title="关闭"
-                            type="button"
-                        >
-                            <CloseIcon size={14} />
-                        </button>
-                    </div>
-                );
-            })}
-            <button
-                aria-label="新建会话"
-                className={styles.tabAdd}
-                disabled={creating}
-                onClick={onCreate}
-                title="新建会话"
-                type="button"
-            >
-                {creating ? <Loading size="14px" /> : <AddIcon size={18} />}
-            </button>
-        </div>
+        <Tabs
+            addable
+            className={styles.tabs}
+            list={sessions.map((session) => ({
+                label: (
+                    <span className={styles.tabLabel} title={session.title}>
+                        {session.title}
+                    </span>
+                ),
+                removable: true,
+                value: session.id,
+            }))}
+            onAdd={() => onCreate()}
+            onChange={(value: string | number | undefined) => {
+                if (value !== undefined && value !== null) {
+                    onSelect(String(value));
+                }
+            }}
+            onRemove={({ value }) => onClose(String(value))}
+            value={activeSessionId ?? undefined}
+        />
     );
 }

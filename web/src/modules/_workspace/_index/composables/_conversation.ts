@@ -1,9 +1,12 @@
 import {
     type AgentMessagePage,
+    type AgentProject,
+    type AgentProjectCreateRequest,
     type AgentRun,
     type AgentRunEvent,
     type AgentRunStartRequest,
     type AgentSession,
+    type AgentSessionCreateRequest,
     type AgentSessionSummary,
     type Asset,
     apiClient,
@@ -19,8 +22,11 @@ const API_ROOT = "/apis/api.pudans.tolim.cn/v1alpha1";
 const CONVERSATION_UPLOAD_MODULE = "agent";
 
 const CONVERSATION_QUERY_ROOT = ["index", "conversation"] as const;
+export const CONVERSATION_PROJECTS_QUERY_KEY = [...CONVERSATION_QUERY_ROOT, "projects"] as const;
 export const CONVERSATION_SESSIONS_QUERY_KEY = [...CONVERSATION_QUERY_ROOT, "sessions"] as const;
 export const CONVERSATION_SUMMARY_QUERY_KEY = [...CONVERSATION_QUERY_ROOT, "summary"] as const;
+
+export type ConversationProject = AgentProject & { id: string };
 
 export type ConversationSession = AgentSession & { id: string };
 
@@ -53,6 +59,12 @@ export async function listMyConversationSessions(limit = 20): Promise<Conversati
     return ensureSessions(response.data.items ?? []);
 }
 
+export async function listMyConversationProjects(limit = 100): Promise<ConversationProject[]> {
+    const response = await apiClient.agentProject.listAgentProjects({ params: { limit } });
+
+    return ensureProjects(response.data.items ?? []);
+}
+
 export async function getMyConversationSummary(): Promise<AgentSessionSummary> {
     return (await apiClient.agentSession.summarizeAgentSessions()).data;
 }
@@ -67,13 +79,35 @@ export async function getConversationSession(sessionId: string): Promise<Convers
     return response.data as ConversationSession;
 }
 
-export async function createConversationSession(title?: string): Promise<ConversationSession> {
+export async function createConversationProject(input: {
+    assetIds?: string[];
+    description?: string;
+    name: string;
+}): Promise<ConversationProject> {
+    const request: AgentProjectCreateRequest = {
+        assetIds: input.assetIds?.length ? input.assetIds : undefined,
+        description: input.description?.trim() || undefined,
+        name: input.name.trim() || undefined,
+    };
+    const response = await apiClient.agentProject.createAgentProject(
+        { agentProjectCreateRequest: request },
+        { headers: csrfHeaders() },
+    );
+
+    if (!response.data.id) {
+        throw new Error("创建项目响应缺少标识。");
+    }
+
+    return response.data as ConversationProject;
+}
+
+export async function createConversationSession(title?: string, projectId?: string): Promise<ConversationSession> {
+    const request: AgentSessionCreateRequest = {
+        projectId,
+        title: title?.trim() || undefined,
+    };
     const response = await apiClient.agentSession.createAgentSession(
-        {
-            agentSessionCreateRequest: {
-                title: title?.trim() || undefined,
-            },
-        },
+        { agentSessionCreateRequest: request },
         { headers: csrfHeaders() },
     );
 
@@ -82,6 +116,13 @@ export async function createConversationSession(title?: string): Promise<Convers
     }
 
     return response.data as ConversationSession;
+}
+
+export async function createProjectConversationSession(
+    projectId: string,
+    title?: string,
+): Promise<ConversationSession> {
+    return createConversationSession(title, projectId);
 }
 
 export async function renameConversationSession(sessionId: string, title: string): Promise<ConversationSession> {
@@ -277,4 +318,8 @@ async function dispatchFrame(frame: string, options: AgentRunEventSubscription):
 
 function ensureSessions(items: AgentSession[]): ConversationSession[] {
     return items.flatMap((session) => (session.id ? [session as ConversationSession] : []));
+}
+
+function ensureProjects(items: AgentProject[]): ConversationProject[] {
+    return items.flatMap((project) => (project.id ? [project as ConversationProject] : []));
 }

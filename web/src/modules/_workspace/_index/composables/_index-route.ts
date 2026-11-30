@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import {
+    INDEX_ACTIVE_SESSION_PARAM,
     INDEX_LEGACY_PAGE_PARAM,
     INDEX_NAV_GROUP,
     INDEX_RUN_PARAM,
@@ -25,8 +26,9 @@ export function useIndexRoute(): IndexPageKey {
     );
     const search = searchParams.toString();
     const sessionIds = searchParams.getAll(INDEX_SESSION_PARAM);
+    const activeSessionId = searchParams.get(INDEX_ACTIVE_SESSION_PARAM) ?? undefined;
     const runId = searchParams.get(INDEX_RUN_PARAM) ?? undefined;
-    const canonicalPath = indexPageHref(page, sessionIds, runId);
+    const canonicalPath = indexPageHref(page, sessionIds, runId, activeSessionId);
 
     useEffect(() => {
         const currentPath = search ? `${pathname}?${search}` : pathname;

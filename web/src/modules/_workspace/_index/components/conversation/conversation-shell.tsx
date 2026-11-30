@@ -2,16 +2,21 @@
 
 import { useState } from "react";
 
+import { useRouter } from "next/navigation";
+
 import type { ActivityContent } from "@tdesign-react/chat";
 import { AddIcon, ChatIcon } from "tdesign-icons-react";
 import { Button, MessagePlugin } from "tdesign-react";
 
 import { consoleErrorMessage } from "@/modules/_workspace/_console/composables/_errors";
 import { useConsoleSession } from "@/modules/_workspace/_console/composables/_session";
+import { INDEX_PAGE_KEYS, indexPageHref } from "@/routes/(_workspace)/(_index)/paths";
 
+import { AiChatComposer } from "../ai-chat-composer";
+import type { AiChatComposerRequest } from "../ai-chat-composer/chat-input-types";
 import type { ConversationController } from "../../composables/_conversation-controller";
+import { saveDansComposerPrefill } from "../../composables/_dans-prefill";
 import { ConversationActivityPanel } from "./conversation-activity-panel";
-import { ConversationComposer } from "./conversation-composer";
 import { ConversationSessionTabs } from "./conversation-session-tabs";
 import { ConversationThread } from "./conversation-thread";
 import styles from "./conversation.module.css";
@@ -21,6 +26,7 @@ type ConversationShellProps = {
 };
 
 export function ConversationShell({ controller }: ConversationShellProps) {
+    const router = useRouter();
     const sessionQuery = useConsoleSession();
     const viewerName = sessionQuery.data?.displayName || sessionQuery.data?.username || "当前用户";
     const [selectedActivity, setSelectedActivity] = useState<{
@@ -39,18 +45,45 @@ export function ConversationShell({ controller }: ConversationShellProps) {
     const activeTitle =
         controller.activeSession?.title?.trim() || (controller.activeSessionId ? "未命名会话" : "新对话");
 
-    const createSession = async () => {
-        try {
-            await controller.createSession();
-        } catch (error) {
-            MessagePlugin.error(consoleErrorMessage(error, error instanceof Error ? error.message : "新建会话失败。"));
-        }
+    const startNewConversation = () => {
+        router.push(indexPageHref(INDEX_PAGE_KEYS.dans));
     };
 
     const sendPrompt = (prompt: string) => {
         void controller.send({ files: [], prompt }).catch((error: unknown) => {
             MessagePlugin.error(consoleErrorMessage(error, error instanceof Error ? error.message : "消息发送失败。"));
         });
+    };
+
+    const submitComposer = async (request: AiChatComposerRequest) => {
+        const capsule = request.capsule;
+
+        if (capsule?.kind === "image" || capsule?.kind === "video") {
+            saveDansComposerPrefill({
+                capsule,
+                id: `conversation-remix-${capsule.kind}`,
+                params: request.params,
+                prompt: request.prompt,
+            });
+            router.push(indexPageHref(INDEX_PAGE_KEYS.dans));
+            return;
+        }
+        if (capsule) {
+            MessagePlugin.info("该生成能力请在 DANS 中使用。");
+            return;
+        }
+
+        try {
+            await controller.send({
+                files: request.files,
+                modelId: request.modelId,
+                prompt: request.prompt,
+                reasoning: request.reasoning,
+            });
+        } catch (error) {
+            MessagePlugin.error(consoleErrorMessage(error, error instanceof Error ? error.message : "消息发送失败。"));
+            throw error;
+        }
     };
 
     const decideApproval = async (approvalId: string, toolCallId: string, decision: "approve" | "reject") => {
@@ -78,13 +111,7 @@ export function ConversationShell({ controller }: ConversationShellProps) {
                     </div>
                 </div>
                 <div className={styles.headerActions}>
-                    <Button
-                        icon={<AddIcon />}
-                        loading={controller.creatingSession}
-                        onClick={() => void createSession()}
-                        theme="primary"
-                        variant="outline"
-                    >
+                    <Button icon={<AddIcon />} onClick={startNewConversation} theme="primary" variant="outline">
                         新建会话
                     </Button>
                 </div>
@@ -92,9 +119,8 @@ export function ConversationShell({ controller }: ConversationShellProps) {
 
             <ConversationSessionTabs
                 activeSessionId={controller.activeSessionId}
-                creating={controller.creatingSession}
                 onClose={controller.closeSession}
-                onCreate={() => void createSession()}
+                onCreate={startNewConversation}
                 onSelect={controller.selectSession}
                 sessions={controller.tabs}
             />
@@ -134,13 +160,18 @@ export function ConversationShell({ controller }: ConversationShellProps) {
                             name: viewerName,
                         }}
                     />
-                    <ConversationComposer
-                        onSend={controller.send}
-                        onStop={controller.stop}
-                        running={controller.running}
-                        sending={Boolean(controller.activePhase)}
-                        sendingLabel={controller.submissionLabel}
-                    />
+                    <div className={styles.composerDock}>
+                        <div className={styles.composerInner}>
+                            <AiChatComposer
+                                disabled={Boolean(controller.activePhase)}
+                                onSubmit={submitComposer}
+                                onStop={controller.stop}
+                                running={controller.running}
+                                submittingLabel={controller.submissionLabel}
+                                variant="chat"
+                            />
+                        </div>
+                    </div>
                 </div>
                 {activity ? (
                     <ConversationActivityPanel

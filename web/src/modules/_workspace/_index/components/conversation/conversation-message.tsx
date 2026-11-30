@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 
 import type { ActivityContent, TdChatMessageActionHandlers } from "@tdesign-react/chat";
 import { CircleAlert, Sparkles } from "lucide-react";
+import { Avatar } from "tdesign-react";
 
 import { ConversationActivityInline } from "./conversation-activity-inline";
 import { ConversationAttachments } from "./conversation-attachments";
@@ -58,15 +59,22 @@ export function ConversationMessage({
     };
 
     return (
-        <div className={`${styles.message} ${user ? styles.messageUser : ""}`}>
+        <div
+            className={`${styles.message} ${assistant ? styles.messageAssistant : ""} ${
+                user ? styles.messageUser : ""
+            }`}
+        >
             <ChatMessage
                 actions={false}
                 animation="moving"
                 avatar={
                     assistant ? (
-                        <span className={styles.assistantAvatar}>
-                            <Sparkles size={16} />
-                        </span>
+                        <Avatar
+                            className={styles.assistantAvatar}
+                            icon={<Sparkles size={16} />}
+                            shape="circle"
+                            size="small"
+                        />
                     ) : user ? (
                         viewer.avatar
                     ) : undefined

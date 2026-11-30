@@ -5,10 +5,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 
 import type { AgentMessage, AgentRun } from "@pudans-dev/api-client";
-import { type InfiniteData, useInfiniteQuery, useQueries, useQueryClient } from "@tanstack/react-query";
+import { infiniteQueryOptions, useInfiniteQuery, useQueries, useQueryClient } from "@tanstack/react-query";
 import type { ActivityContent } from "@tdesign-react/chat";
 
 import {
+    INDEX_ACTIVE_SESSION_PARAM,
     INDEX_PAGE_KEYS,
     INDEX_RUN_PARAM,
     INDEX_SESSION_PARAM,
@@ -24,8 +25,6 @@ import {
 import {
     CONVERSATION_SESSIONS_QUERY_KEY,
     CONVERSATION_SUMMARY_QUERY_KEY,
-    type ConversationMessagePage,
-    type ConversationSession,
     cancelConversationRun,
     conversationMessagesQueryKey,
     conversationSessionQueryKey,
@@ -51,12 +50,16 @@ const DRAFT_PHASE_KEY = "draft";
 const TERMINAL_EVENT_TYPES = new Set(["run.completed", "run.failed", "run.cancelled"]);
 const MAX_EVENT_RECONNECTS = 2;
 const EVENT_RECONNECT_DELAY_MS = 600;
+const CONVERSATION_MESSAGE_PAGE_SIZE = 50;
+const CONVERSATION_MESSAGES_STALE_TIME = 30_000;
 
 export type ConversationSubmissionPhase = "creating" | "starting" | "uploading";
 
 export type ConversationSendInput = {
     files: File[];
+    modelId?: string;
     prompt: string;
+    reasoning?: string;
 };
 
 export function useConversationController() {
@@ -64,7 +67,11 @@ export function useConversationController() {
     const searchParams = useSearchParams();
     const queryClient = useQueryClient();
     const openSessionIds = useMemo(() => unique(searchParams.getAll(INDEX_SESSION_PARAM)), [searchParams]);
-    const activeSessionId = openSessionIds[0] ?? null;
+    const requestedActiveSessionId = searchParams.get(INDEX_ACTIVE_SESSION_PARAM);
+    const activeSessionId =
+        requestedActiveSessionId && openSessionIds.includes(requestedActiveSessionId)
+            ? requestedActiveSessionId
+            : (openSessionIds[0] ?? null);
     const requestedRunId = searchParams.get(INDEX_RUN_PARAM);
     const sessionQueries = useQueries({
         queries: openSessionIds.map((sessionId) => ({
@@ -73,25 +80,12 @@ export function useConversationController() {
             staleTime: 30_000,
         })),
     });
-    const activeSessionQuery = sessionQueries[0];
-    const messagesQuery = useInfiniteQuery<
-        ConversationMessagePage,
-        Error,
-        InfiniteData<ConversationMessagePage, string | undefined>,
-        ReturnType<typeof conversationMessagesQueryKey>,
-        string | undefined
-    >({
+    const activeSessionQuery =
+        activeSessionId === null ? undefined : sessionQueries[openSessionIds.indexOf(activeSessionId)];
+    const messagesQuery = useInfiniteQuery({
+        ...conversationMessagesQueryOptions(activeSessionId ?? "none"),
         enabled: Boolean(activeSessionId),
-        queryFn: ({ pageParam }) =>
-            listConversationMessages(activeSessionId ?? "", {
-                before: pageParam,
-                limit: 50,
-            }),
-        getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
-        initialPageParam: undefined,
-        queryKey: conversationMessagesQueryKey(activeSessionId ?? "none"),
     });
-    const [creatingSession, setCreatingSession] = useState(false);
     const [liveRuns, setLiveRuns] = useState<Record<string, ConversationLiveRun>>({});
     const [submissionPhases, setSubmissionPhases] = useState<Record<string, ConversationSubmissionPhase>>({});
     const subscriptionsRef = useRef(new Map<string, AbortController>());
@@ -133,6 +127,12 @@ export function useConversationController() {
     const running = isActiveRun(activeLiveRun);
     const activePhase = submissionPhases[activeSessionId ?? DRAFT_PHASE_KEY];
     const loadingSession = Boolean(activeSessionId) && activeSessionQuery?.isPending;
+
+    useEffect(() => {
+        for (const sessionId of openSessionIds) {
+            void queryClient.prefetchInfiniteQuery(conversationMessagesQueryOptions(sessionId));
+        }
+    }, [openSessionIds, queryClient]);
 
     useEffect(
         () => () => {
@@ -197,38 +197,30 @@ export function useConversationController() {
         };
     }, [activeSessionId, requestedRunId]);
 
-    const navigateSessions = (sessionIds: string[]) => {
-        router.replace(indexPageHref(INDEX_PAGE_KEYS.conversation, unique(sessionIds)), {
+    const navigateSessions = (sessionIds: string[], nextActiveSessionId?: string | null) => {
+        const ids = unique(sessionIds);
+        const activeId = nextActiveSessionId ?? ids[0];
+
+        router.replace(indexPageHref(INDEX_PAGE_KEYS.conversation, ids, undefined, activeId ?? undefined), {
             scroll: false,
         });
     };
 
     const selectSession = (sessionId: string) => {
-        navigateSessions([sessionId, ...openSessionIds.filter((item) => item !== sessionId)]);
+        if (sessionId === activeSessionId) {
+            return;
+        }
+
+        navigateSessions(openSessionIds, sessionId);
     };
 
     const closeSession = (sessionId: string) => {
-        navigateSessions(openSessionIds.filter((item) => item !== sessionId));
+        const remaining = openSessionIds.filter((item) => item !== sessionId);
+
+        navigateSessions(remaining, sessionId === activeSessionId ? remaining[0] : activeSessionId);
     };
 
-    const createSession = async (): Promise<ConversationSession> => {
-        if (creatingSession) {
-            throw new Error("正在创建会话，请稍候。");
-        }
-
-        setCreatingSession(true);
-        try {
-            const session = await createConversationSession();
-            queryClient.setQueryData(conversationSessionQueryKey(session.id), session);
-            navigateSessions([session.id, ...openSessionIds]);
-            void invalidateSessionLists();
-            return session;
-        } finally {
-            setCreatingSession(false);
-        }
-    };
-
-    const send = async ({ files, prompt }: ConversationSendInput): Promise<void> => {
+    const send = async ({ files, modelId, prompt, reasoning }: ConversationSendInput): Promise<void> => {
         const content = prompt.trim();
 
         if (!content) {
@@ -256,7 +248,7 @@ export function useConversationController() {
                 queryClient.setQueryData(conversationSessionQueryKey(sessionId), session);
                 setSubmissionPhase(initialPhaseKey, undefined);
                 setSubmissionPhase(sessionId, "uploading");
-                navigateSessions([sessionId, ...openSessionIds]);
+                navigateSessions([...openSessionIds, sessionId], sessionId);
                 void invalidateSessionLists();
             } else if (!session?.title || session.title.trim() === DEFAULT_SESSION_TITLE) {
                 const title = conversationTitleFromPrompt(content);
@@ -274,6 +266,8 @@ export function useConversationController() {
             const run = await startConversationRun({
                 assetIds,
                 content,
+                modelId,
+                reasoning,
                 sessionId,
             });
             const liveRun = createConversationLiveRun(run);
@@ -524,8 +518,6 @@ export function useConversationController() {
         activeSessionError: activeSessionQuery?.error,
         activeSessionId,
         closeSession,
-        createSession,
-        creatingSession,
         decideApproval,
         hasOlder: Boolean(messagesQuery.hasNextPage),
         isFetchingOlder: messagesQuery.isFetchingNextPage,
@@ -545,6 +537,20 @@ export function useConversationController() {
 }
 
 export type ConversationController = ReturnType<typeof useConversationController>;
+
+function conversationMessagesQueryOptions(sessionId: string) {
+    return infiniteQueryOptions({
+        queryFn: ({ pageParam }) =>
+            listConversationMessages(sessionId, {
+                before: pageParam,
+                limit: CONVERSATION_MESSAGE_PAGE_SIZE,
+            }),
+        getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+        initialPageParam: undefined as string | undefined,
+        queryKey: conversationMessagesQueryKey(sessionId),
+        staleTime: CONVERSATION_MESSAGES_STALE_TIME,
+    });
+}
 
 function normalizeMessages(newestFirst: AgentMessage[]): AgentMessage[] {
     const seen = new Set<string>();

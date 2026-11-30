@@ -3,6 +3,7 @@ import { HOME_WORKSPACE_KEY } from "@/composables/workspace-navigation";
 export const INDEX_NAV_GROUP = "index";
 export const INDEX_LEGACY_PAGE_PARAM = "page";
 export const INDEX_SESSION_PARAM = "session";
+export const INDEX_ACTIVE_SESSION_PARAM = "active";
 export const INDEX_RUN_PARAM = "run";
 
 export const INDEX_PAGE_KEYS = {
@@ -90,7 +91,12 @@ export function resolveIndexPage(
     return legacyPage && isIndexPageKey(legacyPage) ? legacyPage : INDEX_PAGE_KEYS.create;
 }
 
-export function indexPageHref(page: IndexPageKey, sessionIds: readonly string[] = [], runId?: string): string {
+export function indexPageHref(
+    page: IndexPageKey,
+    sessionIds: readonly string[] = [],
+    runId?: string,
+    activeSessionId?: string,
+): string {
     const params = new URLSearchParams();
 
     params.set(INDEX_NAV_GROUP, page);
@@ -98,6 +104,9 @@ export function indexPageHref(page: IndexPageKey, sessionIds: readonly string[] 
     if (page === INDEX_PAGE_KEYS.conversation) {
         for (const sessionId of sessionIds) {
             params.append(INDEX_SESSION_PARAM, sessionId);
+        }
+        if (activeSessionId && sessionIds.includes(activeSessionId)) {
+            params.set(INDEX_ACTIVE_SESSION_PARAM, activeSessionId);
         }
         if (runId) {
             params.set(INDEX_RUN_PARAM, runId);
