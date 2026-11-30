@@ -28,6 +28,38 @@ public class MiniMaxProvider implements AiProvider {
 
     static final String PROVIDER = "minimax";
 
+    private static final String LANGUAGE_MODEL_PREFIX = PROVIDER + "-m";
+
+    private static final String H3_MODEL_PREFIX = "minimax-h3";
+
+    public static final int MAX_IMAGE_OUTPUT_QUANTITY = 10;
+
+    public static final int MAX_IMAGE_REFERENCE_IMAGES = 16;
+
+    public static final int MAX_VIDEO_REFERENCE_IMAGES = 9;
+
+    public static final int MAX_VIDEO_REFERENCE_VIDEOS = 3;
+
+    public static final int MAX_VIDEO_REFERENCE_AUDIOS = 3;
+
+    private static final VideoCapability H3_VIDEO = new VideoCapability(
+            List.of("768P", "2K"), "768P", 4, 15, 4, true);
+
+    private static final VideoCapability H3_HIGHSPEED_VIDEO = new VideoCapability(
+            List.of("480P", "768P"), "768P", 4, 15, 4, true);
+
+    private static final VideoCapability H3_LITE_VIDEO = new VideoCapability(
+            List.of("480P", "768P"), "768P", 4, 15, 4, false);
+
+    private static final VideoCapability H3_MAX_VIDEO = new VideoCapability(
+            List.of("480P", "768P"), "768P", 5, 15, 5, true);
+
+    private static final Map<String, VideoCapability> VIDEO_CAPABILITIES = Map.of(
+            "minimax-h3", H3_VIDEO,
+            "minimax-h3-highspeed", H3_HIGHSPEED_VIDEO,
+            "minimax-h3-lite", H3_LITE_VIDEO,
+            "minimax-h3-max", H3_MAX_VIDEO);
+
     private static final String DEFAULT_BASE_URL = "https://api.minimax.cn";
 
     private static final AiProtocolProfile MESSAGES = new MiniMaxMessagesProfile();
@@ -44,11 +76,8 @@ public class MiniMaxProvider implements AiProvider {
             AiProviderCapabilityCode.VISION,
             AiProviderCapabilityCode.WEB_SEARCH,
             AiProviderCapabilityCode.FILES,
-            AiProviderCapabilityCode.TTS,
-            AiProviderCapabilityCode.ASR,
             AiProviderCapabilityCode.IMAGE,
-            AiProviderCapabilityCode.VIDEO,
-            AiProviderCapabilityCode.AUDIO);
+            AiProviderCapabilityCode.VIDEO);
 
     private final AiProviderHttp http;
 
@@ -56,19 +85,35 @@ public class MiniMaxProvider implements AiProvider {
         this.http = http;
     }
 
+    // 按模型标识返回官方视频能力，未知模型不声明生成参数。
+    public static VideoCapability videoCapability(String modelId) {
+        return modelId == null
+                ? null
+                : VIDEO_CAPABILITIES.get(modelId.trim().toLowerCase(Locale.ROOT));
+    }
+
+    public record VideoCapability(
+            List<String> resolutions,
+            String defaultResolution,
+            int minDuration,
+            int maxDuration,
+            int defaultDuration,
+            boolean supportsAdaptiveRatio) {}
+
+    // 声明三种文本协议与媒体能力，渠道目录据此生成可选配置。
     @Override
     public AiProviderDescriptor descriptor() {
         return new AiProviderDescriptor(
                 PROVIDER,
                 "MiniMax",
-                "MiniMax 开放平台，按官方接口适配模型目录、文本、推理、文件、语音、"
-                        + "图像、视频、音乐与音色能力。",
+                "MiniMax 开放平台，按官方接口适配模型目录、文本、推理、文件、"
+                        + "H3 图像与视频生成能力。",
                 "https://www.minimaxi.com",
                 "https://platform.minimaxi.com/docs",
                 DEFAULT_BASE_URL,
                 "messages",
                 List.of("messages", "chat-completions", "responses"),
-                List.of("chat", "image", "video", "audio"),
+                List.of("chat", "image", "video"),
                 List.of(PROVIDER),
                 false,
                 AiProviderCapabilities.available(CAPABILITIES));
@@ -106,22 +151,14 @@ public class MiniMaxProvider implements AiProvider {
         };
     }
 
+    // 只接纳 MiniMax 语言模型与 H3 媒体模型，避免目录串入其他产品线。
     @Override
     public boolean acceptsModel(String modelId) {
         if (modelId == null) {
             return false;
         }
         var value = modelId.trim().toLowerCase(Locale.ROOT);
-        return value.startsWith(PROVIDER + "-")
-                || value.startsWith("speech-")
-                || value.startsWith("image-")
-                || value.startsWith("asr-")
-                || value.startsWith("music-")
-                || value.startsWith("hailuo")
-                || value.startsWith("t2v-")
-                || value.startsWith("i2v-")
-                || value.startsWith("s2v-")
-                || value.startsWith("fl2v-");
+        return value.startsWith(LANGUAGE_MODEL_PREFIX) || value.startsWith(H3_MODEL_PREFIX);
     }
 
     @Override

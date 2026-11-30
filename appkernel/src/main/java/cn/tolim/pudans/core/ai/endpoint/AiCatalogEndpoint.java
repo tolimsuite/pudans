@@ -1,20 +1,27 @@
 package cn.tolim.pudans.core.ai.endpoint;
 
 import static org.springdoc.core.fn.builders.apiresponse.Builder.responseBuilder;
+import static org.springdoc.core.fn.builders.parameter.Builder.parameterBuilder;
 
 import cn.tolim.pudans.contract.ai.dto.AiChatCatalog;
 import cn.tolim.pudans.contract.ai.dto.AiCreationCatalog;
 import cn.tolim.pudans.contract.ai.dto.AiMemoryCatalog;
+import cn.tolim.pudans.contract.ai.dto.AiModelCapability;
 import cn.tolim.pudans.contract.ai.dto.AiModelCatalogItem;
 import cn.tolim.pudans.contract.ai.dto.AiSandboxCatalog;
 import cn.tolim.pudans.contract.ai.dto.AiSkillDescriptor;
 import cn.tolim.pudans.contract.ai.dto.AiToolDescriptor;
 import cn.tolim.pudans.contract.ai.dto.AiUnderstandingCatalog;
+import cn.tolim.pudans.contract.creation.GenerationTask;
+import cn.tolim.pudans.core.ai.AiSupport;
 import cn.tolim.pudans.core.ai.catalog.AiCatalogs;
 import cn.tolim.pudans.extension.contract.endpoint.CustomEndpoint;
+import cn.tolim.pudans.infra.exception.ApiException;
 import cn.tolim.pudans.infra.utils.ReactiveRequestIdentity;
+import io.swagger.v3.oas.annotations.enums.ParameterIn;
 import lombok.RequiredArgsConstructor;
 import org.springdoc.webflux.core.fn.SpringdocRouteBuilder;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.server.RouterFunction;
 import org.springframework.web.reactive.function.server.ServerRequest;
@@ -35,6 +42,16 @@ public class AiCatalogEndpoint implements CustomEndpoint {
     @Override
     public RouterFunction<ServerResponse> endpoint() {
         return SpringdocRouteBuilder.route()
+                .GET("/catalogs/-/capabilities", this::capability, builder -> builder.operationId("getAiModelCapability")
+                        .description("Get one active model's parameter matrix, media limits and pricing unit.")
+                        .tag(TAG)
+                        .parameter(parameterBuilder()
+                                .in(ParameterIn.QUERY)
+                                .name("model")
+                                .required(true)
+                                .description("Model logical name, model key or unambiguous display name.")
+                                .implementation(String.class))
+                        .response(responseBuilder().implementation(AiModelCapability.class)))
                 .GET("/catalogs/-/models", this::models, builder -> builder.operationId("listAiCatalogModels")
                         .description("List active models with an enabled channel on the platform.")
                         .tag(TAG)
@@ -42,6 +59,13 @@ public class AiCatalogEndpoint implements CustomEndpoint {
                 .GET("/catalogs/-/creation", this::creation, builder -> builder.operationId("getAiCreationCatalog")
                         .description("Get creation media modes, operations and model parameter schemas.")
                         .tag(TAG)
+                        .parameter(parameterBuilder()
+                                .in(ParameterIn.QUERY)
+                                .name("mode")
+                                .required(true)
+                                .description("Required generation operation code; only models "
+                                        + "declaring that mode in their capability schema are returned.")
+                                .implementation(String.class))
                         .response(responseBuilder().implementation(AiCreationCatalog.class)))
                 .GET("/catalogs/-/chat", this::chat, builder -> builder.operationId("getAiChatCatalog")
                         .description("Get chat modes, reasoning levels, available models and tools.")
@@ -74,11 +98,37 @@ public class AiCatalogEndpoint implements CustomEndpoint {
         return workspace(request)
                 .flatMap(ignored -> ServerResponse.ok().body(catalogs.models(), AiModelCatalogItem.class));
     }
+    // 单模型能力按需查询，避免把全量目录塞进一次响应。
+    private Mono<ServerResponse> capability(ServerRequest request) {
+        var model = AiSupport.requiredText(
+                request.queryParam("model").orElse(null),
+                "ai-model-reference-required",
+                "必须指定模型标识。");
+        return workspace(request)
+                .flatMap(ignored -> catalogs.capability(model))
+                .flatMap(result -> ServerResponse.ok().bodyValue(result));
+    }
 
     private Mono<ServerResponse> creation(ServerRequest request) {
+        var mode = mode(request);
         return workspace(request)
-                .flatMap(ignored -> catalogs.creation())
+                .flatMap(ignored -> catalogs.creation(mode))
                 .flatMap(result -> ServerResponse.ok().bodyValue(result));
+    }
+
+    private static GenerationTask.Operation mode(ServerRequest request) {
+        var value = AiSupport.requiredText(
+                request.queryParam("mode").orElse(null),
+                "generation-mode-required",
+                "必须指定生成模式。");
+        try {
+            return GenerationTask.Operation.fromCode(value);
+        } catch (IllegalArgumentException error) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "generation-mode-invalid",
+                    "生成模式不在支持范围内。");
+        }
     }
 
     private Mono<ServerResponse> chat(ServerRequest request) {

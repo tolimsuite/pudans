@@ -96,6 +96,7 @@ public class AiModelDiscoveries {
         return modelId.toLowerCase(Locale.ROOT);
     }
 
+    // 把供应商模型映射为契约结构，并沿用已导入模型的标识。
     private static AiDiscoveredModel toContract(
             String providerId, AiProviderModel model, Map<String, AiModel> existing) {
         var protocol = defaultProtocol(model.modelType());
@@ -123,7 +124,7 @@ public class AiModelDiscoveries {
                 capabilities,
                 model.features(),
                 Map.copyOf(modalities),
-                Map.of(),
+                parameterSchema(model),
                 catalog(providerId, model),
                 model.source(),
                 catalogStatus(model),
@@ -156,8 +157,22 @@ public class AiModelDiscoveries {
         return Map.copyOf(values);
     }
 
+    // 优先使用模型自带参数结构，兼容目录内嵌 schema。
+    private static Map<String, Object> parameterSchema(AiProviderModel model) {
+        if (!model.parameterSchema().isEmpty()) {
+            return model.parameterSchema();
+        }
+        if (model.catalog().get("parameterSchema") instanceof Map<?, ?> schema) {
+            var values = new LinkedHashMap<String, Object>();
+            schema.forEach((key, value) -> values.put(String.valueOf(key), value));
+            return Map.copyOf(values);
+        }
+        return Map.of();
+    }
+
+    // 目录状态由统一规则推导，避免各供应商口径不一致。
     private static String catalogStatus(AiProviderModel model) {
-        return Boolean.TRUE.equals(model.catalog().get("retired")) ? "retired" : null;
+        return AiSupport.catalogStatus(model.catalog());
     }
 
     public static String logicalName(String provider, String modelId) {

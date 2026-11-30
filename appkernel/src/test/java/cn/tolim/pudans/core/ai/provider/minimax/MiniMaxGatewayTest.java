@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -21,6 +22,7 @@ import cn.tolim.pudans.contract.ai.dto.AiVideoAgentInput;
 import cn.tolim.pudans.contract.ai.dto.AiVideoAgentRequest;
 import cn.tolim.pudans.contract.ai.dto.AiVideoContent;
 import cn.tolim.pudans.contract.ai.dto.AiVideoGenerationRequest;
+import cn.tolim.pudans.contract.ai.dto.AiVideoMedia;
 import cn.tolim.pudans.contract.ai.dto.AiVideoRegenerationRequest;
 import cn.tolim.pudans.contract.ai.dto.AiVoiceClonePrompt;
 import cn.tolim.pudans.contract.ai.dto.AiVoiceCloneRequest;
@@ -434,7 +436,7 @@ class MiniMaxGatewayTest {
     }
 
     @Test
-    void generatesImagesAndRejectsInvalidQuantities() {
+    void generatesImages() {
         when(http.postJson(any(), any(), any(), any(), any(Duration.class)))
                 .thenReturn(Mono.just("""
                         {
@@ -461,15 +463,57 @@ class MiniMaxGatewayTest {
                     assertThat(result.usage().generatedImages()).isEqualTo(1);
                 })
                 .verifyComplete();
+    }
 
+    @Test
+    void acceptsImageQuantitiesUpToTheSharedProviderLimit() {
+        when(http.postJson(any(), any(), any(), any(), any(Duration.class)))
+                .thenReturn(Mono.just("""
+                        {"created": 1, "data": [{"url": "https://example.com/output-0.jpg"}], "output_format": "jpeg"}
+                        """));
+
+        for (var quantity : List.of(10, MiniMaxProvider.MAX_IMAGE_OUTPUT_QUANTITY)) {
+            var request = new AiImageGenerationRequest(
+                    "MiniMax-H3-Image", "a cat", null, quantity, null, null, null, null, null,
+                    null, null, null, List.of());
+            StepVerifier.create(gateway.imageGenerations(channel, CREDENTIALS, request))
+                    .expectNextCount(1)
+                    .verifyComplete();
+        }
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, Object>> body = ArgumentCaptor.forClass(Map.class);
+        verify(http, times(2))
+                .postJson(any(), any(), any(), body.capture(), any(Duration.class));
+        assertThat(body.getAllValues())
+                .extracting(value -> value.get("n"))
+                .containsExactly(10, MiniMaxProvider.MAX_IMAGE_OUTPUT_QUANTITY);
+    }
+
+    @Test
+    void rejectsImageQuantitiesAboveTheSharedProviderLimit() {
         var invalid = new AiImageGenerationRequest(
-                "MiniMax-H3-Image", "a cat", null, 11, null, null, null, null, null,
-                null, null, null, List.of());
+                "MiniMax-H3-Image",
+                "a cat",
+                null,
+                MiniMaxProvider.MAX_IMAGE_OUTPUT_QUANTITY + 1,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                List.of());
         StepVerifier.create(gateway.imageGenerations(channel, CREDENTIALS, invalid))
                 .expectErrorSatisfies(error -> assertThat(error)
                         .isInstanceOf(ApiException.class)
-                        .hasMessageContaining("1 到 10"))
+                        .hasMessageContaining(
+                                "1 到 " + MiniMaxProvider.MAX_IMAGE_OUTPUT_QUANTITY))
                 .verify();
+
+        verify(http, never()).postJson(any(), any(), any(), any(), any(Duration.class));
     }
 
     @Test
@@ -527,6 +571,143 @@ class MiniMaxGatewayTest {
         StepVerifier.create(gateway.videoRegeneration(channel, CREDENTIALS, regeneration))
                 .assertNext(task -> assertThat(task.taskId()).isEqualTo("task-1"))
                 .verifyComplete();
+    }
+
+    @Test
+    void enforcesPerModelVideoBoundsAndDefaultsAudioToTrue() {
+        when(http.postJson(any(), any(), any(), any(), any(Duration.class)))
+                .thenReturn(Mono.just("{\"task_id\":\"task-video\"}"));
+
+        var content = List.of(new AiVideoContent("text", "a long shot", null, null, null, null));
+        var supported = new AiVideoGenerationRequest(
+                "MiniMax-H3", content, "2K", 15, "16:9", Map.of(), null, null, null);
+        StepVerifier.create(gateway.videoGeneration(channel, CREDENTIALS, supported))
+                .assertNext(task -> assertThat(task.taskId()).isEqualTo("task-video"))
+                .verifyComplete();
+
+        var tooLong = new AiVideoGenerationRequest(
+                "MiniMax-H3", content, "2K", 16, "16:9", Map.of(), true, null, null);
+        StepVerifier.create(gateway.videoGeneration(channel, CREDENTIALS, tooLong))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOf(ApiException.class)
+                        .hasMessageContaining("4 到 15"))
+                .verify();
+
+        var lowResolution = new AiVideoGenerationRequest(
+                "MiniMax-H3", content, "480P", 5, "16:9", Map.of(), true, null, null);
+        StepVerifier.create(gateway.videoGeneration(channel, CREDENTIALS, lowResolution))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOf(ApiException.class)
+                        .hasMessageContaining("视频分辨率不受支持"))
+                .verify();
+
+        var maxTooShort = new AiVideoGenerationRequest(
+                "MiniMax-H3-Max", content, "480P", 4, "16:9", Map.of(), true, null, null);
+        StepVerifier.create(gateway.videoGeneration(channel, CREDENTIALS, maxTooShort))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOf(ApiException.class)
+                        .hasMessageContaining("5 到 15"))
+                .verify();
+
+        var highspeedTwoK = new AiVideoGenerationRequest(
+                "MiniMax-H3-Highspeed", content, "2K", 5, "16:9", Map.of(), true, null, null);
+        StepVerifier.create(gateway.videoGeneration(channel, CREDENTIALS, highspeedTwoK))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOf(ApiException.class)
+                        .hasMessageContaining("视频分辨率不受支持"))
+                .verify();
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, Object>> body = ArgumentCaptor.forClass(Map.class);
+        verify(http).postJson(any(), any(), any(), body.capture(), any(Duration.class));
+        assertThat(body.getValue()).containsEntry("generate_audio", true);
+    }
+
+    @Test
+    void defaultsDurationPerModelAndPreservesExplicitSilentVideo() {
+        when(http.postJson(any(), any(), any(), any(), any(Duration.class)))
+                .thenReturn(Mono.just("{\"task_id\":\"task-default\"}"));
+
+        var content = List.of(new AiVideoContent("text", "a shot", null, null, null, null));
+        var h3 = new AiVideoGenerationRequest(
+                "MiniMax-H3", content, "768P", null, "16:9", Map.of(), false, null, null);
+        StepVerifier.create(gateway.videoGeneration(channel, CREDENTIALS, h3))
+                .expectNextCount(1)
+                .verifyComplete();
+
+        var max = new AiVideoGenerationRequest(
+                "MiniMax-H3-Max", content, "768P", null, "16:9", Map.of(), null, null, null);
+        StepVerifier.create(gateway.videoGeneration(channel, CREDENTIALS, max))
+                .expectNextCount(1)
+                .verifyComplete();
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, Object>> body = ArgumentCaptor.forClass(Map.class);
+        verify(http, times(2))
+                .postJson(any(), any(), any(), body.capture(), any(Duration.class));
+        assertThat(body.getAllValues())
+                .extracting(value -> value.get("duration"))
+                .containsExactly(4, 5);
+        assertThat(body.getAllValues())
+                .extracting(value -> value.get("generate_audio"))
+                .containsExactly(false, true);
+    }
+
+    @Test
+    void mapsVideoRatiosPerGenerationMode() {
+        when(http.postJson(any(), any(), any(), any(), any(Duration.class)))
+                .thenReturn(Mono.just("{\"task_id\":\"task-ratio\"}"));
+
+        var text = List.of(new AiVideoContent("text", "a shot", null, null, null, null));
+        var textAdaptive = new AiVideoGenerationRequest(
+                "MiniMax-H3", text, "768P", 5, "adaptive", Map.of(), true, null, null);
+        StepVerifier.create(gateway.videoGeneration(channel, CREDENTIALS, textAdaptive))
+                .expectNextCount(1)
+                .verifyComplete();
+
+        var frame = List.of(
+                new AiVideoContent("text", "a shot", null, null, null, null),
+                new AiVideoContent(
+                        "image_url",
+                        null,
+                        new AiVideoMedia("https://example.com/f.jpg"),
+                        null,
+                        null,
+                        "first_frame"));
+        var frameSquare = new AiVideoGenerationRequest(
+                "MiniMax-H3", frame, "768P", 5, "1:1", Map.of(), true, null, null);
+        StepVerifier.create(gateway.videoGeneration(channel, CREDENTIALS, frameSquare))
+                .expectNextCount(1)
+                .verifyComplete();
+
+        var reference = List.of(
+                new AiVideoContent("text", "a shot", null, null, null, null),
+                new AiVideoContent(
+                        "image_url",
+                        null,
+                        new AiVideoMedia("https://example.com/r.jpg"),
+                        null,
+                        null,
+                        "reference_image"));
+        var referenceDefault = new AiVideoGenerationRequest(
+                "MiniMax-H3", reference, "768P", 5, null, Map.of(), true, null, null);
+        StepVerifier.create(gateway.videoGeneration(channel, CREDENTIALS, referenceDefault))
+                .expectNextCount(1)
+                .verifyComplete();
+
+        var liteDefault = new AiVideoGenerationRequest(
+                "MiniMax-H3-Lite", reference, "768P", 5, null, Map.of(), true, null, null);
+        StepVerifier.create(gateway.videoGeneration(channel, CREDENTIALS, liteDefault))
+                .expectNextCount(1)
+                .verifyComplete();
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, Object>> body = ArgumentCaptor.forClass(Map.class);
+        verify(http, times(4))
+                .postJson(any(), any(), any(), body.capture(), any(Duration.class));
+        assertThat(body.getAllValues())
+                .extracting(value -> value.get("ratio"))
+                .containsExactly("16:9", "adaptive", "adaptive", "16:9");
     }
 
     @Test

@@ -38,7 +38,7 @@ public class AiPriceRules {
     private static final Set<String> PRICING_MODES = Set.of("token", "unit_credit", "mcp_call");
 
     private static final Set<String> UNITS = Set.of(
-            "request", "image", "video_second", "audio_second", "megapixel");
+            "request", "image", "video_second", "audio_second", "tts_character", "megapixel");
 
     private static final Set<String> DAYS = Set.of(
             "mon", "monday", "1",

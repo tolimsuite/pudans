@@ -115,8 +115,6 @@ public class MiniMaxGateway implements AiCapabilityGateway {
 
     private static final Set<String> IMAGE_AREAS = Set.of("1K", "2K", "4K");
 
-    private static final Set<String> VIDEO_RESOLUTIONS = Set.of("480P", "768P", "2K");
-
     private static final Set<String> VIDEO_RATIOS =
             Set.of("adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16");
 
@@ -1196,6 +1194,7 @@ public class MiniMaxGateway implements AiCapabilityGateway {
         return List.copyOf(values);
     }
 
+    // 生成与编辑共用请求体，编辑模式强制至少一张参考图。
     private static Map<String, Object> imageBody(
             AiImageGenerationRequest request, boolean requireImages) {
         if (request == null) {
@@ -1208,8 +1207,11 @@ public class MiniMaxGateway implements AiCapabilityGateway {
             body.put("disable_prompt_enhanced", request.disablePromptEnhanced());
         }
         if (request.n() != null) {
-            if (request.n() < 1 || request.n() > 10) {
-                throw invalid("生成图片数量必须在 1 到 10 之间。");
+            if (request.n() < 1 || request.n() > MiniMaxProvider.MAX_IMAGE_OUTPUT_QUANTITY) {
+                throw invalid(
+                        "生成图片数量必须在 1 到 "
+                                + MiniMaxProvider.MAX_IMAGE_OUTPUT_QUANTITY
+                                + " 之间。");
             }
             body.put("n", request.n());
         }
@@ -1280,13 +1282,11 @@ public class MiniMaxGateway implements AiCapabilityGateway {
         if (request == null) {
             throw invalid("请求体不能为空。");
         }
+        var mode = videoMode(request.content());
         var body = videoContentBody(request.model(), request.content());
-        body.put("resolution", videoResolution(request.resolution()));
-        if (request.duration() == null || request.duration() < 4 || request.duration() > 15) {
-            throw invalid("视频时长必须在 4 到 15 秒之间。");
-        }
-        body.put("duration", request.duration());
-        putIfText(body, "ratio", videoRatio(request.ratio()));
+        body.put("resolution", videoResolution(request.model(), request.resolution()));
+        body.put("duration", videoDuration(request.model(), request.duration()));
+        putIfText(body, "ratio", videoRatio(request.model(), request.ratio(), mode));
         if (!request.extra().isEmpty()) {
             body.put("extra", request.extra());
         }
@@ -1298,12 +1298,10 @@ public class MiniMaxGateway implements AiCapabilityGateway {
         if (request == null) {
             throw invalid("请求体不能为空。");
         }
+        var mode = videoMode(request.content());
         var body = videoContentBody(request.model(), request.content());
-        if (request.duration() == null || request.duration() < 4 || request.duration() > 15) {
-            throw invalid("视频时长必须在 4 到 15 秒之间。");
-        }
-        body.put("duration", request.duration());
-        putIfText(body, "ratio", videoRatio(request.ratio()));
+        body.put("duration", videoDuration(request.model(), request.duration()));
+        putIfText(body, "ratio", videoRatio(request.model(), request.ratio(), mode));
         return body;
     }
 
@@ -1313,7 +1311,7 @@ public class MiniMaxGateway implements AiCapabilityGateway {
         }
         var body = new LinkedHashMap<String, Object>();
         body.put("model", requiredText(request.model(), "视频模型"));
-        body.put("resolution", videoResolution(request.resolution()));
+        body.put("resolution", videoResolution(request.model(), request.resolution()));
         var sourceTaskId = trimmed(request.sourceTaskId());
         if (sourceTaskId != null) {
             body.put("source_task_id", sourceTaskId);
@@ -1371,28 +1369,90 @@ public class MiniMaxGateway implements AiCapabilityGateway {
             Boolean generateAudio,
             String callbackUrl,
             Boolean aigcWatermark) {
-        if (generateAudio != null) {
-            body.put("generate_audio", generateAudio);
-        }
+        body.put("generate_audio", generateAudio == null || generateAudio);
         putIfText(body, "callback_url", callbackUrl);
         if (aigcWatermark != null) {
             body.put("aigc_watermark", aigcWatermark);
         }
     }
 
-    private static String videoResolution(String value) {
+    // 按输入内容推断文生、首尾帧或参考生视频，宽高比规则随场景不同。
+    private static VideoMode videoMode(List<AiVideoContent> content) {
+        var hasMedia = false;
+        for (var item : content) {
+            if (item == null) {
+                continue;
+            }
+            var hasImage = item.imageUrl() != null;
+            if (hasImage || item.videoUrl() != null || item.audioUrl() != null) {
+                hasMedia = true;
+            }
+            if (hasImage
+                    && ("first_frame".equals(item.role()) || "last_frame".equals(item.role()))) {
+                return VideoMode.FRAME;
+            }
+        }
+        return hasMedia ? VideoMode.REFERENCE : VideoMode.TEXT;
+    }
+
+    private static String videoResolution(String model, String value) {
+        var capability = videoCapability(model);
         var resolution = requiredText(value, "视频分辨率").toUpperCase(Locale.ROOT);
-        if (!VIDEO_RESOLUTIONS.contains(resolution)) {
+        if (!capability.resolutions().contains(resolution)) {
             throw invalid("视频分辨率不受支持：" + value + "。");
         }
         return resolution;
     }
 
-    private static String videoRatio(String ratio) {
-        if (!StringUtils.hasText(ratio)) {
-            return null;
+    private static int videoDuration(String model, Integer value) {
+        var capability = videoCapability(model);
+        if (value == null) {
+            return capability.defaultDuration();
+        }
+        if (value < capability.minDuration() || value > capability.maxDuration()) {
+            throw invalid("视频时长必须在 "
+                    + capability.minDuration()
+                    + " 到 "
+                    + capability.maxDuration()
+                    + " 秒之间。");
+        }
+        return value;
+    }
+
+    private static String videoRatio(String model, String ratio, VideoMode mode) {
+        if (mode == VideoMode.FRAME) {
+            return "adaptive";
+        }
+        var capability = videoCapability(model);
+        var adaptive = !StringUtils.hasText(ratio)
+                || "auto".equalsIgnoreCase(ratio.trim())
+                || "自动".equals(ratio.trim())
+                || "adaptive".equalsIgnoreCase(ratio.trim());
+        if (mode == VideoMode.TEXT) {
+            return adaptive ? "16:9" : requiredChoice(ratio, VIDEO_RATIOS, "视频宽高比");
+        }
+        if ("adaptive".equalsIgnoreCase(ratio == null ? null : ratio.trim())
+                && !capability.supportsAdaptiveRatio()) {
+            throw invalid("当前模型不支持自适应视频宽高比。");
+        }
+        if (adaptive) {
+            return capability.supportsAdaptiveRatio() ? "adaptive" : "16:9";
         }
         return requiredChoice(ratio, VIDEO_RATIOS, "视频宽高比");
+    }
+
+    private static MiniMaxProvider.VideoCapability videoCapability(String model) {
+        var capability = MiniMaxProvider.videoCapability(model);
+        if (capability == null) {
+            throw invalid("当前模型不支持视频生成：" + model + "。");
+        }
+        return capability;
+    }
+
+    private enum VideoMode {
+        TEXT,
+        FRAME,
+        REFERENCE
     }
 
     private static Map<String, Object> musicBody(AiMusicGenerationRequest request) {

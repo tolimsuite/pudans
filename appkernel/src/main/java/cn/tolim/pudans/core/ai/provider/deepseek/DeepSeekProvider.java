@@ -30,6 +30,8 @@ public class DeepSeekProvider implements AiProvider {
 
     private static final String DEFAULT_BASE_URL = "https://api.deepseek.com";
 
+    private static final String PRO_MODEL = "deepseek-v4-pro";
+
     private static final AiProtocolProfile CHAT_COMPLETIONS =
             new DeepSeekChatCompletionsProfile();
 
@@ -44,9 +46,6 @@ public class DeepSeekProvider implements AiProvider {
             AiProviderCapabilityCode.VISION,
             AiProviderCapabilityCode.WEB_SEARCH,
             AiProviderCapabilityCode.FILES,
-            AiProviderCapabilityCode.OCR,
-            AiProviderCapabilityCode.TTS,
-            AiProviderCapabilityCode.ASR,
             AiProviderCapabilityCode.BALANCE);
 
     private final AiProviderHttp http;
@@ -55,12 +54,13 @@ public class DeepSeekProvider implements AiProvider {
         this.http = http;
     }
 
+    // 描述符声明三种协议与能力集，供应商目录据此发现渠道。
     @Override
     public AiProviderDescriptor descriptor() {
         return new AiProviderDescriptor(
                 PROVIDER,
                 "DeepSeek",
-                "DeepSeek 官方 API，模型目录、对话、推理、文件、联网、语音与 OCR 能力均按官方接口适配。",
+                "DeepSeek 官方 API，适配模型目录、对话、推理、文件、联网与余额查询能力。",
                 "https://www.deepseek.com",
                 "https://api-docs.deepseek.com",
                 DEFAULT_BASE_URL,
@@ -210,6 +210,7 @@ public class DeepSeekProvider implements AiProvider {
         return List.copyOf(features);
     }
 
+    // 目录元数据补充供应商来源，占位模型默认禁用。
     private static Map<String, Object> catalog(DeepSeekModel model) {
         var values = new LinkedHashMap<String, Object>();
         values.put("provider", PROVIDER);
@@ -221,6 +222,10 @@ public class DeepSeekProvider implements AiProvider {
         }
         if (StringUtils.hasText(model.ownedBy())) {
             values.put("ownedBy", model.ownedBy().trim());
+        }
+        if (PRO_MODEL.equals(model.id().trim().toLowerCase(Locale.ROOT))) {
+            values.put("adaptationStatus", "PLACEHOLDER");
+            values.put("enabled", false);
         }
         var effort = effort(model.effort());
         if (!effort.isEmpty()) {
@@ -239,7 +244,7 @@ public class DeepSeekProvider implements AiProvider {
             return "DeepSeek 高性价比对话模型，支持深度思考、工具调用、"
                     + "图像理解与长上下文。";
         }
-        if (value.contains("pro")) {
+        if (PRO_MODEL.equals(value)) {
             return "DeepSeek 旗舰推理模型，支持深度思考、工具调用与长上下文。";
         }
         return null;

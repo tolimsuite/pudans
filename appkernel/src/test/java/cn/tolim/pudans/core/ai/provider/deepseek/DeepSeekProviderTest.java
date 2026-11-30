@@ -91,9 +91,6 @@ class DeepSeekProviderTest {
                         "vision:available",
                         "web-search:available",
                         "files:available",
-                        "ocr:available",
-                        "tts:available",
-                        "asr:available",
                         "balance:available");
     }
 
@@ -191,13 +188,16 @@ class DeepSeekProviderTest {
                             .isEqualTo(Map.of(
                                     "anthropic_messages",
                                     Map.of("system_prompt_update", "in-history")));
+                    assertThat(flash.catalog()).doesNotContainKeys("adaptationStatus", "enabled");
 
                     var pro = models.get(1);
                     assertThat(pro.modelId()).isEqualTo("deepseek-v4-pro");
                     assertThat(pro.catalog())
                             .containsEntry(
                                     "description",
-                                    "DeepSeek 旗舰推理模型，支持深度思考、工具调用与长上下文。");
+                                    "DeepSeek 旗舰推理模型，支持深度思考、工具调用与长上下文。")
+                            .containsEntry("adaptationStatus", "PLACEHOLDER")
+                            .containsEntry("enabled", false);
                     assertThat(pro.inputModalities()).containsExactly("text");
                     assertThat(pro.features()).containsExactly("reasoning");
                 })
@@ -220,6 +220,33 @@ class DeepSeekProviderTest {
                             .isEqualTo("ai-provider-discovery-invalid-response");
                 })
                 .verify();
+    }
+
+    @Test
+    void marksOnlyTheVerifiedProModelAsAPlaceholder() {
+        var provider = provider();
+        when(http.getJson(any(), eq(Map.of("apiKey", "secret")), any(Duration.class)))
+                .thenReturn(Mono.just("""
+                        {
+                          "data": [
+                            {"id": "deepseek-v4-pro", "owned_by": "deepseek"},
+                            {"id": "deepseek-v4-pro-mini", "owned_by": "deepseek"}
+                          ]
+                        }
+                        """));
+
+        StepVerifier.create(provider.discover(
+                        channel("https://api.deepseek.com"), Map.of("apiKey", "secret")))
+                .assertNext(models -> {
+                    var pro = models.getFirst();
+                    assertThat(pro.catalog())
+                            .containsEntry("adaptationStatus", "PLACEHOLDER")
+                            .containsEntry("enabled", false);
+                    var unverified = models.get(1);
+                    assertThat(unverified.catalog())
+                            .doesNotContainKeys("adaptationStatus", "enabled", "description");
+                })
+                .verifyComplete();
     }
 
     @Test

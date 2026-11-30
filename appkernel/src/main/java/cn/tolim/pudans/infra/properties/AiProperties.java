@@ -1,6 +1,7 @@
 package cn.tolim.pudans.infra.properties;
 
 import jakarta.validation.constraints.NotNull;
+import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.time.Duration;
 import lombok.Data;
@@ -23,6 +24,9 @@ public class AiProperties {
 
     @NotNull
     private Duration reservationTtl = Duration.ofMinutes(15);
+
+    @NotNull
+    private BigDecimal sandboxGenerationBudgetCredits = BigDecimal.valueOf(100);
 
     private int defaultTimeoutMs = 30000;
 }
