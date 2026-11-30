@@ -23,6 +23,16 @@ import { DUMMY_BASE_URL, assertParamExists, setApiKeyToObject, setBasicAuthToObj
 import { BASE_PATH, COLLECTION_FORMATS, type RequestArgs, BaseAPI, RequiredError, operationServerMap } from '../base';
 // @ts-ignore
 import type { Activity } from '../models';
+// @ts-ignore
+import type { ActivitySubmission } from '../models';
+// @ts-ignore
+import type { ActivitySubmissionPage } from '../models';
+// @ts-ignore
+import type { ActivitySubmissionReviewRequest } from '../models';
+// @ts-ignore
+import type { ActivityUpsertRequest } from '../models';
+// @ts-ignore
+import type { WorkPage } from '../models';
 /**
  * ActivityV1alpha1Api - axios parameter creator
  */
@@ -63,6 +73,137 @@ export const ActivityV1alpha1ApiAxiosParamCreator = function (configuration?: Co
             setSearchParams(localVarUrlObj, localVarQueryParameter);
             let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
             localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * Approve a submitted activity work.
+         * @param {string} name
+         * @param {string} submissionId
+         * @param {ActivitySubmissionReviewRequest} [activitySubmissionReviewRequest]
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        approveActivitySubmission: async (name: string, submissionId: string, activitySubmissionReviewRequest?: ActivitySubmissionReviewRequest, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'name' is not null or undefined
+            assertParamExists('approveActivitySubmission', 'name', name)
+            // verify required parameter 'submissionId' is not null or undefined
+            assertParamExists('approveActivitySubmission', 'submissionId', submissionId)
+            const localVarPath = `/apis/api.pudans.tolim.cn/v1alpha1/activities/{name}/submission-queue/{submissionId}/approve`
+                .replace('{name}', encodeURIComponent(String(name)))
+                .replace('{submissionId}', encodeURIComponent(String(submissionId)));
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'POST', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            // authentication basicAuth required
+            // http basic authentication required
+            setBasicAuthToObject(localVarRequestOptions, configuration)
+
+            // authentication bearerAuth required
+            // http bearer authentication required
+            await setBearerAuthToObject(localVarHeaderParameter, configuration)
+
+            localVarHeaderParameter['Content-Type'] = 'application/json';
+            localVarHeaderParameter['Accept'] = '*/*';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+            localVarRequestOptions.data = serializeDataIfNeeded(activitySubmissionReviewRequest, localVarRequestOptions, configuration)
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * Archive an activity that is not published.
+         * @param {string} name
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        archiveActivity: async (name: string, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'name' is not null or undefined
+            assertParamExists('archiveActivity', 'name', name)
+            const localVarPath = `/apis/api.pudans.tolim.cn/v1alpha1/activities/{name}/archive`
+                .replace('{name}', encodeURIComponent(String(name)));
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'POST', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            // authentication basicAuth required
+            // http basic authentication required
+            setBasicAuthToObject(localVarRequestOptions, configuration)
+
+            // authentication bearerAuth required
+            // http bearer authentication required
+            await setBearerAuthToObject(localVarHeaderParameter, configuration)
+
+            localVarHeaderParameter['Accept'] = '*/*';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * Create a private draft activity for platform operations.
+         * @param {ActivityUpsertRequest} activityUpsertRequest
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        createActivity: async (activityUpsertRequest: ActivityUpsertRequest, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'activityUpsertRequest' is not null or undefined
+            assertParamExists('createActivity', 'activityUpsertRequest', activityUpsertRequest)
+            const localVarPath = `/apis/api.pudans.tolim.cn/v1alpha1/activities/-/create`;
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'POST', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            // authentication basicAuth required
+            // http basic authentication required
+            setBasicAuthToObject(localVarRequestOptions, configuration)
+
+            // authentication bearerAuth required
+            // http bearer authentication required
+            await setBearerAuthToObject(localVarHeaderParameter, configuration)
+
+            localVarHeaderParameter['Content-Type'] = 'application/json';
+            localVarHeaderParameter['Accept'] = '*/*';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+            localVarRequestOptions.data = serializeDataIfNeeded(activityUpsertRequest, localVarRequestOptions, configuration)
 
             return {
                 url: toPathString(localVarUrlObj),
@@ -211,6 +352,88 @@ export const ActivityV1alpha1ApiAxiosParamCreator = function (configuration?: Co
             // http bearer authentication required
             await setBearerAuthToObject(localVarHeaderParameter, configuration)
 
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * List all submissions for an activity for administration.
+         * @param {string} name
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        listActivitySubmissionQueue: async (name: string, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'name' is not null or undefined
+            assertParamExists('listActivitySubmissionQueue', 'name', name)
+            const localVarPath = `/apis/api.pudans.tolim.cn/v1alpha1/activities/{name}/submission-queue`
+                .replace('{name}', encodeURIComponent(String(name)));
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'GET', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            // authentication basicAuth required
+            // http basic authentication required
+            setBasicAuthToObject(localVarRequestOptions, configuration)
+
+            // authentication bearerAuth required
+            // http bearer authentication required
+            await setBearerAuthToObject(localVarHeaderParameter, configuration)
+
+            localVarHeaderParameter['Accept'] = '*/*';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * List publicly published works approved for a visible activity.
+         * @param {string} name
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        listActivityWorks: async (name: string, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'name' is not null or undefined
+            assertParamExists('listActivityWorks', 'name', name)
+            const localVarPath = `/apis/api.pudans.tolim.cn/v1alpha1/activities/{name}/works`
+                .replace('{name}', encodeURIComponent(String(name)));
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'GET', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            // authentication basicAuth required
+            // http basic authentication required
+            setBasicAuthToObject(localVarRequestOptions, configuration)
+
+            // authentication bearerAuth required
+            // http bearer authentication required
+            await setBearerAuthToObject(localVarHeaderParameter, configuration)
+
+            localVarHeaderParameter['Accept'] = '*/*';
 
             setSearchParams(localVarUrlObj, localVarQueryParameter);
             let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
@@ -376,6 +599,54 @@ export const ActivityV1alpha1ApiAxiosParamCreator = function (configuration?: Co
             };
         },
         /**
+         * Reject a submitted activity work.
+         * @param {string} name
+         * @param {string} submissionId
+         * @param {ActivitySubmissionReviewRequest} [activitySubmissionReviewRequest]
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        rejectActivitySubmission: async (name: string, submissionId: string, activitySubmissionReviewRequest?: ActivitySubmissionReviewRequest, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'name' is not null or undefined
+            assertParamExists('rejectActivitySubmission', 'name', name)
+            // verify required parameter 'submissionId' is not null or undefined
+            assertParamExists('rejectActivitySubmission', 'submissionId', submissionId)
+            const localVarPath = `/apis/api.pudans.tolim.cn/v1alpha1/activities/{name}/submission-queue/{submissionId}/reject`
+                .replace('{name}', encodeURIComponent(String(name)))
+                .replace('{submissionId}', encodeURIComponent(String(submissionId)));
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'POST', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            // authentication basicAuth required
+            // http basic authentication required
+            setBasicAuthToObject(localVarRequestOptions, configuration)
+
+            // authentication bearerAuth required
+            // http bearer authentication required
+            await setBearerAuthToObject(localVarHeaderParameter, configuration)
+
+            localVarHeaderParameter['Content-Type'] = 'application/json';
+            localVarHeaderParameter['Accept'] = '*/*';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+            localVarRequestOptions.data = serializeDataIfNeeded(activitySubmissionReviewRequest, localVarRequestOptions, configuration)
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
          * Submit an owned work to a visible activity.
          * @param {string} name
          * @param {*} [options] Override http request option.
@@ -450,6 +721,52 @@ export const ActivityV1alpha1ApiAxiosParamCreator = function (configuration?: Co
             setSearchParams(localVarUrlObj, localVarQueryParameter);
             let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
             localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * Update an activity that is not approved, published or archived.
+         * @param {string} name
+         * @param {ActivityUpsertRequest} activityUpsertRequest
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        updateActivity: async (name: string, activityUpsertRequest: ActivityUpsertRequest, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'name' is not null or undefined
+            assertParamExists('updateActivity', 'name', name)
+            // verify required parameter 'activityUpsertRequest' is not null or undefined
+            assertParamExists('updateActivity', 'activityUpsertRequest', activityUpsertRequest)
+            const localVarPath = `/apis/api.pudans.tolim.cn/v1alpha1/activities/{name}`
+                .replace('{name}', encodeURIComponent(String(name)));
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'PUT', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            // authentication basicAuth required
+            // http basic authentication required
+            setBasicAuthToObject(localVarRequestOptions, configuration)
+
+            // authentication bearerAuth required
+            // http bearer authentication required
+            await setBearerAuthToObject(localVarHeaderParameter, configuration)
+
+            localVarHeaderParameter['Content-Type'] = 'application/json';
+            localVarHeaderParameter['Accept'] = '*/*';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+            localVarRequestOptions.data = serializeDataIfNeeded(activityUpsertRequest, localVarRequestOptions, configuration)
 
             return {
                 url: toPathString(localVarUrlObj),
@@ -558,6 +875,44 @@ export const ActivityV1alpha1ApiFp = function(configuration?: Configuration) {
             return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
         },
         /**
+         * Approve a submitted activity work.
+         * @param {string} name
+         * @param {string} submissionId
+         * @param {ActivitySubmissionReviewRequest} [activitySubmissionReviewRequest]
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async approveActivitySubmission(name: string, submissionId: string, activitySubmissionReviewRequest?: ActivitySubmissionReviewRequest, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<ActivitySubmission>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.approveActivitySubmission(name, submissionId, activitySubmissionReviewRequest, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['ActivityV1alpha1Api.approveActivitySubmission']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * Archive an activity that is not published.
+         * @param {string} name
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async archiveActivity(name: string, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<Activity>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.archiveActivity(name, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['ActivityV1alpha1Api.archiveActivity']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * Create a private draft activity for platform operations.
+         * @param {ActivityUpsertRequest} activityUpsertRequest
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async createActivity(activityUpsertRequest: ActivityUpsertRequest, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<Activity>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.createActivity(activityUpsertRequest, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['ActivityV1alpha1Api.createActivity']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
          * Follow a creator idempotently and return the real follower count.
          * @param {string} name
          * @param {*} [options] Override http request option.
@@ -601,6 +956,30 @@ export const ActivityV1alpha1ApiFp = function(configuration?: Configuration) {
             const localVarAxiosArgs = await localVarAxiosParamCreator.getMySubjects(options);
             const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
             const localVarOperationServerBasePath = operationServerMap['ActivityV1alpha1Api.getMySubjects']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * List all submissions for an activity for administration.
+         * @param {string} name
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async listActivitySubmissionQueue(name: string, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<ActivitySubmissionPage>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.listActivitySubmissionQueue(name, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['ActivityV1alpha1Api.listActivitySubmissionQueue']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * List publicly published works approved for a visible activity.
+         * @param {string} name
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async listActivityWorks(name: string, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<WorkPage>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.listActivityWorks(name, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['ActivityV1alpha1Api.listActivityWorks']?.[localVarOperationServerIndex]?.url;
             return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
         },
         /**
@@ -650,6 +1029,20 @@ export const ActivityV1alpha1ApiFp = function(configuration?: Configuration) {
             return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
         },
         /**
+         * Reject a submitted activity work.
+         * @param {string} name
+         * @param {string} submissionId
+         * @param {ActivitySubmissionReviewRequest} [activitySubmissionReviewRequest]
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async rejectActivitySubmission(name: string, submissionId: string, activitySubmissionReviewRequest?: ActivitySubmissionReviewRequest, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<ActivitySubmission>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.rejectActivitySubmission(name, submissionId, activitySubmissionReviewRequest, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['ActivityV1alpha1Api.rejectActivitySubmission']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
          * Submit an owned work to a visible activity.
          * @param {string} name
          * @param {*} [options] Override http request option.
@@ -671,6 +1064,19 @@ export const ActivityV1alpha1ApiFp = function(configuration?: Configuration) {
             const localVarAxiosArgs = await localVarAxiosParamCreator.unpublishActivity(name, options);
             const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
             const localVarOperationServerBasePath = operationServerMap['ActivityV1alpha1Api.unpublishActivity']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * Update an activity that is not approved, published or archived.
+         * @param {string} name
+         * @param {ActivityUpsertRequest} activityUpsertRequest
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async updateActivity(name: string, activityUpsertRequest: ActivityUpsertRequest, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<Activity>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.updateActivity(name, activityUpsertRequest, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['ActivityV1alpha1Api.updateActivity']?.[localVarOperationServerIndex]?.url;
             return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
         },
         /**
@@ -716,6 +1122,33 @@ export const ActivityV1alpha1ApiFactory = function (configuration?: Configuratio
             return localVarFp.approveActivity(requestParameters.name, options).then((request) => request(axios, basePath));
         },
         /**
+         * Approve a submitted activity work.
+         * @param {ActivityV1alpha1ApiApproveActivitySubmissionRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        approveActivitySubmission(requestParameters: ActivityV1alpha1ApiApproveActivitySubmissionRequest, options?: RawAxiosRequestConfig): AxiosPromise<ActivitySubmission> {
+            return localVarFp.approveActivitySubmission(requestParameters.name, requestParameters.submissionId, requestParameters.activitySubmissionReviewRequest, options).then((request) => request(axios, basePath));
+        },
+        /**
+         * Archive an activity that is not published.
+         * @param {ActivityV1alpha1ApiArchiveActivityRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        archiveActivity(requestParameters: ActivityV1alpha1ApiArchiveActivityRequest, options?: RawAxiosRequestConfig): AxiosPromise<Activity> {
+            return localVarFp.archiveActivity(requestParameters.name, options).then((request) => request(axios, basePath));
+        },
+        /**
+         * Create a private draft activity for platform operations.
+         * @param {ActivityV1alpha1ApiCreateActivityRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        createActivity(requestParameters: ActivityV1alpha1ApiCreateActivityRequest, options?: RawAxiosRequestConfig): AxiosPromise<Activity> {
+            return localVarFp.createActivity(requestParameters.activityUpsertRequest, options).then((request) => request(axios, basePath));
+        },
+        /**
          * Follow a creator idempotently and return the real follower count.
          * @param {ActivityV1alpha1ApiFollowCreatorRequest} requestParameters Request parameters.
          * @param {*} [options] Override http request option.
@@ -748,6 +1181,24 @@ export const ActivityV1alpha1ApiFactory = function (configuration?: Configuratio
          */
         getMySubjects(options?: RawAxiosRequestConfig): AxiosPromise<void> {
             return localVarFp.getMySubjects(options).then((request) => request(axios, basePath));
+        },
+        /**
+         * List all submissions for an activity for administration.
+         * @param {ActivityV1alpha1ApiListActivitySubmissionQueueRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        listActivitySubmissionQueue(requestParameters: ActivityV1alpha1ApiListActivitySubmissionQueueRequest, options?: RawAxiosRequestConfig): AxiosPromise<ActivitySubmissionPage> {
+            return localVarFp.listActivitySubmissionQueue(requestParameters.name, options).then((request) => request(axios, basePath));
+        },
+        /**
+         * List publicly published works approved for a visible activity.
+         * @param {ActivityV1alpha1ApiListActivityWorksRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        listActivityWorks(requestParameters: ActivityV1alpha1ApiListActivityWorksRequest, options?: RawAxiosRequestConfig): AxiosPromise<WorkPage> {
+            return localVarFp.listActivityWorks(requestParameters.name, options).then((request) => request(axios, basePath));
         },
         /**
          * List all activities with cursor pagination for administration.
@@ -784,6 +1235,15 @@ export const ActivityV1alpha1ApiFactory = function (configuration?: Configuratio
             return localVarFp.rejectActivity(requestParameters.name, options).then((request) => request(axios, basePath));
         },
         /**
+         * Reject a submitted activity work.
+         * @param {ActivityV1alpha1ApiRejectActivitySubmissionRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        rejectActivitySubmission(requestParameters: ActivityV1alpha1ApiRejectActivitySubmissionRequest, options?: RawAxiosRequestConfig): AxiosPromise<ActivitySubmission> {
+            return localVarFp.rejectActivitySubmission(requestParameters.name, requestParameters.submissionId, requestParameters.activitySubmissionReviewRequest, options).then((request) => request(axios, basePath));
+        },
+        /**
          * Submit an owned work to a visible activity.
          * @param {ActivityV1alpha1ApiSubmitActivityRequest} requestParameters Request parameters.
          * @param {*} [options] Override http request option.
@@ -800,6 +1260,15 @@ export const ActivityV1alpha1ApiFactory = function (configuration?: Configuratio
          */
         unpublishActivity(requestParameters: ActivityV1alpha1ApiUnpublishActivityRequest, options?: RawAxiosRequestConfig): AxiosPromise<Activity> {
             return localVarFp.unpublishActivity(requestParameters.name, options).then((request) => request(axios, basePath));
+        },
+        /**
+         * Update an activity that is not approved, published or archived.
+         * @param {ActivityV1alpha1ApiUpdateActivityRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        updateActivity(requestParameters: ActivityV1alpha1ApiUpdateActivityRequest, options?: RawAxiosRequestConfig): AxiosPromise<Activity> {
+            return localVarFp.updateActivity(requestParameters.name, requestParameters.activityUpsertRequest, options).then((request) => request(axios, basePath));
         },
         /**
          * View a public published activity or an owned activity.
@@ -830,6 +1299,31 @@ export interface ActivityV1alpha1ApiApproveActivityRequest {
 }
 
 /**
+ * Request parameters for approveActivitySubmission operation in ActivityV1alpha1Api.
+ */
+export interface ActivityV1alpha1ApiApproveActivitySubmissionRequest {
+    readonly name: string
+
+    readonly submissionId: string
+
+    readonly activitySubmissionReviewRequest?: ActivitySubmissionReviewRequest
+}
+
+/**
+ * Request parameters for archiveActivity operation in ActivityV1alpha1Api.
+ */
+export interface ActivityV1alpha1ApiArchiveActivityRequest {
+    readonly name: string
+}
+
+/**
+ * Request parameters for createActivity operation in ActivityV1alpha1Api.
+ */
+export interface ActivityV1alpha1ApiCreateActivityRequest {
+    readonly activityUpsertRequest: ActivityUpsertRequest
+}
+
+/**
  * Request parameters for followCreator operation in ActivityV1alpha1Api.
  */
 export interface ActivityV1alpha1ApiFollowCreatorRequest {
@@ -840,6 +1334,20 @@ export interface ActivityV1alpha1ApiFollowCreatorRequest {
  * Request parameters for getMyActivitySubmissions operation in ActivityV1alpha1Api.
  */
 export interface ActivityV1alpha1ApiGetMyActivitySubmissionsRequest {
+    readonly name: string
+}
+
+/**
+ * Request parameters for listActivitySubmissionQueue operation in ActivityV1alpha1Api.
+ */
+export interface ActivityV1alpha1ApiListActivitySubmissionQueueRequest {
+    readonly name: string
+}
+
+/**
+ * Request parameters for listActivityWorks operation in ActivityV1alpha1Api.
+ */
+export interface ActivityV1alpha1ApiListActivityWorksRequest {
     readonly name: string
 }
 
@@ -858,6 +1366,17 @@ export interface ActivityV1alpha1ApiRejectActivityRequest {
 }
 
 /**
+ * Request parameters for rejectActivitySubmission operation in ActivityV1alpha1Api.
+ */
+export interface ActivityV1alpha1ApiRejectActivitySubmissionRequest {
+    readonly name: string
+
+    readonly submissionId: string
+
+    readonly activitySubmissionReviewRequest?: ActivitySubmissionReviewRequest
+}
+
+/**
  * Request parameters for submitActivity operation in ActivityV1alpha1Api.
  */
 export interface ActivityV1alpha1ApiSubmitActivityRequest {
@@ -869,6 +1388,15 @@ export interface ActivityV1alpha1ApiSubmitActivityRequest {
  */
 export interface ActivityV1alpha1ApiUnpublishActivityRequest {
     readonly name: string
+}
+
+/**
+ * Request parameters for updateActivity operation in ActivityV1alpha1Api.
+ */
+export interface ActivityV1alpha1ApiUpdateActivityRequest {
+    readonly name: string
+
+    readonly activityUpsertRequest: ActivityUpsertRequest
 }
 
 /**
@@ -897,6 +1425,36 @@ export class ActivityV1alpha1Api extends BaseAPI {
      */
     public approveActivity(requestParameters: ActivityV1alpha1ApiApproveActivityRequest, options?: RawAxiosRequestConfig) {
         return ActivityV1alpha1ApiFp(this.configuration).approveActivity(requestParameters.name, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * Approve a submitted activity work.
+     * @param {ActivityV1alpha1ApiApproveActivitySubmissionRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public approveActivitySubmission(requestParameters: ActivityV1alpha1ApiApproveActivitySubmissionRequest, options?: RawAxiosRequestConfig) {
+        return ActivityV1alpha1ApiFp(this.configuration).approveActivitySubmission(requestParameters.name, requestParameters.submissionId, requestParameters.activitySubmissionReviewRequest, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * Archive an activity that is not published.
+     * @param {ActivityV1alpha1ApiArchiveActivityRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public archiveActivity(requestParameters: ActivityV1alpha1ApiArchiveActivityRequest, options?: RawAxiosRequestConfig) {
+        return ActivityV1alpha1ApiFp(this.configuration).archiveActivity(requestParameters.name, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * Create a private draft activity for platform operations.
+     * @param {ActivityV1alpha1ApiCreateActivityRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public createActivity(requestParameters: ActivityV1alpha1ApiCreateActivityRequest, options?: RawAxiosRequestConfig) {
+        return ActivityV1alpha1ApiFp(this.configuration).createActivity(requestParameters.activityUpsertRequest, options).then((request) => request(this.axios, this.basePath));
     }
 
     /**
@@ -938,6 +1496,26 @@ export class ActivityV1alpha1Api extends BaseAPI {
     }
 
     /**
+     * List all submissions for an activity for administration.
+     * @param {ActivityV1alpha1ApiListActivitySubmissionQueueRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public listActivitySubmissionQueue(requestParameters: ActivityV1alpha1ApiListActivitySubmissionQueueRequest, options?: RawAxiosRequestConfig) {
+        return ActivityV1alpha1ApiFp(this.configuration).listActivitySubmissionQueue(requestParameters.name, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * List publicly published works approved for a visible activity.
+     * @param {ActivityV1alpha1ApiListActivityWorksRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public listActivityWorks(requestParameters: ActivityV1alpha1ApiListActivityWorksRequest, options?: RawAxiosRequestConfig) {
+        return ActivityV1alpha1ApiFp(this.configuration).listActivityWorks(requestParameters.name, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
      * List all activities with cursor pagination for administration.
      * @param {*} [options] Override http request option.
      * @throws {RequiredError}
@@ -976,6 +1554,16 @@ export class ActivityV1alpha1Api extends BaseAPI {
     }
 
     /**
+     * Reject a submitted activity work.
+     * @param {ActivityV1alpha1ApiRejectActivitySubmissionRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public rejectActivitySubmission(requestParameters: ActivityV1alpha1ApiRejectActivitySubmissionRequest, options?: RawAxiosRequestConfig) {
+        return ActivityV1alpha1ApiFp(this.configuration).rejectActivitySubmission(requestParameters.name, requestParameters.submissionId, requestParameters.activitySubmissionReviewRequest, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
      * Submit an owned work to a visible activity.
      * @param {ActivityV1alpha1ApiSubmitActivityRequest} requestParameters Request parameters.
      * @param {*} [options] Override http request option.
@@ -993,6 +1581,16 @@ export class ActivityV1alpha1Api extends BaseAPI {
      */
     public unpublishActivity(requestParameters: ActivityV1alpha1ApiUnpublishActivityRequest, options?: RawAxiosRequestConfig) {
         return ActivityV1alpha1ApiFp(this.configuration).unpublishActivity(requestParameters.name, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * Update an activity that is not approved, published or archived.
+     * @param {ActivityV1alpha1ApiUpdateActivityRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public updateActivity(requestParameters: ActivityV1alpha1ApiUpdateActivityRequest, options?: RawAxiosRequestConfig) {
+        return ActivityV1alpha1ApiFp(this.configuration).updateActivity(requestParameters.name, requestParameters.activityUpsertRequest, options).then((request) => request(this.axios, this.basePath));
     }
 
     /**

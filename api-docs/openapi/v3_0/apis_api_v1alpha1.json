@@ -177,6 +177,79 @@
         ]
       }
     },
+    "/apis/api.pudans.tolim.cn/v1alpha1/agentprojects/-/create": {
+      "post": {
+        "description": "Create a project for the current owner and workspace.",
+        "operationId": "createAgentProject",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentProjectCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "default": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentProject"
+                }
+              }
+            },
+            "description": "default response"
+          }
+        },
+        "tags": [
+          "AgentProjectV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/agentprojects/-/mine": {
+      "get": {
+        "description": "List projects owned by the current user.",
+        "operationId": "listAgentProjects",
+        "responses": {
+          "default": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentProjectPage"
+                }
+              }
+            },
+            "description": "default response"
+          }
+        },
+        "tags": [
+          "AgentProjectV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/agentprojects/{name}/view": {
+      "get": {
+        "description": "Get one project owned by the current user.",
+        "operationId": "getAgentProject",
+        "responses": {
+          "default": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentProject"
+                }
+              }
+            },
+            "description": "default response"
+          }
+        },
+        "tags": [
+          "AgentProjectV1alpha1"
+        ]
+      }
+    },
     "/apis/api.pudans.tolim.cn/v1alpha1/agentruns/-/start": {
       "post": {
         "description": "Start a conversation run with the configured Agent runtime.",
@@ -508,6 +581,152 @@
         },
         "tags": [
           "AgentSessionV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/agenttemplates/-/create": {
+      "post": {
+        "description": "Create a free template owned by the current identity.",
+        "operationId": "createAgentTemplate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentTemplateWriteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "default": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentTemplate"
+                }
+              }
+            },
+            "description": "default response"
+          }
+        },
+        "tags": [
+          "AgentTemplateV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/agenttemplates/-/mine": {
+      "get": {
+        "description": "List active templates owned by the current identity.",
+        "operationId": "listAgentTemplates",
+        "responses": {
+          "default": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentTemplatePage"
+                }
+              }
+            },
+            "description": "default response"
+          }
+        },
+        "tags": [
+          "AgentTemplateV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/agenttemplates/{name}/view": {
+      "get": {
+        "description": "Get one template owned by the current identity.",
+        "operationId": "getAgentTemplate",
+        "responses": {
+          "default": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentTemplate"
+                }
+              }
+            },
+            "description": "default response"
+          }
+        },
+        "tags": [
+          "AgentTemplateV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/agenttemplates/{name}/update": {
+      "put": {
+        "description": "Update an owned template using its current version.",
+        "operationId": "updateAgentTemplate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentTemplateWriteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "default": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentTemplate"
+                }
+              }
+            },
+            "description": "default response"
+          }
+        },
+        "tags": [
+          "AgentTemplateV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/agenttemplates/{name}/archive": {
+      "post": {
+        "description": "Archive an owned template without deleting its content.",
+        "operationId": "archiveAgentTemplate",
+        "responses": {
+          "default": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentTemplate"
+                }
+              }
+            },
+            "description": "default response"
+          }
+        },
+        "tags": [
+          "AgentTemplateV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/agenttemplates/{name}/reuse": {
+      "post": {
+        "description": "Build a free editable reuse draft.",
+        "operationId": "reuseAgentTemplate",
+        "responses": {
+          "default": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentTemplateReuseDraft"
+                }
+              }
+            },
+            "description": "default response"
+          }
+        },
+        "tags": [
+          "AgentTemplateV1alpha1"
         ]
       }
     },
@@ -4370,6 +4589,38 @@
         ]
       }
     },
+    "/apis/api.pudans.tolim.cn/v1alpha1/catalogs/-/capabilities": {
+      "get": {
+        "description": "Get one active model's parameter matrix, media limits and pricing unit.",
+        "operationId": "getAiModelCapability",
+        "parameters": [
+          {
+            "description": "Model logical name, model key, UUID or unambiguous display name.",
+            "in": "query",
+            "name": "model",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiModelCapability"
+                }
+              }
+            },
+            "description": "default response"
+          }
+        },
+        "tags": [
+          "AiCatalogV1alpha1"
+        ]
+      }
+    },
     "/apis/api.pudans.tolim.cn/v1alpha1/catalogs/-/chat": {
       "get": {
         "description": "Get chat modes, reasoning levels, available models and tools.",
@@ -4395,6 +4646,17 @@
       "get": {
         "description": "Get creation media modes, operations and model parameter schemas.",
         "operationId": "getAiCreationCatalog",
+        "parameters": [
+          {
+            "description": "Required generation operation code; only models declaring that mode in their capability schema are returned.",
+            "in": "query",
+            "name": "mode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "default": {
             "content": {
@@ -4782,6 +5044,27 @@
         ]
       }
     },
+    "/apis/api.pudans.tolim.cn/v1alpha1/dans/-/overview": {
+      "get": {
+        "description": "Aggregated model adaptation and sandbox status counters for DANS.",
+        "operationId": "GetDansOverview",
+        "responses": {
+          "default": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/DansOverview"
+                }
+              }
+            },
+            "description": "default response"
+          }
+        },
+        "tags": [
+          "DansV1alpha1"
+        ]
+      }
+    },
     "/apis/api.pudans.tolim.cn/v1alpha1/dashboard/overview": {
       "get": {
         "description": "Aggregated overview and security posture statistics for the console dashboard.",
@@ -5099,11 +5382,53 @@
     },
     "/apis/api.pudans.tolim.cn/v1alpha1/explore/-/feed": {
       "get": {
-        "description": "List published public works with cursor pagination.",
+        "description": "List public creation media from works that their authors explicitly published. Only media attached to a published, public, non-archived, non-deleted work is returned; drafts, in-progress, failed, cancelled and process assets without a published work are excluded. Supports all, image, video and audio tabs with cursor pagination and server-side ordering.",
         "operationId": "getExploreFeed",
+        "parameters": [
+          {
+            "description": "Media type filter: ALL (default), VIDEO, IMAGE or AUDIO. Matching is case-insensitive.",
+            "in": "query",
+            "name": "mediaType",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Sort order: latest (default).",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Opaque cursor from nextCursor for the next page.",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maximum number of items (1-100, default 20).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": "Explore feed"
+        "content": {
+          "*/*": {
+            "schema": {
+              "$ref": "#/components/schemas/ExploreFeed"
+            }
+          }
+        },
+        "description": "Explore feed"
           }
         },
         "tags": [
@@ -5173,6 +5498,37 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/GenerationTaskSummary"
+                }
+              }
+            },
+            "description": "default response"
+          }
+        },
+        "tags": [
+          "GenerationTaskV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/generationtasks/-/quote": {
+      "post": {
+        "description": "Validate a media generation request and quote its cost without creating a task.",
+        "operationId": "quoteGenerationTask",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenerationTaskStartRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "default": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenerationTaskQuote"
                 }
               }
             },
@@ -8882,6 +9238,37 @@
         ]
       }
     },
+    "/apis/api.pudans.tolim.cn/v1alpha1/sandboxes/{name}/-/ttl": {
+      "post": {
+        "description": "Adjust one owned non-terminal sandbox lifetime without exceeding its maximum lifetime.",
+        "operationId": "adjustSandboxTtl",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SandboxTtlRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "default": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/Sandbox"
+                }
+              }
+            },
+            "description": "default response"
+          }
+        },
+        "tags": [
+          "SandboxV1alpha1"
+        ]
+      }
+    },
     "/apis/api.pudans.tolim.cn/v1alpha1/sandboxes/{name}/-/upload": {
       "post": {
         "description": "Upload one bounded file into the sandbox workspace.",
@@ -12170,6 +12557,298 @@
         ]
       }
     },
+    "/apis/api.pudans.tolim.cn/v1alpha1/voices/-/mine": {
+      "get": {
+        "description": "List voices owned by the current identity and workspace.",
+        "operationId": "getMyVoices",
+        "responses": {
+          "default": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceProfilePage"
+                }
+              }
+            },
+            "description": "default response"
+          }
+        },
+        "tags": [
+          "CreationVoiceV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/voices/-/public": {
+      "get": {
+        "description": "List active public voices available for reuse.",
+        "operationId": "getPublicVoices",
+        "responses": {
+          "default": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceProfilePage"
+                }
+              }
+            },
+            "description": "default response"
+          }
+        },
+        "tags": [
+          "CreationVoiceV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/voices/-/all": {
+      "get": {
+        "description": "List all voices across the platform for administration.",
+        "operationId": "listAllVoices",
+        "responses": {
+          "default": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceProfilePage"
+                }
+              }
+            },
+            "description": "default response"
+          }
+        },
+        "tags": [
+          "CreationVoiceV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/voices/{name}/view": {
+      "get": {
+        "description": "View a public active voice or a voice owned by the current identity.",
+        "operationId": "viewVoice",
+        "responses": {
+          "default": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceProfile"
+                }
+              }
+            },
+            "description": "default response"
+          }
+        },
+        "tags": [
+          "CreationVoiceV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/voices/-/create": {
+      "post": {
+        "description": "Clone or design a private voice through the configured provider.",
+        "operationId": "createVoice",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoiceProfileCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceProfile"
+                }
+              }
+            },
+            "description": "Created voice"
+          }
+        },
+        "tags": [
+          "CreationVoiceV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/voices/{name}": {
+      "put": {
+        "description": "Update the name and descriptive metadata of an owned active voice.",
+        "operationId": "updateVoice",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoiceProfileUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "default": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceProfile"
+                }
+              }
+            },
+            "description": "default response"
+          }
+        },
+        "tags": [
+          "CreationVoiceV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/voices/{name}/archive": {
+      "post": {
+        "description": "Disable an owned voice without deleting its record.",
+        "operationId": "archiveVoice",
+        "responses": {
+          "default": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceProfile"
+                }
+              }
+            },
+            "description": "default response"
+          }
+        },
+        "tags": [
+          "CreationVoiceV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/voices/{name}/manage": {
+      "put": {
+        "description": "Update a voice across owners for platform administration.",
+        "operationId": "updateManagedVoice",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoiceProfileUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "default": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceProfile"
+                }
+              }
+            },
+            "description": "default response"
+          }
+        },
+        "tags": [
+          "CreationVoiceV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/voices/{name}/manage/archive": {
+      "post": {
+        "description": "Archive any voice for platform administration.",
+        "operationId": "archiveManagedVoice",
+        "responses": {
+          "default": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceProfile"
+                }
+              }
+            },
+            "description": "default response"
+          }
+        },
+        "tags": [
+          "CreationVoiceV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/voices/-/create-system": {
+      "post": {
+        "description": "Register a verified provider voice as a system voice.",
+        "operationId": "createSystemVoice",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoiceProfileSystemCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceProfile"
+                }
+              }
+            },
+            "description": "Created system voice"
+          }
+        },
+        "tags": [
+          "CreationVoiceV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/voices/{name}/publish": {
+      "post": {
+        "description": "Publish an active voice for reuse.",
+        "operationId": "publishVoice",
+        "responses": {
+          "default": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceProfile"
+                }
+              }
+            },
+            "description": "default response"
+          }
+        },
+        "tags": [
+          "CreationVoiceV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/voices/{name}/disable": {
+      "post": {
+        "description": "Disable any voice for platform administration.",
+        "operationId": "disableVoice",
+        "responses": {
+          "default": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceProfile"
+                }
+              }
+            },
+            "description": "default response"
+          }
+        },
+        "tags": [
+          "CreationVoiceV1alpha1"
+        ]
+      }
+    },
     "/apis/api.pudans.tolim.cn/v1alpha1/webhooks": {
       "get": {
         "description": "List Webhook",
@@ -12623,6 +13302,405 @@
           "CreationContentV1alpha1"
         ]
       }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/explore/-/mine": {
+      "get": {
+        "description": "List the creation feed owned by the current identity and workspace.",
+        "operationId": "listMyExploreFeed",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExploreFeed"
+                }
+              }
+            },
+            "description": "Owned creation feed"
+          }
+        },
+        "tags": [
+          "CreationContentV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/works/{name}": {
+      "delete": {
+        "description": "Soft delete a work and remove it from every read path.",
+        "operationId": "deleteWork",
+        "responses": {
+          "204": {
+            "description": "Work deleted"
+          }
+        },
+        "tags": [
+          "CreationContentV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/works/{name}/archive": {
+      "post": {
+        "description": "Archive a work that is not published.",
+        "operationId": "archiveWork",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/Work"
+                }
+              }
+            },
+            "description": "Archived work"
+          }
+        },
+        "tags": [
+          "CreationContentV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/works/{name}/category": {
+      "put": {
+        "description": "Move a work to an active content category.",
+        "operationId": "moveWorkCategory",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContentCategoryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/Work"
+                }
+              }
+            },
+            "description": "Moved work"
+          }
+        },
+        "tags": [
+          "CreationContentV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/templates/-/draft": {
+      "post": {
+        "description": "Create a private AI template draft from an owned generation result.",
+        "operationId": "createTemplateDraft",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TemplateDraftRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/Template"
+                }
+              }
+            },
+            "description": "Template draft"
+          }
+        },
+        "tags": [
+          "CreationContentV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/templates/{name}/submit": {
+      "post": {
+        "description": "Submit an owned template draft for review.",
+        "operationId": "submitTemplate",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/Template"
+                }
+              }
+            },
+            "description": "Submitted template"
+          }
+        },
+        "tags": [
+          "CreationContentV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/templates/{name}/archive": {
+      "post": {
+        "description": "Archive a template that is not published.",
+        "operationId": "archiveTemplate",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/Template"
+                }
+              }
+            },
+            "description": "Archived template"
+          }
+        },
+        "tags": [
+          "CreationContentV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/templates/{name}/category": {
+      "put": {
+        "description": "Move a template to an active content category.",
+        "operationId": "moveTemplateCategory",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContentCategoryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/Template"
+                }
+              }
+            },
+            "description": "Moved template"
+          }
+        },
+        "tags": [
+          "CreationContentV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/templates/-/mine": {
+      "get": {
+        "description": "List templates owned by the current identity with cursor pagination.",
+        "operationId": "listOwnedTemplates",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateFeed"
+                }
+              }
+            },
+            "description": "Owned template feed"
+          }
+        },
+        "tags": [
+          "CreationContentV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/activities/-/create": {
+      "post": {
+        "description": "Create a private draft activity for platform operations.",
+        "operationId": "createActivity",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActivityUpsertRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/Activity"
+                }
+              }
+            },
+            "description": "Activity draft"
+          }
+        },
+        "tags": [
+          "ActivityV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/activities/{name}": {
+      "put": {
+        "description": "Update an activity that is not approved, published or archived.",
+        "operationId": "updateActivity",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActivityUpsertRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/Activity"
+                }
+              }
+            },
+            "description": "Updated activity"
+          }
+        },
+        "tags": [
+          "ActivityV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/activities/{name}/archive": {
+      "post": {
+        "description": "Archive an activity that is not published.",
+        "operationId": "archiveActivity",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/Activity"
+                }
+              }
+            },
+            "description": "Archived activity"
+          }
+        },
+        "tags": [
+          "ActivityV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/activities/{name}/works": {
+      "get": {
+        "description": "List publicly published works approved for a visible activity.",
+        "operationId": "listActivityWorks",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkPage"
+                }
+              }
+            },
+            "description": "Activity works"
+          }
+        },
+        "tags": [
+          "ActivityV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/activities/{name}/submission-queue": {
+      "get": {
+        "description": "List all submissions for an activity for administration.",
+        "operationId": "listActivitySubmissionQueue",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivitySubmissionPage"
+                }
+              }
+            },
+            "description": "Submission queue"
+          }
+        },
+        "tags": [
+          "ActivityV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/activities/{name}/submission-queue/{submissionId}/approve": {
+      "post": {
+        "description": "Approve a submitted activity work.",
+        "operationId": "approveActivitySubmission",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActivitySubmissionReviewRequest"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivitySubmission"
+                }
+              }
+            },
+            "description": "Approved submission"
+          }
+        },
+        "tags": [
+          "ActivityV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/activities/{name}/submission-queue/{submissionId}/reject": {
+      "post": {
+        "description": "Reject a submitted activity work.",
+        "operationId": "rejectActivitySubmission",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActivitySubmissionReviewRequest"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivitySubmission"
+                }
+              }
+            },
+            "description": "Rejected submission"
+          }
+        },
+        "tags": [
+          "ActivityV1alpha1"
+        ]
+      }
     }
   },
   "components": {
@@ -12683,6 +13761,15 @@
             "type": "integer",
             "description": "Indicates total pages.",
             "format": "int64"
+          }
+        }
+      },
+      "SandboxTtlRequest": {
+        "type": "object",
+        "properties": {
+          "ttlSeconds": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -12889,6 +13976,12 @@
       "AiCreationModel": {
         "type": "object",
         "properties": {
+          "adaptationStatus": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string",
             "format": "uuid"
@@ -12905,6 +13998,12 @@
           "logicalName": {
             "type": "string"
           },
+          "mediaTypes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "parameterSchema": {
             "type": "object",
             "additionalProperties": {
@@ -12919,6 +14018,22 @@
                 "type": "object"
               }
             }
+          },
+          "provider": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "supportedModes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "verifiedAt": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -13315,6 +14430,10 @@
           },
           "profile": {
             "type": "string"
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
           },
           "status": {
             "type": "string"
@@ -13849,6 +14968,254 @@
         },
         "description": "Audit volume, outcome, latency and retention counters for the selected range."
       },
+      "AgentProject": {
+        "type": "object",
+        "properties": {
+          "assetIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "ownerId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "workspaceId": {
+            "type": "string"
+          }
+        }
+      },
+      "AgentProjectCreateRequest": {
+        "type": "object",
+        "properties": {
+          "assetIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "description": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "AgentProjectPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentProject"
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "AgentTemplate": {
+        "type": "object",
+        "properties": {
+          "billingMode": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "description": {
+            "type": "string"
+          },
+          "environmentType": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "internalCost": {
+            "type": "number"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "modelSettings": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "name": {
+            "type": "string"
+          },
+          "ownerId": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "sourceRunId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "visibility": {
+            "type": "string"
+          },
+          "workspaceId": {
+            "type": "string"
+          }
+        }
+      },
+      "AgentTemplatePage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentTemplate"
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "AgentTemplateReuseDraft": {
+        "type": "object",
+        "properties": {
+          "billingMode": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "environmentType": {
+            "type": "string"
+          },
+          "internalCost": {
+            "type": "number"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "modelSettings": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "name": {
+            "type": "string"
+          },
+          "ownerId": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "reusedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sourceRunId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sourceTemplateId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sourceVersion": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "visibility": {
+            "type": "string"
+          },
+          "workspaceId": {
+            "type": "string"
+          }
+        }
+      },
+      "AgentTemplateWriteRequest": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "environmentType": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "modelSettings": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "name": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "sourceRunId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "visibility": {
+            "type": "string"
+          }
+        }
+      },
       "AgentRun": {
         "type": "object",
         "properties": {
@@ -13929,6 +15296,133 @@
           }
         },
         "description": "Trace flow count for one step-count bucket."
+      },
+      "AiModelCapability": {
+        "type": "object",
+        "properties": {
+          "adaptationStatus": {
+            "type": "string"
+          },
+          "audioSupported": {
+            "type": "boolean"
+          },
+          "description": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "frameSupported": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "media": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MediaCapability"
+            }
+          },
+          "mediaTypes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "modelId": {
+            "type": "string"
+          },
+          "pricingMode": {
+            "type": "string"
+          },
+          "pricingUnit": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "supportedModes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "verifiedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "MediaCapability": {
+        "type": "object",
+        "properties": {
+          "audioSupported": {
+            "type": "boolean"
+          },
+          "defaults": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object"
+            }
+          },
+          "durationMax": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "durationMin": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "frameSupported": {
+            "type": "boolean"
+          },
+          "limits": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object"
+            }
+          },
+          "mediaType": {
+            "type": "string"
+          },
+          "parameters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object"
+              }
+            }
+          },
+          "referenceMax": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "referenceMin": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "resolutions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "supportedModes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
       },
       "AiModelCatalogItem": {
         "type": "object",
@@ -16824,6 +18318,52 @@
           }
         }
       },
+      "GenerationTaskQuote": {
+        "type": "object",
+        "properties": {
+          "credits": {
+            "type": "number"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "mediaType": {
+            "type": "string"
+          },
+          "modelId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "multiplier": {
+            "type": "number"
+          },
+          "operation": {
+            "type": "string"
+          },
+          "peak": {
+            "type": "boolean"
+          },
+          "pricingMode": {
+            "type": "string"
+          },
+          "pricingRuleId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "units": {
+            "type": "number"
+          },
+          "usage": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            }
+          }
+        }
+      },
       "Navigation": {
         "type": "object",
         "properties": {
@@ -18885,6 +20425,52 @@
           }
         }
       },
+      "DansOverview": {
+        "type": "object",
+        "properties": {
+          "adaptedModels": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "liveSandboxes": {
+            "$ref": "#/components/schemas/SandboxLiveSummary"
+          },
+          "sandboxes": {
+            "$ref": "#/components/schemas/SandboxStatusSummary"
+          }
+        },
+        "description": "DANS platform overview counters for adapted models and sandbox instances."
+      },
+      "SandboxLiveSummary": {
+        "type": "object",
+        "properties": {
+          "running": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "description": "Realtime sandbox provider counters; running is null unless status is OK."
+      },
+      "SandboxStatusSummary": {
+        "type": "object",
+        "properties": {
+          "statuses": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "description": "Sandbox instance totals grouped by lifecycle status."
+      },
       "DashboardOverview": {
         "type": "object",
         "properties": {
@@ -20551,6 +22137,10 @@
           "profile": {
             "type": "string"
           },
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
           "title": {
             "type": "string"
           }
@@ -21301,6 +22891,160 @@
             "items": {
               "$ref": "#/components/schemas/PolicyRule"
             }
+          }
+        }
+      },
+      "VoiceProfile": {
+        "type": "object",
+        "properties": {
+          "consentReference": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "designPrompt": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "name": {
+            "type": "string"
+          },
+          "ownerId": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "providerModelId": {
+            "type": "string"
+          },
+          "providerVoiceId": {
+            "type": "string"
+          },
+          "sourceAssetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "verifiedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "visibility": {
+            "type": "string"
+          },
+          "workspaceId": {
+            "type": "string"
+          }
+        }
+      },
+      "VoiceProfileCreateRequest": {
+        "type": "object",
+        "properties": {
+          "consentReference": {
+            "type": "string"
+          },
+          "designPrompt": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "name": {
+            "type": "string"
+          },
+          "sourceAssetId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "VoiceProfilePage": {
+        "type": "object",
+        "properties": {
+          "emptyState": {
+            "type": "string"
+          },
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VoiceProfile"
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "nextCursor": {
+            "type": "string"
+          }
+        }
+      },
+      "VoiceProfileSystemCreateRequest": {
+        "type": "object",
+        "properties": {
+          "consentReference": {
+            "type": "string"
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "name": {
+            "type": "string"
+          },
+          "providerModelId": {
+            "type": "string"
+          },
+          "providerVoiceId": {
+            "type": "string"
+          },
+          "visibility": {
+            "type": "string"
+          }
+        }
+      },
+      "VoiceProfileUpdateRequest": {
+        "type": "object",
+        "properties": {
+          "consentReference": {
+            "type": "string"
+          },
+          "designPrompt": {
+            "type": "string"
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "name": {
+            "type": "string"
           }
         }
       },
@@ -23611,6 +25355,296 @@
           },
           "used": {
             "type": "number"
+          }
+        }
+      },
+      "ContentCategoryRequest": {
+        "type": "object",
+        "properties": {
+          "categoryKey": {
+            "type": "string"
+          }
+        }
+      },
+      "TemplateDraftRequest": {
+        "type": "object",
+        "properties": {
+          "generationTaskId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "resultAssetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "parameterSchema": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object"
+            }
+          },
+          "categoryKey": {
+            "type": "string"
+          }
+        }
+      },
+      "TemplateFeed": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Template"
+            }
+          },
+          "nextCursor": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "emptyState": {
+            "type": "string"
+          },
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ActivityUpsertRequest": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "categoryKey": {
+            "type": "string"
+          },
+          "rules": {
+            "type": "string"
+          },
+          "coverAssetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "templateId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "official": {
+            "type": "boolean"
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ActivitySubmission": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "activityId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "workId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ownerId": {
+            "type": "string"
+          },
+          "workspaceId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "reviewNote": {
+            "type": "string"
+          },
+          "submittedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reviewedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ActivitySubmissionPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActivitySubmission"
+            }
+          },
+          "nextCursor": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "emptyState": {
+            "type": "string"
+          }
+        }
+      },
+      "ActivitySubmissionReviewRequest": {
+        "type": "object",
+        "properties": {
+          "reviewNote": {
+            "type": "string"
+          }
+        }
+      },
+      "WorkPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Work"
+            }
+          },
+          "nextCursor": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "emptyState": {
+            "type": "string"
+          },
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ExploreItem": {
+        "type": "object",
+        "properties": {
+          "assetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "workId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "authorName": {
+            "type": "string"
+          },
+          "playbackUrl": {
+            "type": "string"
+          },
+          "thumbnailUrl": {
+            "type": "string"
+          },
+          "width": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "height": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "durationMs": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "modelId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "model": {
+            "type": "string"
+          },
+          "aspectRatio": {
+            "type": "string"
+          },
+          "resolution": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ExploreFeed": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExploreItem"
+            }
+          },
+          "nextCursor": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "emptyState": {
+            "type": "string"
+          },
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       }
