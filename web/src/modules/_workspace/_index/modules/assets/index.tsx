@@ -33,12 +33,12 @@ const TAB_ICONS = {
 } as const;
 
 const TAB_DESCRIPTIONS: Record<LibraryTab, string> = {
-    images: "查看系统自动归档的图片，把它们变成下一次创作的参考。",
-    videos: "浏览系统自动归档的视频，继续复盘或用于后续创作。",
-    chats: "保留重要对话，随时回到上一次创作上下文。",
-    assets: "集中管理音频、文档与其他文件，供 DANS、创作和 Agent 调用。",
-    memories: "沉淀偏好、事实与项目背景，让 DANS 越来越懂你。",
-    subjects: "维护角色、商品、场景和风格主体，让跨作品保持一致。",
+    images: "查看当前工作区的图片资产，支持搜索、打开原文件或回到生成记录。",
+    videos: "查看当前工作区的视频资产，支持播放、搜索或回到生成记录。",
+    chats: "查看最近的 DANS 与创作会话，继续之前的对话。",
+    assets: "管理音频、文档与其他文件，可通过原文件链接访问。",
+    memories: "查看 DANS 在当前工作区保存的记忆与置信度信息。",
+    subjects: "查看当前工作区中的角色、商品、场景与风格主体。",
 };
 
 function isLibraryTab(value: string): value is LibraryTab {
@@ -73,7 +73,7 @@ export function AssetsView() {
                         </div>
                         <div className={styles.archivePolicy}>
                             <span className={styles.archiveDot} />
-                            <span>内容由系统自动生成并归档</span>
+                            <span>展示当前身份与工作区的数据</span>
                         </div>
                     </header>
 

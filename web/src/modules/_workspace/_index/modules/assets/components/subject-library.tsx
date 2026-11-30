@@ -2,109 +2,318 @@
 
 import { useState } from "react";
 
-import {
-    CartIcon,
-    MapCollectionIcon,
-    PaletteIcon,
-    SearchErrorIcon,
-    UserAvatarIcon,
-    UsercaseIcon,
-} from "tdesign-icons-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { AddIcon, SearchErrorIcon, UsercaseIcon } from "tdesign-icons-react";
+import { Button } from "tdesign-react";
 
+import { confirmGlobalDialog } from "@/components/ui";
+import { useMessagePrompt } from "@/hooks/ui/use-message-prompt";
+import { consoleErrorMessage } from "@/modules/_workspace/_console/composables/_errors";
+import { formatCount } from "@/modules/_workspace/_console/composables/_format";
+
+import {
+    ASSET_LIBRARY_QUERY_ROOT,
+    type WorkspaceSubject,
+    createWorkspaceSubject,
+    deleteWorkspaceSubject,
+    subjectKindLabel,
+    updateWorkspaceSubject,
+} from "../composables/_library-data";
+import { useWorkspaceSubjectsQuery } from "../composables/_library-queries";
 import styles from "../styles/assets-view.module.css";
-import { LibraryChoiceCard } from "./library-choice-card";
 import { LibraryEmptyState } from "./library-empty-state";
 import { LibraryHeader } from "./library-header";
-import { LibraryToolbar } from "./library-toolbar";
+import { LibraryInlineError, LibraryLoadingState, LibraryPagination } from "./library-state";
+import { type LibraryFilterOption, LibraryToolbar } from "./library-toolbar";
+import { SubjectCard } from "./subject-card";
+import { SubjectCreateDialog } from "./subject-create-dialog";
 
-const SUBJECT_FILTERS = ["全部", "角色", "商品", "场景", "风格"] as const;
+const SUBJECT_KINDS = ["character", "product", "scene", "style"] as const;
 
-type SubjectFilter = (typeof SUBJECT_FILTERS)[number];
+type SubjectKind = (typeof SUBJECT_KINDS)[number];
+type SubjectKindFilter = SubjectKind | "all";
 
-const SUBJECT_TYPES = [
-    {
-        description: "锁定人物外观、服饰与气质",
-        icon: <UserAvatarIcon size={20} />,
-        label: "角色",
-        tone: "brand" as const,
-    },
-    {
-        description: "保持商品造型、材质与包装一致",
-        icon: <CartIcon size={20} />,
-        label: "商品",
-        tone: "warm" as const,
-    },
-    {
-        description: "复用空间、环境与光线氛围",
-        icon: <MapCollectionIcon size={20} />,
-        label: "场景",
-        tone: "green" as const,
-    },
-    {
-        description: "统一色彩、构图与镜头语言",
-        icon: <PaletteIcon size={20} />,
-        label: "风格",
-        tone: "violet" as const,
-    },
+const SUBJECT_KIND_OPTIONS: readonly LibraryFilterOption[] = [
+    { label: "全部", value: "all" },
+    ...SUBJECT_KINDS.map((kind) => ({ label: subjectKindLabel(kind), value: kind })),
 ];
 
 export function SubjectLibrary() {
-    const [activeFilter, setActiveFilter] = useState<SubjectFilter>(SUBJECT_FILTERS[0]);
+    const prompt = useMessagePrompt();
+    const queryClient = useQueryClient();
+    const [kind, setKind] = useState<SubjectKindFilter>("all");
     const [keyword, setKeyword] = useState("");
-    const filtered = activeFilter !== SUBJECT_FILTERS[0] || keyword.trim().length > 0;
+    const [createOpen, setCreateOpen] = useState(false);
+    const [editingSubject, setEditingSubject] = useState<WorkspaceSubject | null>(null);
+    const subjectsQuery = useWorkspaceSubjectsQuery();
+    const subjects = subjectsQuery.data?.pages.flatMap((page) => page.items) ?? [];
+    const needle = keyword.trim().toLowerCase();
+    const matchedSubjects = subjects.filter(
+        (subject) =>
+            (kind === "all" || subject.kind === kind) && (needle.length === 0 || subjectMatches(subject, needle)),
+    );
+    const filtered = kind !== "all" || needle.length > 0;
+    const errorMessage = subjectsQuery.isError
+        ? consoleErrorMessage(subjectsQuery.error, "主体加载失败，请稍后重试。")
+        : null;
     const resetFilters = () => {
-        setActiveFilter(SUBJECT_FILTERS[0]);
+        setKind("all");
         setKeyword("");
+    };
+    const refreshSubjects = async () => {
+        await queryClient.invalidateQueries({ queryKey: ASSET_LIBRARY_QUERY_ROOT });
+    };
+    const createSubject = async (input: {
+        description: string;
+        kind: string;
+        name: string;
+        referenceImages: string[];
+    }): Promise<boolean> => {
+        try {
+            await createWorkspaceSubject({
+                description: input.description,
+                kind: input.kind,
+                metadata: subjectMetadata(input.referenceImages),
+                name: input.name,
+                visibility: "private",
+            });
+            await refreshSubjects();
+            setKind("all");
+            setKeyword("");
+            prompt.success({ content: "主体已创建。" });
+            return true;
+        } catch (error) {
+            prompt.error({ content: consoleErrorMessage(error, "创建主体失败，请稍后重试。") });
+            return false;
+        }
+    };
+    const updateSubject = async (input: {
+        description: string;
+        kind: string;
+        name: string;
+        referenceImages: string[];
+    }): Promise<boolean> => {
+        if (!editingSubject) {
+            return false;
+        }
+
+        try {
+            await updateWorkspaceSubject(editingSubject.id, {
+                description: input.description,
+                kind: input.kind,
+                metadata: subjectMetadata(input.referenceImages, editingSubject.metadata),
+                name: input.name,
+                tags: editingSubject.tags ?? [],
+                visibility: editingSubject.visibility === "public" ? "public" : "private",
+            });
+            await refreshSubjects();
+            prompt.success({ content: "主体信息已更新。" });
+            return true;
+        } catch (error) {
+            prompt.error({ content: consoleErrorMessage(error, "更新主体失败，请稍后重试。") });
+            return false;
+        }
+    };
+    const deleteSubject = async (subject: WorkspaceSubject) => {
+        try {
+            await deleteWorkspaceSubject(subject.id);
+            await refreshSubjects();
+            if (editingSubject?.id === subject.id) {
+                setEditingSubject(null);
+            }
+            prompt.success({ content: "主体已删除。" });
+        } catch (error) {
+            prompt.error({ content: consoleErrorMessage(error, "删除主体失败，请稍后重试。") });
+        }
+    };
+    const confirmDeleteSubject = (subject: WorkspaceSubject) => {
+        confirmGlobalDialog({
+            confirmText: "删除",
+            content: `删除「${subject.name?.trim() || "未命名主体"}」后将无法恢复。`,
+            danger: true,
+            onConfirm: () => void deleteSubject(subject),
+            title: "删除主体",
+        });
+    };
+    const quoteSubject = async (subject: WorkspaceSubject) => {
+        const title = subject.name?.trim() || "未命名主体";
+
+        try {
+            await copyText(`@${title}`);
+            prompt.success({ content: `已复制 @${title}，可在 DANS 中使用` });
+        } catch {
+            prompt.error({ content: "复制主体引用失败，请重试。" });
+        }
     };
 
     return (
         <section aria-labelledby="subject-library-title" className={styles.library}>
             <LibraryHeader
-                description="DANS 会从创作与对话中自动识别可复用的角色、商品、场景与风格。"
+                actions={
+                    <Button
+                        icon={<AddIcon />}
+                        onClick={() => {
+                            setEditingSubject(null);
+                            setCreateOpen(true);
+                        }}
+                        size="small"
+                        theme="primary"
+                    >
+                        新建主体
+                    </Button>
+                }
+                description="查看当前工作区中的角色、商品、场景与风格主体。"
                 icon={<UsercaseIcon size={20} />}
                 id="subject-library-title"
-                pendingLabel="主体接口待接入"
+                meta={subjectsQuery.data ? `已加载 ${formatCount(subjects.length)} 个` : undefined}
                 title="主体库"
                 tone="brand"
             />
 
             <LibraryToolbar
-                filterLabel="主体类型"
-                filterOptions={SUBJECT_FILTERS}
-                filterValue={activeFilter}
+                filterGroups={[
+                    {
+                        label: "主体类型",
+                        onChange: (value) => setKind(value as SubjectKindFilter),
+                        options: SUBJECT_KIND_OPTIONS,
+                        value: kind,
+                    },
+                ]}
                 keyword={keyword}
-                onFilterChange={setActiveFilter}
                 onKeywordChange={setKeyword}
-                searchPlaceholder="搜索主体名称"
+                searchPlaceholder="搜索主体名称、描述或标签"
             />
 
-            {filtered ? (
+            {errorMessage && subjects.length === 0 ? (
                 <LibraryEmptyState
-                    actionLabel="清空筛选"
-                    description="当前分类或关键词下还没有主体，清空筛选后可以重新查看。"
+                    actionLabel="重试"
+                    alert
+                    description={errorMessage}
                     icon={<SearchErrorIcon size={28} />}
-                    onAction={resetFilters}
-                    title="没有找到匹配的主体"
+                    onAction={() => void subjectsQuery.refetch()}
+                    title="主体加载失败"
+                />
+            ) : subjectsQuery.isPending ? (
+                <LibraryLoadingState label="正在加载主体" />
+            ) : subjects.length === 0 ? (
+                <LibraryEmptyState
+                    actionLabel={filtered ? "清空筛选" : undefined}
+                    dashed
+                    description={
+                        filtered
+                            ? "当前类型或关键词下还没有主体，清空筛选后再看看。"
+                            : "当前工作区中的角色、商品、场景与风格主体会显示在这里。"
+                    }
+                    icon={filtered ? <SearchErrorIcon size={28} /> : <UsercaseIcon size={30} />}
+                    onAction={filtered ? resetFilters : undefined}
+                    title={filtered ? "没有找到匹配的主体" : "还没有主体"}
                 />
             ) : (
-                <LibraryEmptyState
-                    description="系统会从生成结果中提取稳定的人物、商品、场景与风格，并自动建立主体档案。"
-                    icon={<UsercaseIcon size={30} />}
-                    title="主体会自动沉淀在这里"
-                >
-                    <div aria-label="主体类型" className={styles.choiceGrid}>
-                        {SUBJECT_TYPES.map((type) => (
-                            <LibraryChoiceCard
-                                description={type.description}
-                                icon={type.icon}
-                                key={type.label}
-                                label={type.label}
-                                tone={type.tone}
+                <>
+                    {errorMessage ? (
+                        <LibraryInlineError
+                            message={errorMessage}
+                            onRetry={() => void subjectsQuery.refetch()}
+                            retrying={subjectsQuery.isFetching}
+                        />
+                    ) : null}
+                    <p className={styles.listHint}>筛选与搜索只作用于已加载的主体，加载更多后可覆盖更多记录。</p>
+                    {matchedSubjects.length === 0 ? (
+                        <>
+                            <LibraryEmptyState
+                                actionLabel="清空筛选"
+                                description="当前类型或关键词下还没有主体，清空筛选后再看看。"
+                                icon={<SearchErrorIcon size={28} />}
+                                onAction={resetFilters}
+                                title="没有找到匹配的主体"
                             />
-                        ))}
-                    </div>
-                </LibraryEmptyState>
+                            {subjectsQuery.hasNextPage ? (
+                                <LibraryPagination
+                                    hasNextPage
+                                    loading={subjectsQuery.isFetchingNextPage}
+                                    onLoadMore={() => void subjectsQuery.fetchNextPage()}
+                                />
+                            ) : null}
+                        </>
+                    ) : (
+                        <>
+                            <div className={styles.subjectGrid}>
+                                {matchedSubjects.map((subject) => (
+                                    <SubjectCard
+                                        key={subject.id}
+                                        onDelete={confirmDeleteSubject}
+                                        onEdit={setEditingSubject}
+                                        onQuote={(item) => void quoteSubject(item)}
+                                        subject={subject}
+                                    />
+                                ))}
+                            </div>
+                            <LibraryPagination
+                                hasNextPage={subjectsQuery.hasNextPage}
+                                loading={subjectsQuery.isFetchingNextPage}
+                                onLoadMore={() => void subjectsQuery.fetchNextPage()}
+                            />
+                        </>
+                    )}
+                </>
             )}
+            {createOpen ? (
+                <SubjectCreateDialog key="new-subject" onClose={() => setCreateOpen(false)} onSubmit={createSubject} />
+            ) : null}
+            {editingSubject ? (
+                <SubjectCreateDialog
+                    key={editingSubject.id}
+                    onClose={() => setEditingSubject(null)}
+                    onSubmit={updateSubject}
+                    subject={editingSubject}
+                />
+            ) : null}
         </section>
     );
+}
+
+function subjectMetadata(referenceImages: string[], base?: Record<string, unknown>): Record<string, unknown> {
+    const metadata = { ...(base ?? {}) };
+
+    delete metadata.avatarUrl;
+    delete metadata.referenceImages;
+    metadata.referenceImages = referenceImages;
+
+    if (referenceImages[0]) {
+        metadata.avatarUrl = referenceImages[0];
+    }
+
+    return metadata;
+}
+
+function subjectMatches(subject: WorkspaceSubject, keyword: string): boolean {
+    return [subject.name, subject.description, ...(subject.tags ?? [])].some((value) =>
+        value ? value.toLowerCase().includes(keyword) : false,
+    );
+}
+
+async function copyText(text: string): Promise<void> {
+    if (navigator.clipboard?.writeText) {
+        try {
+            await navigator.clipboard.writeText(text);
+            return;
+        } catch {
+            // 权限受限时回落到选区复制
+        }
+    }
+
+    const textarea = document.createElement("textarea");
+
+    textarea.value = text;
+    textarea.style.position = "fixed";
+    textarea.style.opacity = "0";
+    document.body.append(textarea);
+    textarea.select();
+    const copied = document.execCommand("copy");
+
+    textarea.remove();
+
+    if (!copied) {
+        throw new Error("复制失败。");
+    }
 }

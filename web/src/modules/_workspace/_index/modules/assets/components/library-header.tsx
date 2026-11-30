@@ -4,15 +4,16 @@ import { LIBRARY_TONE_CLASS, type LibraryTone } from "../composables/_library-to
 import styles from "../styles/assets-view.module.css";
 
 type LibraryHeaderProps = {
+    actions?: ReactNode;
     description: string;
     icon: ReactNode;
     id: string;
-    pendingLabel: string;
+    meta?: ReactNode;
     title: string;
     tone: LibraryTone;
 };
 
-export function LibraryHeader({ description, icon, id, pendingLabel, title, tone }: LibraryHeaderProps) {
+export function LibraryHeader({ actions, description, icon, id, meta, title, tone }: LibraryHeaderProps) {
     return (
         <div className={styles.libraryHeading}>
             <span className={`${styles.libraryHeadingIcon} ${LIBRARY_TONE_CLASS[tone]}`} aria-hidden>
@@ -22,7 +23,10 @@ export function LibraryHeader({ description, icon, id, pendingLabel, title, tone
                 <h2 id={id}>{title}</h2>
                 <p>{description}</p>
             </div>
-            <span className={styles.pendingBadge}>{pendingLabel}</span>
+            <div className={styles.libraryHeadingAside}>
+                {meta ? <span className={styles.metaText}>{meta}</span> : null}
+                {actions ? <div className={styles.libraryHeadingActions}>{actions}</div> : null}
+            </div>
         </div>
     );
 }
