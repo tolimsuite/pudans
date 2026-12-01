@@ -1,5 +1,92 @@
 services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: pudans
+      POSTGRES_USER: pudans
+      POSTGRES_PASSWORD: pudans
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pudans -d pudans"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 5s
+    restart: unless-stopped
+
   api:
-    build: .
-    expose:
-      - "8090"
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      PUDANS_DB_URL: "r2dbc:postgresql://postgres:5432/pudans"
+      PUDANS_DB_USERNAME: pudans
+      PUDANS_DB_PASSWORD: pudans
+      PUDANS_REDIS_HOST: redis
+      PUDANS_REDIS_PORT: "6379"
+      PUDANS_WORK_DIR: /data/pudans
+      PUDANS_WEBHOOK_KEYSTORE_PASSWORD: "${PUDANS_WEBHOOK_KEYSTORE_PASSWORD:?set PUDANS_WEBHOOK_KEYSTORE_PASSWORD, for example with openssl rand -hex 32}"
+      WEBAUTHN_RP_ID: localhost
+      WEBAUTHN_ORIGINS: "http://localhost:3000,http://localhost:8090"
+    volumes:
+      - pudans-data:/data/pudans
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8090/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 120s
+    ports:
+      - "8090:8090"
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+      args:
+        PUDANS_API_ORIGIN: http://api:8090
+    environment:
+      PUDANS_API_ORIGIN: http://api:8090
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/sign-in').then((response) => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    ports:
+      - "3000:3000"
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  redis-data:
+  pudans-data:

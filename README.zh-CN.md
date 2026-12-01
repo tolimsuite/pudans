@@ -45,22 +45,27 @@ Pudans 是一个企业身份与权限管理平台。
 浏览器
    │
    ▼
-┌──────────────────────────────────────────┐
-│ Pudans appkernel (Spring Boot / WebFlux) │
-│ 身份 · RBAC · 工作区 · 审计              │
-│ 扩展资源 · 风险规则                      │
-└──────────────────────────────────────────┘
-       │                          │
-       ▼                          ▼
-   PostgreSQL                    Redis
+┌──────────────────────────────────────┐
+│ Pudans web (Next.js standalone, 3000)│
+└──────────────────┬───────────────────┘
+                   │ /apis、/login、/setup
+                   ▼
+┌──────────────────────────────────────┐
+│ Pudans appkernel (Spring Boot, 8090) │
+│ 身份 · RBAC · 工作区 · 审计          │
+│ 扩展资源 · 风险规则                  │
+└───────────┬──────────────┬───────────┘
+            ▼              ▼
+        PostgreSQL       Redis
 ```
 
-后端负责身份、权限决策、扩展资源协调、审计与风险规则，并通过 HTTP 对外提供接口。
+Web 控制台将接口与认证路径代理到后端。后端负责身份、权限决策、扩展资源协调、审计与风险规则，并通过 HTTP 对外提供接口。
 
 ## 仓库结构
 
 | 路径 | 用途 |
 | --- | --- |
+| `web/` | Next.js 控制台（Docker 中使用 standalone 生产构建） |
 | `appkernel/` | 后端核心：身份、权限、扩展机制与 HTTP 接口 |
 | `appkernel/src/main/resources/extensions/` | 角色、权限、工作区、菜单的 YAML 配置源 |
 | `api-docs/` | OpenAPI 聚合与校验 |
@@ -69,45 +74,58 @@ Pudans 是一个企业身份与权限管理平台。
 
 ## 快速开始
 
-### 环境要求
+### 使用 Docker Compose 启动完整服务
 
-- JDK 25
-- 可访问的 PostgreSQL 与 Redis
-- Docker（可选，便于启动依赖服务）
+环境要求：Docker 与 Compose。
 
-Gradle 构建会打包后端 jar。
+```bash
+[ -f .env ] || printf 'PUDANS_WEBHOOK_KEYSTORE_PASSWORD=%s\n' "$(openssl rand -hex 32)" > .env
+docker compose up --build
+```
 
-### 1. 启动 PostgreSQL 与 Redis
+`.env` 只需创建一次，Compose 会自动读取。`PUDANS_WEBHOOK_KEYSTORE_PASSWORD` 需与 `pudans-data` 卷一同保留；修改后已加密的 Webhook 密钥将无法解密。
+
+| 服务 | 地址 |
+| --- | --- |
+| Web 控制台 | <http://localhost:3000> |
+| API | <http://localhost:8090> |
+| API 健康检查 | <http://localhost:8090/actuator/health> |
+
+首次运行时打开 <http://localhost:3000/setup> 创建超级管理员。Pudans 不提供默认凭据，也不包含演示数据。初始化完成前，`/` 也会展示同一个初始化表单。
+
+Compose 使用以下命名卷保存状态：
+
+- `postgres-data`：PostgreSQL 数据目录
+- `redis-data`：Redis AOF 文件
+- `pudans-data`：后端工作目录（`/data/pudans`），包含日志、密钥与运行时文件
+
+`docker compose down` 保留这些卷；`docker compose down -v` 会删除它们。
+
+Web 镜像在构建时会把 `PUDANS_API_ORIGIN=http://api:8090` 写入 Next.js rewrites，Compose 也会在运行时设置同一个值供服务端接口调用使用。
+
+### 从源码运行
+
+环境要求：JDK 25、Node.js 24、可访问的 PostgreSQL 与 Redis。
 
 ```bash
 docker run -d --name pudans-pgsql \
   -e POSTGRES_DB=pudans \
   -e POSTGRES_USER=pudans \
   -e POSTGRES_PASSWORD=pudans \
-  -p 5432:5432 postgres:latest
+  -p 5432:5432 postgres:17-alpine
+
+docker run -d --name pudans-redis -p 6379:6379 redis:7-alpine
 ```
 
 ```bash
-docker run -d --name pudans-redis -p 6379:6379 redis:latest
+export PUDANS_WEBHOOK_KEYSTORE_PASSWORD="$(openssl rand -hex 32)"  # 后续启动沿用该值
+./gradlew :appkernel:bootRun
+cd web
+npm ci
+npm run dev
 ```
 
 默认配置与 `appkernel/src/main/resources/application.yaml` 一致。如果依赖服务使用其他地址，请通过下表中的环境变量覆盖。
-
-### 2. 启动 Pudans
-
-```bash
-./gradlew :appkernel:bootRun
-```
-
-后端在 <http://localhost:8090> 启动，创建或更新 PostgreSQL 表结构，并协调扩展资源。
-
-### 3. 容器部署（可选）
-
-```bash
-docker compose up --build
-```
-
-`api` 服务在 `8090` 端口暴露后端。
 
 ## 配置
 
@@ -126,6 +144,8 @@ docker compose up --build
 | `PUDANS_REDIS_PASSWORD` | 空 | Redis 密码 |
 | `PUDANS_REDIS_DATABASE` | `0` | Redis 数据库 |
 | `PUDANS_WORK_DIR` | `~/.pudans` | 日志与运行时工作目录 |
+| `PUDANS_WEBHOOK_KEYSTORE_PASSWORD` | 必填 | 保护工作目录中 Webhook 密钥库的密码 |
+| `PUDANS_API_ORIGIN` | `http://localhost:8090` | Next.js rewrites 与服务端接口调用使用的后端地址 |
 | `FEISHU_ENABLED` | `false` | 是否启用飞书登录与资料同步 |
 | `FEISHU_APP_ID` / `FEISHU_APP_SECRET` | 空 | 飞书 OAuth 凭据 |
 | `FEISHU_REDIRECT_URI` | `{baseUrl}/apis/api.pudans.tolim.cn/v1alpha1/oauth2/callback/feishu` | 飞书回调地址 |

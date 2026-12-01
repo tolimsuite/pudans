@@ -11,6 +11,7 @@ const localDevOrigins = Object.values(networkInterfaces())
     .map((entry) => entry.address);
 
 const nextConfig: NextConfig = {
+    output: "standalone",
     allowedDevOrigins: ["127.0.0.1", "localhost", ...localDevOrigins],
     transpilePackages: ["@pudans-dev/api-client"],
     async rewrites() {
