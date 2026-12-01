@@ -88,6 +88,26 @@ public class AssetRepository {
             LIMIT 1
             """;
 
+    private static final String RENAME_OWNED_SQL = """
+            UPDATE assets
+            SET name = :name, updated_at = :updatedAt
+            WHERE id = :id AND owner_id = :ownerId AND workspace_id = :workspaceId
+                AND status = :activeStatus
+            RETURNING id, owner_id, workspace_id, kind, source, storage_file_id,
+                generation_task_id, parent_asset_id, name, description, prompt,
+                settings_jsonb::text AS settings_json, content_type, size, width, height,
+                duration_ms, tags_jsonb::text AS tags_json, metadata_jsonb::text AS metadata_json,
+                status, created_at, updated_at
+            """;
+
+    private static final String SOFT_DELETE_OWNED_SQL = """
+            UPDATE assets
+            SET status = :deletedStatus, updated_at = :deletedAt
+            WHERE id = :id AND owner_id = :ownerId AND workspace_id = :workspaceId
+                AND status = :activeStatus
+            RETURNING id
+            """;
+
     private static final String LIST_SQL = """
             SELECT id, owner_id, workspace_id, kind, source, storage_file_id,
                 generation_task_id, parent_asset_id, name, description, prompt,
@@ -348,6 +368,34 @@ public class AssetRepository {
                 .bind("activeStatus", CreationValues.ASSET_STATUS_ACTIVE);
         spec = bindNullable(spec, "generationTaskId", generationTaskId, UUID.class);
         return spec.map((row, metadata) -> map(row)).one();
+    }
+
+    public Mono<Asset> renameOwned(
+            UUID id, RequestIdentity identity, String name, Instant updatedAt) {
+        return databaseClient
+                .sql(RENAME_OWNED_SQL)
+                .bind("id", id)
+                .bind("ownerId", identity.ownerId())
+                .bind("workspaceId", identity.workspaceId())
+                .bind("name", name)
+                .bind("updatedAt", CreationRows.offset(updatedAt))
+                .bind("activeStatus", CreationValues.ASSET_STATUS_ACTIVE)
+                .map((row, metadata) -> map(row))
+                .one();
+    }
+
+    public Mono<Boolean> softDeleteOwned(UUID id, RequestIdentity identity, Instant deletedAt) {
+        return databaseClient
+                .sql(SOFT_DELETE_OWNED_SQL)
+                .bind("id", id)
+                .bind("ownerId", identity.ownerId())
+                .bind("workspaceId", identity.workspaceId())
+                .bind("deletedStatus", CreationValues.ASSET_STATUS_DELETED)
+                .bind("deletedAt", CreationRows.offset(deletedAt))
+                .bind("activeStatus", CreationValues.ASSET_STATUS_ACTIVE)
+                .map((row, metadata) -> true)
+                .one()
+                .defaultIfEmpty(false);
     }
 
     public Mono<List<Asset>> list(

@@ -13,6 +13,7 @@ import cn.tolim.pudans.contract.creation.Asset;
 import cn.tolim.pudans.contract.creation.CreationValues;
 import cn.tolim.pudans.contract.creation.GenerationTask;
 import cn.tolim.pudans.contract.creation.dto.AssetRegisterRequest;
+import cn.tolim.pudans.contract.creation.dto.AssetUpdateRequest;
 import cn.tolim.pudans.contract.storage.StorageFile;
 import cn.tolim.pudans.contract.storage.StorageFileState;
 import cn.tolim.pudans.core.storage.StorageTransfer;
@@ -77,6 +78,64 @@ class AssetsTest {
                     assertThat(page.emptyState()).isNull();
                 })
                 .verifyComplete();
+    }
+
+    @Test
+    void renamesAnOwnedAssetWithATrimmedName() {
+        var id = UUID.randomUUID();
+        var existing = asset(id, "alice", "workspace-a", null, null, NOW);
+        when(assets.renameOwned(id, ALICE, "renamed", NOW)).thenReturn(Mono.just(existing));
+
+        StepVerifier.create(service.rename(ALICE, id, new AssetUpdateRequest("  renamed  ")))
+                .assertNext(asset -> assertThat(asset.id()).isEqualTo(id))
+                .verifyComplete();
+
+        verify(assets).renameOwned(id, ALICE, "renamed", NOW);
+    }
+
+    @Test
+    void rejectsABlankAssetNameBeforeTouchingTheRepository() {
+        StepVerifier.create(service.rename(ALICE, UUID.randomUUID(), new AssetUpdateRequest("  ")))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api ->
+                                assertThat(api.getCode()).isEqualTo("asset-name-required")))
+                .verify();
+
+        verifyNoInteractions(assets);
+    }
+
+    @Test
+    void rejectsAnAssetNameLongerThanTheColumnLimit() {
+        StepVerifier.create(service.rename(
+                        ALICE, UUID.randomUUID(), new AssetUpdateRequest("a".repeat(513))))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api ->
+                                assertThat(api.getCode()).isEqualTo("asset-name-too-long")))
+                .verify();
+
+        verifyNoInteractions(assets);
+    }
+
+    @Test
+    void deletesAnOwnedAsset() {
+        var id = UUID.randomUUID();
+        when(assets.softDeleteOwned(id, ALICE, NOW)).thenReturn(Mono.just(true));
+
+        StepVerifier.create(service.delete(ALICE, id)).verifyComplete();
+
+        verify(assets).softDeleteOwned(id, ALICE, NOW);
+    }
+
+    @Test
+    void reportsAMissingAssetWhenDeleteFindsNoActiveRow() {
+        var id = UUID.randomUUID();
+        when(assets.softDeleteOwned(id, ALICE, NOW)).thenReturn(Mono.just(false));
+
+        StepVerifier.create(service.delete(ALICE, id))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api ->
+                                assertThat(api.getCode()).isEqualTo("asset-not-found")))
+                .verify();
     }
 
     @Test

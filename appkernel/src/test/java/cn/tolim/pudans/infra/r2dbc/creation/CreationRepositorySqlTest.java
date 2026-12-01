@@ -95,6 +95,17 @@ class CreationRepositorySqlTest {
         assertSql(() -> repository.findOwned(id, IDENTITY), ASSET_JSON_ALIASES);
         assertSql(() -> repository.findById(id), ASSET_JSON_ALIASES);
         assertSql(() -> repository.findByStorageFile("file-1", null, IDENTITY), ASSET_JSON_ALIASES);
+        assertSql(
+                () -> repository.renameOwned(id, IDENTITY, "renamed", NOW),
+                ASSET_JSON_ALIASES);
+        assertThat(queries.getLast())
+                .contains("UPDATE assets", "SET name = :name", "status = :activeStatus");
+        assertSql(
+                () -> repository.softDeleteOwned(id, IDENTITY, NOW),
+                "UPDATE assets",
+                "SET status = :deletedStatus",
+                "status = :activeStatus",
+                "RETURNING id");
         assertSql(() -> repository.list(IDENTITY, null, null, null, null, 20), ASSET_JSON_ALIASES);
     }
 

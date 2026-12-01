@@ -16,6 +16,7 @@ import cn.tolim.pudans.contract.creation.dto.AssetFacets;
 import cn.tolim.pudans.contract.creation.dto.AssetPage;
 import cn.tolim.pudans.contract.creation.dto.AssetRegisterRequest;
 import cn.tolim.pudans.contract.creation.dto.AssetReuseDraft;
+import cn.tolim.pudans.contract.creation.dto.AssetUpdateRequest;
 import cn.tolim.pudans.core.creation.archive.AssetCatalog;
 import cn.tolim.pudans.core.creation.archive.Assets;
 import cn.tolim.pudans.infra.utils.ReactiveRequestIdentity;
@@ -183,6 +184,51 @@ class AssetEndpointTest {
                 .isEqualTo(assetId.toString())
                 .jsonPath("$.storageFileId")
                 .isEqualTo("file-1");
+    }
+
+    @Test
+    void updatesAnAssetNameAndRecordsAnAudit() {
+        var assetId = UUID.randomUUID();
+        var asset = asset(assetId);
+        var request = new AssetUpdateRequest("renamed");
+        when(identity.resolve(any())).thenReturn(Mono.just(ALICE));
+        when(assets.rename(ALICE, assetId, request)).thenReturn(Mono.just(asset));
+        when(audits.record(any(), eq("UPDATE_ASSET"), eq("Asset"), eq(assetId.toString()), anyMap()))
+                .thenReturn(Mono.empty());
+
+        client.patch()
+                .uri("/assets/{id}", assetId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(request)
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .jsonPath("$.id")
+                .isEqualTo(assetId.toString());
+
+        verify(assets).rename(ALICE, assetId, request);
+        verify(audits).record(
+                any(), eq("UPDATE_ASSET"), eq("Asset"), eq(assetId.toString()), anyMap());
+    }
+
+    @Test
+    void deletesAnAssetAndRecordsAnAudit() {
+        var assetId = UUID.randomUUID();
+        when(identity.resolve(any())).thenReturn(Mono.just(ALICE));
+        when(assets.delete(ALICE, assetId)).thenReturn(Mono.empty());
+        when(audits.record(any(), eq("DELETE_ASSET"), eq("Asset"), eq(assetId.toString()), anyMap()))
+                .thenReturn(Mono.empty());
+
+        client.delete()
+                .uri("/assets/{id}", assetId)
+                .exchange()
+                .expectStatus()
+                .isNoContent();
+
+        verify(assets).delete(ALICE, assetId);
+        verify(audits).record(
+                any(), eq("DELETE_ASSET"), eq("Asset"), eq(assetId.toString()), anyMap());
     }
 
     @Test

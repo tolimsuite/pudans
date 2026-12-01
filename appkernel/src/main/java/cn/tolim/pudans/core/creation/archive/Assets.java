@@ -8,6 +8,7 @@ import cn.tolim.pudans.contract.creation.dto.AssetFacets;
 import cn.tolim.pudans.contract.creation.dto.AssetPage;
 import cn.tolim.pudans.contract.creation.dto.AssetRegisterRequest;
 import cn.tolim.pudans.contract.creation.dto.AssetReuseDraft;
+import cn.tolim.pudans.contract.creation.dto.AssetUpdateRequest;
 import cn.tolim.pudans.contract.creation.dto.AssetView;
 import cn.tolim.pudans.contract.storage.StorageFile;
 import cn.tolim.pudans.contract.storage.StorageFileState;
@@ -40,6 +41,8 @@ import reactor.core.publisher.Mono;
 public class Assets {
 
     private static final int MAX_ANCESTORS = 32;
+
+    private static final int NAME_MAX_LENGTH = 512;
 
     private static final String EMPTY_STATE = "暂无资产。";
 
@@ -108,6 +111,29 @@ public class Assets {
     public Mono<AssetView> view(RequestIdentity identity, UUID assetId) {
         return require(identity, assetId)
                 .flatMap(asset -> ancestors(identity, asset).map(parents -> new AssetView(asset, parents)));
+    }
+
+    // 重命名只更新显示名称，不触碰文件与其他元数据。
+    public Mono<Asset> rename(RequestIdentity identity, UUID assetId, AssetUpdateRequest request) {
+        if (request == null || !StringUtils.hasText(request.name())) {
+            return Mono.error(new ApiException(
+                    HttpStatus.BAD_REQUEST, "asset-name-required", "资产名称不能为空。"));
+        }
+        var name = request.name().trim();
+        if (name.length() > NAME_MAX_LENGTH) {
+            return Mono.error(new ApiException(
+                    HttpStatus.BAD_REQUEST, "asset-name-too-long", "资产名称不能超过 512 个字符。"));
+        }
+        return assets
+                .renameOwned(assetId, identity, name, now())
+                .switchIfEmpty(Mono.error(notFound()));
+    }
+
+    // 软删除立即从详情、列表和统计中隐藏。
+    public Mono<Void> delete(RequestIdentity identity, UUID assetId) {
+        return assets
+                .softDeleteOwned(assetId, identity, now())
+                .flatMap(deleted -> deleted ? Mono.empty() : Mono.error(notFound()));
     }
 
     public Mono<AssetReuseDraft> reuse(RequestIdentity identity, UUID assetId) {
@@ -211,8 +237,11 @@ public class Assets {
     public Mono<Asset> require(RequestIdentity identity, UUID assetId) {
         return assets
                 .findOwned(assetId, identity)
-                .switchIfEmpty(Mono.error(new ApiException(
-                        HttpStatus.NOT_FOUND, "asset-not-found", "资产不存在。")));
+                .switchIfEmpty(Mono.error(notFound()));
+    }
+
+    private static ApiException notFound() {
+        return new ApiException(HttpStatus.NOT_FOUND, "asset-not-found", "资产不存在。");
     }
 
     void setClock(Clock clock) {
