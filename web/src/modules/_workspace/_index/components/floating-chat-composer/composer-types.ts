@@ -88,12 +88,12 @@ export const DEFAULT_COMPOSER_MEDIA_MODE: ComposerMediaMode = "video";
 const DEFAULT_COMPOSER_TOOL_MODE: ComposerToolMode = "text";
 const DEFAULT_COMPOSER_IMAGE_TOOL_MODE: ComposerToolMode = "default";
 
-export const COMPOSER_RESOLUTION_OPTIONS = ["480P", "720P", "768P", "1080P", "2K"] as const;
-export const COMPOSER_IMAGE_RESOLUTION_OPTIONS = ["1K", "2K", "4K"] as const;
-export const DEFAULT_COMPOSER_VIDEO_RESOLUTION = "768P";
-export const DEFAULT_COMPOSER_IMAGE_RESOLUTION = "1K";
-export const COMPOSER_RATIO_OPTIONS = ["adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] as const;
-export const COMPOSER_IMAGE_RATIO_OPTIONS = [
+const COMPOSER_RESOLUTION_OPTIONS = ["480P", "720P", "768P", "1080P", "2K"] as const;
+const COMPOSER_IMAGE_RESOLUTION_OPTIONS = ["1K", "2K", "4K"] as const;
+const DEFAULT_COMPOSER_VIDEO_RESOLUTION = "768P";
+const DEFAULT_COMPOSER_IMAGE_RESOLUTION = "1K";
+const COMPOSER_RATIO_OPTIONS = ["adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] as const;
+const COMPOSER_IMAGE_RATIO_OPTIONS = [
     "auto",
     "1:1",
     "16:9",
@@ -106,10 +106,10 @@ export const COMPOSER_IMAGE_RATIO_OPTIONS = [
     "2:3",
     "21:9",
 ] as const;
-export const COMPOSER_MIN_DURATION = 4;
-export const COMPOSER_MAX_DURATION = 80;
+const COMPOSER_MIN_DURATION = 4;
+const COMPOSER_MAX_DURATION = 80;
 
-export const DEFAULT_COMPOSER_SETTINGS: ComposerSettingsValue = {
+const DEFAULT_COMPOSER_SETTINGS: ComposerSettingsValue = {
     background: "auto",
     duration: 4,
     previewMode: false,
@@ -166,7 +166,7 @@ export function getComposerBackgroundLabel(background: ComposerBackground): stri
     );
 }
 
-export function composerModelCapability(
+function composerModelCapability(
     model: ComposerModelReference,
     mediaMode: ComposerMediaMode,
 ): MockModelCapability | undefined {
@@ -183,7 +183,7 @@ export function composerModelCapability(
         : (model.capability ?? findModel(model.id, mediaMode));
 }
 
-export function composerParameterKeys(model: ComposerModelReference, mediaMode: ComposerMediaMode): readonly string[] {
+function composerParameterKeys(model: ComposerModelReference, mediaMode: ComposerMediaMode): readonly string[] {
     if (!model || typeof model === "string") {
         return [];
     }
