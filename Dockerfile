@@ -1,29 +1,43 @@
-FROM eclipse-temurin:25-jre AS builder
+FROM eclipse-temurin:25-jdk AS build
 
-WORKDIR /application
-ARG JAR_FILE=build/appkernel/*.jar
-COPY $JAR_FILE application.jar
-RUN java -Djarmode=tools -jar application.jar extract --layers --destination extracted
+WORKDIR /workspace
+
+COPY gradlew settings.gradle build.gradle gradle.properties ./
+COPY gradle ./gradle
+COPY platform ./platform
+COPY api-docs ./api-docs
+COPY appkernel ./appkernel
+
+RUN chmod +x gradlew \
+    && ./gradlew :appkernel:stageDistribution --no-daemon
+
+RUN cp build/appkernel/*.jar /workspace/application.jar \
+    && java -Djarmode=tools -jar /workspace/application.jar extract --layers --destination /workspace/extracted
 
 FROM eclipse-temurin:25-jre
+
 LABEL maintainer="pudans"
+
 WORKDIR /application
-COPY --from=builder /application/extracted/dependencies/ ./
-COPY --from=builder /application/extracted/spring-boot-loader/ ./
-COPY --from=builder /application/extracted/snapshot-dependencies/ ./
-COPY --from=builder /application/extracted/application/ ./
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=build /workspace/extracted/dependencies/ ./
+COPY --from=build /workspace/extracted/spring-boot-loader/ ./
+COPY --from=build /workspace/extracted/snapshot-dependencies/ ./
+COPY --from=build /workspace/extracted/application/ ./
 
 ENV JVM_OPTS="" \
-    PUDANS_WORK_DIR="/root/.pudans" \
-    SPRING_CONFIG_LOCATION="optional:classpath:/;optional:file:/root/.pudans/" \
+    PUDANS_WORK_DIR="/data/pudans" \
+    SPRING_CONFIG_LOCATION="optional:classpath:/;optional:file:/data/pudans/" \
     TZ=Asia/Shanghai
 
-RUN ln -sf /usr/share/zoneinfo/$TZ /etc/localtime \
-    && echo $TZ > /etc/timezone
-
-RUN java -XX:ArchiveClassesAtExit=application.jsa -Dspring.context.exit=onRefresh -jar application.jar --pudans.work-dir=/tmp/pudans \
-    && rm -rf /tmp/pudans
+RUN mkdir -p "$PUDANS_WORK_DIR" \
+    && ln -sf /usr/share/zoneinfo/$TZ /etc/localtime \
+    && echo "$TZ" > /etc/timezone
 
 EXPOSE 8090
 
-ENTRYPOINT ["sh", "-c", "exec java $JVM_OPTS -XX:SharedArchiveFile=application.jsa -jar application.jar \"$@\"", "--"]
+ENTRYPOINT ["sh", "-c", "exec java $JVM_OPTS -jar application.jar \"$@\"", "--"]

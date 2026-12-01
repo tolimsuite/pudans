@@ -45,22 +45,27 @@ It combines a reactive Spring Boot backend, an extension-resource model for user
 Browser
    │
    ▼
-┌──────────────────────────────────────────┐
-│ Pudans appkernel (Spring Boot / WebFlux) │
-│ identity · RBAC · workspaces · audit     │
-│ extension resources · risk rules         │
-└──────────────────────────────────────────┘
-       │                          │
-       ▼                          ▼
-   PostgreSQL                    Redis
+┌──────────────────────────────────────┐
+│ Pudans web (Next.js standalone, 3000)│
+└──────────────────┬───────────────────┘
+                   │ /apis, /login, /setup
+                   ▼
+┌──────────────────────────────────────┐
+│ Pudans appkernel (Spring Boot, 8090) │
+│ identity · RBAC · workspaces · audit │
+│ extension resources · risk rules     │
+└───────────┬──────────────┬───────────┘
+            ▼              ▼
+        PostgreSQL       Redis
 ```
 
-The backend owns identity, permission decisions, extension reconciliation, audit and risk rules, and exposes them over HTTP.
+The web console proxies API and authentication paths to the backend. The backend owns identity, permission decisions, extension reconciliation, audit and risk rules, and exposes them over HTTP.
 
 ## Repository layout
 
 | Path | Purpose |
 | --- | --- |
+| `web/` | Next.js console (standalone production build in Docker) |
 | `appkernel/` | Backend core: identity, permissions, extension mechanism and HTTP endpoints |
 | `appkernel/src/main/resources/extensions/` | YAML source of truth for roles, permissions, workspaces and menus |
 | `api-docs/` | OpenAPI aggregation and validation |
@@ -69,45 +74,58 @@ The backend owns identity, permission decisions, extension reconciliation, audit
 
 ## Quick start
 
-### Requirements
+### Full stack with Docker Compose
 
-- JDK 25
-- PostgreSQL and Redis
-- Docker, optional but handy for local services
+Requirements: Docker with Compose.
 
-The Gradle build packages the backend jar.
+```bash
+[ -f .env ] || printf 'PUDANS_WEBHOOK_KEYSTORE_PASSWORD=%s\n' "$(openssl rand -hex 32)" > .env
+docker compose up --build
+```
 
-### 1. Start PostgreSQL and Redis
+Create the `.env` file once; Compose reads it automatically. Keep `PUDANS_WEBHOOK_KEYSTORE_PASSWORD` for the lifetime of the `pudans-data` volume; changing it makes existing encrypted webhook secrets unreadable.
+
+| Service | URL |
+| --- | --- |
+| Web console | <http://localhost:3000> |
+| API | <http://localhost:8090> |
+| API health | <http://localhost:8090/actuator/health> |
+
+On first run, open <http://localhost:3000/setup> and create the super administrator. Pudans ships no default credentials and no demo data. Before initialization, the same form is served at `/`.
+
+Compose keeps state in named volumes:
+
+- `postgres-data`: PostgreSQL data directory
+- `redis-data`: Redis append-only file
+- `pudans-data`: backend work directory (`/data/pudans`) with logs, keys and runtime files
+
+`docker compose down` keeps the volumes; `docker compose down -v` deletes them.
+
+The web image bakes `PUDANS_API_ORIGIN=http://api:8090` into the Next.js rewrites at build time, and Compose sets the same value at runtime for server-side API calls.
+
+### Run from source
+
+Requirements: JDK 25, Node.js 24, PostgreSQL and Redis.
 
 ```bash
 docker run -d --name pudans-pgsql \
   -e POSTGRES_DB=pudans \
   -e POSTGRES_USER=pudans \
   -e POSTGRES_PASSWORD=pudans \
-  -p 5432:5432 postgres:latest
+  -p 5432:5432 postgres:17-alpine
+
+docker run -d --name pudans-redis -p 6379:6379 redis:7-alpine
 ```
 
 ```bash
-docker run -d --name pudans-redis -p 6379:6379 redis:latest
+export PUDANS_WEBHOOK_KEYSTORE_PASSWORD="$(openssl rand -hex 32)"  # reuse this value on later starts
+./gradlew :appkernel:bootRun
+cd web
+npm ci
+npm run dev
 ```
 
 The defaults match `appkernel/src/main/resources/application.yaml`. Override them with the environment variables below when your services use different endpoints.
-
-### 2. Run Pudans
-
-```bash
-./gradlew :appkernel:bootRun
-```
-
-The backend starts on <http://localhost:8090>, creates or updates the PostgreSQL schema on startup and reconciles the extension resources.
-
-### 3. Container deployment (optional)
-
-```bash
-docker compose up --build
-```
-
-The `api` service exposes the backend on port `8090`.
 
 ## Configuration
 
@@ -126,6 +144,8 @@ The backend reads standard Spring Boot configuration and the following environme
 | `PUDANS_REDIS_PASSWORD` | empty | Redis password |
 | `PUDANS_REDIS_DATABASE` | `0` | Redis database |
 | `PUDANS_WORK_DIR` | `~/.pudans` | Logs and runtime work directory |
+| `PUDANS_WEBHOOK_KEYSTORE_PASSWORD` | required | Password protecting the webhook keystore in the work directory |
+| `PUDANS_API_ORIGIN` | `http://localhost:8090` | Backend origin used by the Next.js rewrites and server-side API calls |
 | `FEISHU_ENABLED` | `false` | Enable Feishu login and profile sync |
 | `FEISHU_APP_ID` / `FEISHU_APP_SECRET` | empty | Feishu OAuth credentials |
 | `FEISHU_REDIRECT_URI` | `{baseUrl}/apis/api.pudans.tolim.cn/v1alpha1/oauth2/callback/feishu` | Feishu callback URL |
