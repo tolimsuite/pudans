@@ -186,7 +186,7 @@ export type SandboxOperation = {
     timeoutSeconds?: number;
 };
 // 为 DANS 概览提供“适配模型数 + 沙箱状态汇总”的数据结构
-export type SandboxStatusSummary = {
+type SandboxStatusSummary = {
     statuses?: Record<string, number>;
     total?: number;
 };
@@ -363,7 +363,7 @@ export type ActivitySubmission = {
     workspaceId?: string;
 };
 
-export type ActivitySubmissionPage = {
+type ActivitySubmissionPage = {
     items?: ActivitySubmission[];
     limit?: number;
     nextCursor?: string;
@@ -699,10 +699,6 @@ export async function getAgentSessionSummary(): Promise<AgentSessionSummary> {
     return (await axiosInstance.get<AgentSessionSummary>(`${API_ROOT}/agentsessions/-/all-summary`)).data;
 }
 
-export async function getAgentSession(id: string): Promise<AgentSession> {
-    return (await axiosInstance.get<AgentSession>(`${API_ROOT}/agentsessions/${id}/view`)).data;
-}
-
 export async function listAgentMessages(id: string): Promise<AgentMessagePage> {
     return (await axiosInstance.get<AgentMessagePage>(`${API_ROOT}/agentsessions/${id}/messages`)).data;
 }
@@ -721,10 +717,6 @@ export async function listSandboxes(limit = 100): Promise<PageResponse<Sandbox>>
 
 export async function getSandbox(id: string): Promise<Sandbox> {
     return (await axiosInstance.get<Sandbox>(`${API_ROOT}/sandboxes/${id}/view`)).data;
-}
-
-export async function createSandbox(input: SandboxCreateInput): Promise<Sandbox> {
-    return (await axiosInstance.post<Sandbox>(`${API_ROOT}/sandboxes/-/create`, input)).data;
 }
 
 export async function execSandbox(id: string, input: SandboxExecInput): Promise<SandboxExecResult> {
@@ -755,10 +747,6 @@ export async function listSandboxOperations(id: string, limit = 100): Promise<Sa
 
 export async function listMemoryPool(status = "published", limit = 100): Promise<MemoryPoolItem[]> {
     return (await getPage<MemoryPoolItem>("/memories/-/pool", { limit, status })).items ?? [];
-}
-
-export async function getMemoryPoolItem(id: string): Promise<MemoryPoolItem> {
-    return (await axiosInstance.get<MemoryPoolItem>(`${API_ROOT}/memories/${id}/view`)).data;
 }
 
 export type MemoryReviewInput = {
@@ -831,10 +819,6 @@ export async function listActivities(limit = 100): Promise<PageResponse<Activity
     return getPage<Activity>("/activities/-/all", { limit });
 }
 
-export async function getActivity(id: string): Promise<Activity> {
-    return (await axiosInstance.get<Activity>(`${API_ROOT}/activities/${id}/view`)).data;
-}
-
 export async function createActivity(input: ActivityUpsertInput): Promise<Activity> {
     return (await axiosInstance.post<Activity>(`${API_ROOT}/activities/-/create`, input)).data;
 }
@@ -890,16 +874,8 @@ export async function listPublicVoices(limit = 100): Promise<VoiceProfilePage> {
     return (await axiosInstance.get<VoiceProfilePage>(`${API_ROOT}/voices/-/public`, { params: { limit } })).data;
 }
 
-export async function getVoice(id: string): Promise<VoiceProfile> {
-    return (await axiosInstance.get<VoiceProfile>(`${API_ROOT}/voices/${id}/view`)).data;
-}
-
 export async function createVoice(input: VoiceProfileCreateInput): Promise<VoiceProfile> {
     return (await axiosInstance.post<VoiceProfile>(`${API_ROOT}/voices/-/create`, input)).data;
-}
-
-export async function updateVoice(id: string, input: VoiceProfileUpdateInput): Promise<VoiceProfile> {
-    return (await axiosInstance.put<VoiceProfile>(`${API_ROOT}/voices/${id}`, input)).data;
 }
 
 // 管理端编辑可越过 owner 限制，但仍受归档状态约束。
@@ -909,10 +885,6 @@ export async function updateManagedVoice(id: string, input: VoiceProfileUpdateIn
 
 export async function publishVoice(id: string): Promise<VoiceProfile> {
     return (await axiosInstance.post<VoiceProfile>(`${API_ROOT}/voices/${id}/publish`)).data;
-}
-
-export async function archiveVoice(id: string): Promise<VoiceProfile> {
-    return (await axiosInstance.post<VoiceProfile>(`${API_ROOT}/voices/${id}/archive`)).data;
 }
 
 // 管理端归档用于违规下架，与用户自助归档分开审计。
