@@ -272,12 +272,12 @@ class DashboardEndpointTest {
         assertThat(historical.loginTrend().getLast().date()).isEqualTo("2026-11-20");
         assertThat(historical.operationTrend().getLast().date()).isEqualTo("2026-11-20");
 
-        var future = endpoint.aggregate(2, Instant.parse("2026-12-02T15:59:59.999Z")).block();
+        var future = endpoint.aggregate(2, Instant.parse("2099-12-02T15:59:59.999Z")).block();
 
         assertThat(future).isNotNull();
         assertThat(future.loginTrend())
                 .extracting(point -> point.date())
-                .containsExactly("2026-12-01", "2026-12-02");
+                .containsExactly("2099-12-01", "2099-12-02");
         assertThat(future.operationTrend())
                 .extracting(point -> point.count())
                 .containsOnly(0L);
