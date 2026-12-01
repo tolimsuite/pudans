@@ -11,12 +11,10 @@ import {
     Frame,
     Hash,
     LoaderCircle,
-    Mic,
     Palette,
     RefreshCw,
     ScanLine,
     Sparkles,
-    Square,
 } from "lucide-react";
 import { Button, Popup } from "tdesign-react";
 
@@ -46,12 +44,7 @@ type ParamMenuProps = {
     value?: string;
 };
 
-const FEATURE_PARAM_KINDS: ReadonlySet<AiChatComposerFeatureKind> = new Set([
-    "image",
-    "podcast",
-    "transcription",
-    "video",
-]);
+const FEATURE_PARAM_KINDS: ReadonlySet<AiChatComposerFeatureKind> = new Set(["image", "podcast", "video"]);
 
 export type ChatInputFeatureParamsCatalog = {
     error: boolean;
@@ -64,9 +57,7 @@ type ChatInputFeatureParamsProps = {
     catalog: ChatInputFeatureParamsCatalog;
     kind: AiChatComposerFeatureKind;
     onChange: (next: AiChatComposerFeatureParams) => void;
-    onToggleRecording: () => void;
     params: AiChatComposerFeatureParams;
-    recordingSeconds: number | null;
 };
 
 export function hasFeatureParams(kind: AiChatComposerFeatureKind): boolean {
@@ -172,13 +163,6 @@ function parameterValue(
     return value === undefined || value === null ? undefined : String(value);
 }
 
-function formatRecordingTime(seconds: number): string {
-    const minutes = Math.floor(seconds / 60);
-    const remainder = seconds % 60;
-
-    return `${String(minutes).padStart(2, "0")}:${String(remainder).padStart(2, "0")}`;
-}
-
 function ParamStatusButton({
     icon,
     label,
@@ -207,43 +191,7 @@ function ParamStatusButton({
     );
 }
 
-export function ChatInputFeatureParams({
-    catalog,
-    kind,
-    onChange,
-    onToggleRecording,
-    params,
-    recordingSeconds,
-}: ChatInputFeatureParamsProps) {
-    if (kind === "transcription") {
-        const recording = recordingSeconds !== null;
-
-        return (
-            <Button
-                aria-label={recording ? "停止录音" : "开始录音"}
-                aria-pressed={recording}
-                className={`${styles.recordingButton} ${recording ? styles.recordingButtonActive : ""}`}
-                onClick={onToggleRecording}
-                type="button"
-                variant="text"
-            >
-                {recording ? (
-                    <>
-                        <span className={styles.recordingDot} />
-                        <span>录音中</span>
-                        <span className={styles.recordingTime}>{formatRecordingTime(recordingSeconds)}</span>
-                        <Square fill="currentColor" size={10} strokeWidth={0} />
-                    </>
-                ) : (
-                    <>
-                        <Mic size={14} strokeWidth={1.8} />
-                        <span>开始录音</span>
-                    </>
-                )}
-            </Button>
-        );
-    }
-
+export function ChatInputFeatureParams({ catalog, kind, onChange, params }: ChatInputFeatureParamsProps) {
     if (catalog.models.length === 0) {
         if (catalog.loading) {
             return (

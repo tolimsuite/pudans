@@ -29,16 +29,6 @@ const PROVIDER_LABELS: Record<string, string> = {
     qwen: "通义千问",
 };
 
-const OWNER_LABELS: Record<string, string> = {
-    "chen.yu": "陈宇",
-    demo: "演示用户",
-    "li.lingbo": "李凌波",
-    "lin.xiao": "林晓",
-    system: "系统",
-    "wang.nan": "王楠",
-    "zhao.min": "赵敏",
-};
-
 // 未知类型回退原始值，便于发现后端新增分类。
 export function voiceKindLabel(kind?: string): string {
     return KIND_LABELS[kind ?? ""] ?? kind ?? "未知类型";
@@ -59,9 +49,9 @@ export function voiceProviderLabel(provider?: string): string {
     return PROVIDER_LABELS[provider ?? ""] ?? provider ?? "未配置";
 }
 
-// 演示账号显示姓名，其他标识保留原值便于追溯。
+// 归属标识直接展示后端返回值，避免本地映射与真实账号不一致。
 export function voiceOwnerLabel(ownerId?: string): string {
-    return OWNER_LABELS[ownerId ?? ""] ?? ownerId ?? "未知";
+    return ownerId?.trim() || "未知";
 }
 
 // 元数据文本先过滤空白，避免详情出现空占位。

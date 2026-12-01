@@ -1,11 +1,10 @@
+import type { AiCreationModel } from "@pudans-dev/api-client";
+
 import {
-    type MockModelCapability,
-    type MockNumberRange,
-    durationOptionsFor,
-    findModel,
-    ratioOptionsFor,
-    resolutionOptionsFor,
-} from "@/demo/_demo-model-registry";
+    type AiCreationParameterDefinition,
+    creationParameterDefinitions,
+} from "../../composables/_creation-parameters";
+import type { AiChatComposerFeatureKind } from "../ai-chat-composer/chat-input-types";
 
 export type ComposerMediaMode = "audio" | "image" | "video";
 
@@ -18,13 +17,13 @@ const AUDIO_TOOL_MODES = ["default"] as const;
 export type ComposerToolMode =
     (typeof VIDEO_TOOL_MODES)[number] | (typeof IMAGE_TOOL_MODES)[number] | (typeof AUDIO_TOOL_MODES)[number];
 
-export const COMPOSER_BACKGROUND_OPTIONS = [
-    { label: "自动", value: "auto" },
-    { label: "透明", value: "transparent" },
-    { label: "不透明", value: "opaque" },
-] as const;
+const BACKGROUND_LABELS: Readonly<Record<string, string>> = {
+    auto: "自动",
+    opaque: "不透明",
+    transparent: "透明",
+};
 
-export type ComposerBackground = (typeof COMPOSER_BACKGROUND_OPTIONS)[number]["value"];
+export type ComposerBackground = string;
 
 export type ComposerSettingsValue = {
     background: ComposerBackground;
@@ -46,10 +45,10 @@ export type ComposerAudioSettingsValue = {
 export type ComposerModelValue = string;
 
 export type ComposerModelOption = {
-    capability?: MockModelCapability;
     description?: string;
     id: string;
     label: string;
+    model?: AiCreationModel;
     parameterKeys?: readonly string[];
     provider?: string;
     requestId?: string;
@@ -87,44 +86,7 @@ export type ComposerSubmission = {
 export const DEFAULT_COMPOSER_MEDIA_MODE: ComposerMediaMode = "video";
 const DEFAULT_COMPOSER_TOOL_MODE: ComposerToolMode = "text";
 const DEFAULT_COMPOSER_IMAGE_TOOL_MODE: ComposerToolMode = "default";
-
-const COMPOSER_RESOLUTION_OPTIONS = ["480P", "720P", "768P", "1080P", "2K"] as const;
-const COMPOSER_IMAGE_RESOLUTION_OPTIONS = ["1K", "2K", "4K"] as const;
-const DEFAULT_COMPOSER_VIDEO_RESOLUTION = "768P";
-const DEFAULT_COMPOSER_IMAGE_RESOLUTION = "1K";
-const COMPOSER_RATIO_OPTIONS = ["adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] as const;
-const COMPOSER_IMAGE_RATIO_OPTIONS = [
-    "auto",
-    "1:1",
-    "16:9",
-    "9:16",
-    "4:3",
-    "3:4",
-    "5:4",
-    "4:5",
-    "3:2",
-    "2:3",
-    "21:9",
-] as const;
-const COMPOSER_MIN_DURATION = 4;
-const COMPOSER_MAX_DURATION = 80;
-
-const DEFAULT_COMPOSER_SETTINGS: ComposerSettingsValue = {
-    background: "auto",
-    duration: 4,
-    previewMode: false,
-    ratio: "16:9",
-    resolution: DEFAULT_COMPOSER_VIDEO_RESOLUTION,
-};
-
-const FALLBACK_COMPOSER_DURATION_RANGE: MockNumberRange = {
-    defaultValue: DEFAULT_COMPOSER_SETTINGS.duration,
-    max: COMPOSER_MAX_DURATION,
-    min: COMPOSER_MIN_DURATION,
-    step: 1,
-};
-
-const FALLBACK_COMPOSER_QUANTITY_MAX = 10;
+const FALLBACK_BACKGROUND: ComposerBackground = "auto";
 
 export const DEFAULT_COMPOSER_AUDIO_SETTINGS: ComposerAudioSettingsValue = {
     speed: 1,
@@ -160,55 +122,59 @@ export function composerModelsForToolMode(
 }
 
 export function getComposerBackgroundLabel(background: ComposerBackground): string {
-    return (
-        COMPOSER_BACKGROUND_OPTIONS.find((option) => option.value === background)?.label ??
-        COMPOSER_BACKGROUND_OPTIONS[0].label
-    );
+    return BACKGROUND_LABELS[background] ?? background;
 }
 
-function composerModelCapability(
+function composerFeatureKind(mediaMode: ComposerMediaMode): AiChatComposerFeatureKind | null {
+    if (mediaMode === "image" || mediaMode === "video") {
+        return mediaMode;
+    }
+    if (mediaMode === "audio") {
+        return "podcast";
+    }
+
+    return null;
+}
+
+function composerDefinitions(
     model: ComposerModelReference,
     mediaMode: ComposerMediaMode,
-): MockModelCapability | undefined {
-    if (mediaMode !== "image" && mediaMode !== "video") {
-        return undefined;
+): readonly AiCreationParameterDefinition[] {
+    if (!model || typeof model === "string" || !model.model) {
+        return [];
     }
 
-    if (!model) {
-        return undefined;
-    }
+    return creationParameterDefinitions(model.model, composerFeatureKind(mediaMode));
+}
 
-    return typeof model === "string"
-        ? findModel(model, mediaMode)
-        : (model.capability ?? findModel(model.id, mediaMode));
+function composerParameter(
+    model: ComposerModelReference,
+    mediaMode: ComposerMediaMode,
+    key: string,
+): AiCreationParameterDefinition | undefined {
+    return composerDefinitions(model, mediaMode).find((parameter) => parameter.key === key);
+}
+
+function composerParameterOptionValues(parameter: AiCreationParameterDefinition | undefined): readonly string[] {
+    return (parameter?.options ?? []).map((option) => option.value);
+}
+
+export function composerBackgroundOptions(
+    model: ComposerModelReference,
+    mediaMode: ComposerMediaMode,
+): readonly { label: string; value: string }[] {
+    return composerParameter(model, mediaMode, "background")?.options ?? [];
 }
 
 function composerParameterKeys(model: ComposerModelReference, mediaMode: ComposerMediaMode): readonly string[] {
     if (!model || typeof model === "string") {
         return [];
     }
-
     if (model.parameterKeys) {
         return model.parameterKeys;
     }
 
-    const capability = composerModelCapability(model, mediaMode);
-    const keys: string[] = [];
-
-    if (capability?.resolutions?.length) {
-        keys.push("resolution");
-    }
-    if (capability?.ratios?.length) {
-        keys.push("ratio");
-    }
-    if (capability?.kind === "video") {
-        keys.push("duration", "audio");
-    }
-    if (capability?.quantityRange) {
-        keys.push("quantity");
-    }
-
-    return keys;
+    return composerDefinitions(model, mediaMode).map((parameter) => parameter.key);
 }
 
 export function composerHasParameter(
@@ -236,18 +202,9 @@ export function composerResolutionOptions(
     model: ComposerModelReference,
     mediaMode: ComposerMediaMode,
 ): readonly string[] {
-    const capability = composerModelCapability(model, mediaMode);
-    const options = capability ? resolutionOptionsFor(capability) : [];
+    const key = composerResolutionKey(model, mediaMode);
 
-    if (options.length > 0) {
-        return options;
-    }
-
-    if (mediaMode === "image") {
-        return COMPOSER_IMAGE_RESOLUTION_OPTIONS;
-    }
-
-    return mediaMode === "video" ? COMPOSER_RESOLUTION_OPTIONS : [];
+    return composerParameterOptionValues(composerParameter(model, mediaMode, key));
 }
 
 export function composerRatioOptions(
@@ -255,13 +212,7 @@ export function composerRatioOptions(
     mediaMode: ComposerMediaMode,
     toolMode?: ComposerToolMode,
 ): readonly string[] {
-    const capability = composerModelCapability(model, mediaMode);
-    let options = capability ? ratioOptionsFor(capability) : [];
-
-    if (options.length === 0) {
-        options =
-            mediaMode === "image" ? COMPOSER_IMAGE_RATIO_OPTIONS : mediaMode === "video" ? COMPOSER_RATIO_OPTIONS : [];
-    }
+    const options = composerParameterOptionValues(composerParameter(model, mediaMode, "ratio"));
 
     if (mediaMode === "video" && (toolMode === "text" || toolMode === "frame")) {
         return options.filter((option) => option !== "adaptive");
@@ -270,8 +221,28 @@ export function composerRatioOptions(
     return options;
 }
 
-export function composerDurationBounds(model: ComposerModelReference, mediaMode: ComposerMediaMode): MockNumberRange {
-    return composerModelCapability(model, mediaMode)?.durationRange ?? FALLBACK_COMPOSER_DURATION_RANGE;
+export type ComposerNumberRange = {
+    defaultValue: number;
+    max: number;
+    min: number;
+    step: number;
+};
+
+export function composerDurationBounds(
+    model: ComposerModelReference,
+    mediaMode: ComposerMediaMode,
+): ComposerNumberRange {
+    const parameter = composerParameter(model, mediaMode, "duration");
+    const declared = typeof parameter?.defaultValue === "number" ? parameter.defaultValue : undefined;
+    const min = parameter?.min ?? declared ?? 1;
+    const max = parameter?.max ?? declared ?? min;
+
+    return {
+        defaultValue: declared !== undefined && declared >= min && declared <= max ? declared : min,
+        max: Math.max(min, max),
+        min,
+        step: parameter?.step && parameter.step > 0 ? parameter.step : 1,
+    };
 }
 
 export function composerQuantityLimit(model: ComposerModelReference, mediaMode: ComposerMediaMode): number {
@@ -279,7 +250,9 @@ export function composerQuantityLimit(model: ComposerModelReference, mediaMode: 
         return 1;
     }
 
-    return composerModelCapability(model, mediaMode)?.quantityRange?.max ?? FALLBACK_COMPOSER_QUANTITY_MAX;
+    const parameter = composerParameter(model, mediaMode, "quantity");
+
+    return Math.max(1, parameter?.max ?? composerNumericOptionMax(parameter) ?? 1);
 }
 
 export function normalizeComposerQuantity(
@@ -291,13 +264,15 @@ export function normalizeComposerQuantity(
         return 1;
     }
 
-    const range = composerModelCapability(model, mediaMode)?.quantityRange;
-    const min = range?.min ?? 1;
-    const fallback = range?.defaultValue ?? 1;
+    const parameter = composerParameter(model, mediaMode, "quantity");
+    const min = Math.max(1, parameter?.min ?? 1);
+    const limit = composerQuantityLimit(model, mediaMode);
+    const declared = typeof parameter?.defaultValue === "number" ? parameter.defaultValue : undefined;
+    const fallback = declared !== undefined ? Math.min(limit, Math.max(min, declared)) : min;
     const parsed =
         typeof quantity === "number" && Number.isFinite(quantity) && quantity > 0 ? Math.round(quantity) : fallback;
 
-    return Math.min(composerQuantityLimit(model, mediaMode), Math.max(min, parsed));
+    return Math.min(limit, Math.max(min, parsed));
 }
 
 export function composerDefaultSettings(
@@ -305,30 +280,29 @@ export function composerDefaultSettings(
     model: ComposerModelReference,
     toolMode?: ComposerToolMode,
 ): ComposerSettingsValue {
-    const capability = composerModelCapability(model, mediaMode);
-    const resolutionOptions = composerResolutionOptions(model, mediaMode);
+    const backgroundParameter = composerParameter(model, mediaMode, "background");
     const ratioOptions = composerRatioOptions(model, mediaMode, toolMode);
-    const knownImageModel = mediaMode === "image" && Boolean(capability);
-    const fallbackResolution =
-        mediaMode === "image" ? DEFAULT_COMPOSER_IMAGE_RESOLUTION : DEFAULT_COMPOSER_VIDEO_RESOLUTION;
-    const fallbackRatio = mediaMode === "video" ? "16:9" : knownImageModel ? "auto" : DEFAULT_COMPOSER_SETTINGS.ratio;
-    const resolution =
-        mediaMode === "image"
-            ? safeImageResolution(resolutionOptions, undefined, "auto")
-            : resolutionOptions.length > 0
-              ? lowestVideoResolution(resolutionOptions)
-              : resolutionOptions.includes(fallbackResolution)
-                ? fallbackResolution
-                : (resolutionOptions[0] ?? fallbackResolution);
+    const ratioParameter = composerParameter(model, mediaMode, "ratio");
+    const declaredRatio = textValue(ratioParameter?.defaultValue);
     const ratio =
-        capability?.defaultRatio && ratioOptions.includes(capability.defaultRatio)
-            ? capability.defaultRatio
-            : ratioOptions.includes(fallbackRatio)
-              ? fallbackRatio
-              : (ratioOptions[0] ?? fallbackRatio);
+        declaredRatio && ratioOptions.includes(declaredRatio)
+            ? declaredRatio
+            : ratioOptions.includes("16:9")
+              ? "16:9"
+              : (ratioOptions[0] ?? "");
+    const resolutionOptions = composerResolutionOptions(model, mediaMode);
+    const resolution =
+        mediaMode === "video"
+            ? lowestVideoResolution(resolutionOptions)
+            : safeImageResolution(resolutionOptions, undefined, ratio);
+    const backgroundParameterValue = textValue(backgroundParameter?.defaultValue);
 
     return {
-        background: "auto",
+        background:
+            backgroundParameterValue &&
+            (backgroundParameter?.options ?? []).some((option) => option.value === backgroundParameterValue)
+                ? backgroundParameterValue
+                : (backgroundParameter?.options[0]?.value ?? FALLBACK_BACKGROUND),
         duration: normalizeComposerDuration(model, mediaMode, undefined),
         previewMode: false,
         ratio,
@@ -345,9 +319,15 @@ export function normalizeComposerSettings(
     const defaults = composerDefaultSettings(mediaMode, model, toolMode);
     const resolutionOptions = composerResolutionOptions(model, mediaMode);
     const ratioOptions = composerRatioOptions(model, mediaMode, toolMode);
+    const backgroundOptions = composerBackgroundOptions(model, mediaMode);
 
     return {
-        background: value.background,
+        background:
+            backgroundOptions.length === 0
+                ? defaults.background
+                : backgroundOptions.some((option) => option.value === value.background)
+                  ? value.background
+                  : defaults.background,
         duration: normalizeComposerDuration(model, mediaMode, value.duration),
         previewMode: value.previewMode,
         ratio: ratioOptions.includes(value.ratio) ? value.ratio : defaults.ratio,
@@ -378,7 +358,7 @@ export function composerRemixSettings(
         mediaMode,
         model,
         {
-            background: "auto",
+            background: defaults.background,
             duration,
             previewMode: false,
             ratio,
@@ -386,6 +366,16 @@ export function composerRemixSettings(
         },
         toolMode,
     );
+}
+
+function composerNumericOptionMax(parameter: AiCreationParameterDefinition | undefined): number | undefined {
+    const values = (parameter?.options ?? []).flatMap((option) => {
+        const parsed = Number(option.value);
+
+        return Number.isFinite(parsed) ? [parsed] : [];
+    });
+
+    return values.length > 0 ? Math.max(...values) : undefined;
 }
 
 const VIDEO_RESOLUTION_RANK: Record<string, number> = {
@@ -440,17 +430,7 @@ function safeVideoResolution(options: readonly string[], requested: string | und
         return normalized;
     }
 
-    if (options.includes("720P")) {
-        return "720P";
-    }
-
-    return (
-        [...options].sort(
-            (left, right) =>
-                (VIDEO_RESOLUTION_RANK[left.toUpperCase()] ?? Number.MAX_SAFE_INTEGER) -
-                (VIDEO_RESOLUTION_RANK[right.toUpperCase()] ?? Number.MAX_SAFE_INTEGER),
-        )[0] ?? DEFAULT_COMPOSER_VIDEO_RESOLUTION
-    );
+    return lowestVideoResolution(options);
 }
 
 function lowestVideoResolution(options: readonly string[]): string {
@@ -459,7 +439,7 @@ function lowestVideoResolution(options: readonly string[]): string {
             (left, right) =>
                 (VIDEO_RESOLUTION_RANK[left.toUpperCase()] ?? Number.MAX_SAFE_INTEGER) -
                 (VIDEO_RESOLUTION_RANK[right.toUpperCase()] ?? Number.MAX_SAFE_INTEGER),
-        )[0] ?? DEFAULT_COMPOSER_VIDEO_RESOLUTION
+        )[0] ?? ""
     );
 }
 
@@ -501,21 +481,27 @@ function safeImageResolution(options: readonly string[], requested: string | und
             (left, right) =>
                 (IMAGE_RESOLUTION_RANK[left.toUpperCase()] ?? Number.MAX_SAFE_INTEGER) -
                 (IMAGE_RESOLUTION_RANK[right.toUpperCase()] ?? Number.MAX_SAFE_INTEGER),
-        )[0] ?? DEFAULT_COMPOSER_IMAGE_RESOLUTION
+        )[0] ?? ""
     );
 }
 
 function composerDurationOptions(model: ComposerModelReference, mediaMode: ComposerMediaMode): readonly number[] {
-    const capability = composerModelCapability(model, mediaMode);
-    const options = capability ? durationOptionsFor(capability) : [];
+    const parameter = composerParameter(model, mediaMode, "duration");
+    const declared = (parameter?.options ?? []).flatMap((option) => {
+        const parsed = Number(option.value);
 
-    if (options.length > 0) {
-        return options;
+        return Number.isFinite(parsed) ? [parsed] : [];
+    });
+
+    if (declared.length > 0) {
+        return [...new Set(declared)].sort((left, right) => left - right);
     }
 
+    const bounds = composerDurationBounds(model, mediaMode);
+
     return Array.from(
-        { length: FALLBACK_COMPOSER_DURATION_RANGE.max - FALLBACK_COMPOSER_DURATION_RANGE.min + 1 },
-        (_, index) => FALLBACK_COMPOSER_DURATION_RANGE.min + index,
+        { length: Math.floor((bounds.max - bounds.min) / bounds.step) + 1 },
+        (_, index) => bounds.min + index * bounds.step,
     );
 }
 
@@ -542,4 +528,15 @@ function nearestNumber(value: number, options: readonly number[]): number {
     return options.reduce((closest, option) =>
         Math.abs(option - value) < Math.abs(closest - value) ? option : closest,
     );
+}
+
+function textValue(value: unknown): string | undefined {
+    if (typeof value === "string" && value.trim()) {
+        return value.trim();
+    }
+    if (typeof value === "number" && Number.isFinite(value)) {
+        return String(value);
+    }
+
+    return undefined;
 }

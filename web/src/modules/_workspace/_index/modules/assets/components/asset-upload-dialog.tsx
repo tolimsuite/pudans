@@ -1,42 +1,54 @@
 "use client";
 
-import { useState } from "react";
+import { type ChangeEvent, useRef, useState } from "react";
 
-import { FileIcon, SoundIcon } from "tdesign-icons-react";
-import { Input, RadioGroup } from "tdesign-react";
+import { AddIcon, CloseCircleFilledIcon } from "tdesign-icons-react";
 
 import { GlobalDialog } from "@/components/ui";
+import { formatBytes } from "@/modules/_workspace/_console/composables/_format";
 
-import type { WorkspaceAssetUploadInput } from "../composables/_library-data";
 import styles from "../styles/assets-view.module.css";
 
 type AssetUploadDialogProps = {
     onClose: () => void;
-    onSubmit: (input: WorkspaceAssetUploadInput) => Promise<boolean>;
+    onSubmit: (files: File[]) => Promise<boolean>;
 };
 
-const TYPE_OPTIONS = [
-    { icon: FileIcon, label: "文档", value: "document" },
-    { icon: SoundIcon, label: "音频", value: "audio" },
-] as const;
-
 export function AssetUploadDialog({ onClose, onSubmit }: AssetUploadDialogProps) {
-    const [kind, setKind] = useState<WorkspaceAssetUploadInput["kind"]>("document");
-    const [name, setName] = useState("");
+    const inputRef = useRef<HTMLInputElement>(null);
+    const [files, setFiles] = useState<File[]>([]);
     const [error, setError] = useState<string | null>(null);
     const [pending, setPending] = useState(false);
 
-    const handleConfirm = async () => {
-        const nextName = name.trim();
+    const appendFiles = (event: ChangeEvent<HTMLInputElement>) => {
+        const selected = Array.from(event.currentTarget.files ?? []);
 
-        if (!nextName) {
-            setError("请填写文件名。");
+        if (selected.length === 0) {
+            return;
+        }
+
+        setFiles((current) => {
+            const existing = new Set(current.map(fileKey));
+
+            return [...current, ...selected.filter((file) => !existing.has(fileKey(file)))];
+        });
+        setError(null);
+        event.currentTarget.value = "";
+    };
+
+    const removeFile = (target: File) => {
+        setFiles((current) => current.filter((file) => fileKey(file) !== fileKey(target)));
+    };
+
+    const handleConfirm = async () => {
+        if (files.length === 0) {
+            setError("请先选择要上传的文件。");
             return;
         }
 
         setPending(true);
         setError(null);
-        const saved = await onSubmit({ kind, name: nextName });
+        const saved = await onSubmit(files);
         setPending(false);
 
         if (saved) {
@@ -47,7 +59,7 @@ export function AssetUploadDialog({ onClose, onSubmit }: AssetUploadDialogProps)
     return (
         <GlobalDialog
             confirmLoading={pending}
-            confirmText="确定上传"
+            confirmText="开始上传"
             onClose={onClose}
             onConfirm={() => void handleConfirm()}
             open
@@ -55,41 +67,46 @@ export function AssetUploadDialog({ onClose, onSubmit }: AssetUploadDialogProps)
             width={560}
         >
             <div className={styles.formStack}>
-                <p className={styles.formHint}>演示模式使用 Mock 上传，保存后文件会立即出现在资产列表首位。</p>
-                <div className={styles.formField}>
-                    <span>文件类型</span>
-                    <RadioGroup
-                        className={styles.uploadTypeGrid}
-                        onChange={(value) => setKind(String(value) as WorkspaceAssetUploadInput["kind"])}
-                        options={TYPE_OPTIONS.map((option) => {
-                            const Icon = option.icon;
-
-                            return {
-                                label: (
-                                    <span className={styles.uploadTypeLabel}>
-                                        <Icon size={18} />
-                                        {option.label}
+                <p className={styles.formHint}>文件会上传到当前工作区，完成后立即出现在文件资产列表。</p>
+                <input hidden multiple onChange={appendFiles} ref={inputRef} type="file" />
+                <button className={styles.uploadDropzone} onClick={() => inputRef.current?.click()} type="button">
+                    <span aria-hidden className={styles.uploadDropzoneIcon}>
+                        <AddIcon size={22} />
+                    </span>
+                    <span className={styles.uploadDropzoneCopy}>
+                        <strong>选择文件</strong>
+                        <span>支持音频、文档、图片、视频与其他文件，可多选</span>
+                    </span>
+                </button>
+                {files.length > 0 ? (
+                    <ul aria-label="待上传文件" className={styles.uploadFileList}>
+                        {files.map((file) => (
+                            <li className={styles.uploadFileRow} key={fileKey(file)}>
+                                <span className={styles.uploadFileCopy}>
+                                    <span className={styles.uploadFileName} title={file.name}>
+                                        {file.name}
                                     </span>
-                                ),
-                                value: option.value,
-                            };
-                        })}
-                        theme="button"
-                        value={kind}
-                        variant="default-filled"
-                    />
-                </div>
-                <label className={styles.formField}>
-                    <span>文件名</span>
-                    <Input
-                        maxlength={80}
-                        onChange={(value) => setName(String(value))}
-                        placeholder={kind === "audio" ? "例如：品牌播客片头.wav" : "例如：品牌策划案.pdf"}
-                        value={name}
-                    />
-                </label>
+                                    <span className={styles.uploadFileMeta}>{formatBytes(file.size)}</span>
+                                </span>
+                                <button
+                                    aria-label={`移除 ${file.name}`}
+                                    className={styles.uploadFileRemove}
+                                    disabled={pending}
+                                    onClick={() => removeFile(file)}
+                                    type="button"
+                                >
+                                    <CloseCircleFilledIcon size={16} />
+                                </button>
+                            </li>
+                        ))}
+                    </ul>
+                ) : null}
                 {error ? <p className={styles.formError}>{error}</p> : null}
             </div>
         </GlobalDialog>
     );
+}
+
+function fileKey(file: File): string {
+    return `${file.name}:${file.size}:${file.lastModified}`;
 }

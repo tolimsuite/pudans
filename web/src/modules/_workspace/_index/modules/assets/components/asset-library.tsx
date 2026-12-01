@@ -15,14 +15,13 @@ import { formatCount } from "@/modules/_workspace/_console/composables/_format";
 import {
     type WorkspaceAsset,
     getWorkspaceAssetDownloadUrl,
+    uploadWorkspaceAssets,
 } from "@/modules/_workspace/_index/composables/_workspace-assets";
 
 import {
     ASSET_LIBRARY_QUERY_ROOT,
-    type WorkspaceAssetUploadInput,
     assetKindLabel,
     deleteWorkspaceAsset,
-    uploadWorkspaceAsset,
     workspaceAssetKindCount,
 } from "../composables/_library-data";
 import { useWorkspaceAssetFacetsQuery, useWorkspaceAssetItemsQuery } from "../composables/_library-queries";
@@ -98,15 +97,16 @@ export function AssetLibrary() {
     const refreshAssets = async () => {
         await queryClient.invalidateQueries({ queryKey: ASSET_LIBRARY_QUERY_ROOT });
     };
-    const uploadAsset = async (input: WorkspaceAssetUploadInput): Promise<boolean> => {
+    const uploadAsset = async (files: File[]): Promise<boolean> => {
         try {
-            await uploadWorkspaceAsset(input);
+            await uploadWorkspaceAssets(files, { module: "assets", source: "upload" });
             await refreshAssets();
             setKind("all");
             setKeyword("");
-            prompt.success({ content: "文件已上传。" });
+            prompt.success({ content: `已上传 ${files.length} 个文件。` });
             return true;
         } catch (error) {
+            await refreshAssets();
             prompt.error({ content: consoleErrorMessage(error, "上传失败，请稍后重试。") });
             return false;
         }

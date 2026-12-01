@@ -26,6 +26,7 @@ import {
     startConversationRun,
     uploadConversationAssets,
 } from "../../composables/_conversation";
+import { creationModelDefaultSettings } from "../../composables/_creation-parameters";
 import {
     DEFAULT_DANS_PREFILL_NOTICE,
     type DansComposerPrefill,
@@ -35,24 +36,25 @@ import {
 import {
     CREATION_CATALOG_QUERY_KEY,
     CREATION_TASKS_QUERY_KEY,
-    creationModelLogicalId,
     creationSettings,
-    creationVideoDefaults,
     getCreationCatalog,
     resolveCreationOperation,
     startCreationGeneration,
 } from "../create/composables/_generation";
 import { DansGenerationThread, type DansGenerationTurn } from "./components/dans-generation-thread";
-import { DansMockThread, type DansMockTurn } from "./components/dans-mock-thread";
 import { CHAT_RECOMMENDATIONS, WORK_RECOMMENDATIONS } from "./composables/_dans";
 import styles from "./styles/dans.module.css";
 
-const MOCK_RESULT_DURATION: Record<string, number> = {
-    ppt: 3200,
-    video: 1700,
-};
+function creationMediaMode(kind: string | undefined): "audio" | "image" | "video" | null {
+    if (kind === "image" || kind === "video") {
+        return kind;
+    }
+    if (kind === "podcast") {
+        return "audio";
+    }
 
-const DEFAULT_MOCK_RESULT_DURATION = 1300;
+    return null;
+}
 
 // 对话与工作模式共用同一条提交链路：先建会话，再上传素材并启动运行。
 export function DansView() {
@@ -62,15 +64,12 @@ export function DansView() {
     const [variant, setVariant] = useState<AiChatComposerVariant>(() => (prefill ? "work" : "chat"));
     const [prompt, setPrompt] = useState(() => prefill?.prompt ?? "");
     const [project, setProject] = useState<ConversationProject | null>(null);
-    const [turns, setTurns] = useState<DansMockTurn[]>([]);
     const [generationTurns, setGenerationTurns] = useState<DansGenerationTurn[]>([]);
     const threadRef = useRef<HTMLDivElement>(null);
     const turnSequenceRef = useRef(0);
     const title = variant === "work" ? "DANS 工作，让 AI 帮你干活" : "有什么我能帮你的吗？";
     const recommendations = variant === "work" ? WORK_RECOMMENDATIONS : CHAT_RECOMMENDATIONS;
-    const hasTurns = turns.length > 0 || generationTurns.length > 0;
-    const hasRunningTurn = turns.some((turn) => turn.status === "running");
-    const lastTurnStatus = turns.at(-1)?.status;
+    const hasTurns = generationTurns.length > 0;
     const selectVariant = (nextVariant: AiChatComposerVariant) => {
         if (nextVariant === variant) {
             return;
@@ -87,75 +86,24 @@ export function DansView() {
     }, [prefill]);
 
     useEffect(() => {
-        if (!hasRunningTurn) {
-            return;
-        }
-
-        const timer = window.setInterval(() => {
-            const now = Date.now();
-
-            setTurns((currentTurns) =>
-                currentTurns.map((turn) => {
-                    if (turn.status !== "running") {
-                        return turn;
-                    }
-
-                    const elapsed = now - turn.startedAt;
-                    const progress = Math.min(100, Math.round((elapsed / turn.durationMs) * 100));
-
-                    if (progress >= 100) {
-                        return { ...turn, progress: 100, status: "done" };
-                    }
-
-                    return { ...turn, progress };
-                }),
-            );
-        }, 140);
-
-        return () => window.clearInterval(timer);
-    }, [hasRunningTurn]);
-
-    useEffect(() => {
         const thread = threadRef.current;
 
         if (thread) {
             thread.scrollTop = thread.scrollHeight;
         }
-    }, [generationTurns.length, lastTurnStatus, turns.length]);
+    }, [generationTurns.length]);
 
-    const appendMockTurn = (request: AiChatComposerRequest) => {
+    const appendGenerationTurn = (
+        request: AiChatComposerRequest,
+        mediaMode: "audio" | "image" | "video",
+        taskId: string,
+    ) => {
         const capsule = request.capsule;
 
         if (!capsule) {
             return;
         }
 
-        turnSequenceRef.current += 1;
-        setTurns((currentTurns) => [
-            ...currentTurns,
-            {
-                capsule,
-                durationMs: MOCK_RESULT_DURATION[capsule.kind] ?? DEFAULT_MOCK_RESULT_DURATION,
-                id: `dans-mock-${Date.now()}-${turnSequenceRef.current}`,
-                params: request.params,
-                progress: 0,
-                prompt: request.prompt,
-                recordingSeconds: request.recordingSeconds,
-                skills: request.skills.length > 0 ? request.skills : [capsule],
-                startedAt: Date.now(),
-                status: "running",
-            },
-        ]);
-    };
-
-    const appendGenerationTurn = (request: AiChatComposerRequest, taskId: string) => {
-        const capsule = request.capsule;
-
-        if (!capsule || (capsule.kind !== "image" && capsule.kind !== "video")) {
-            return;
-        }
-
-        const mediaMode = capsule.kind;
         turnSequenceRef.current += 1;
         setGenerationTurns((currentTurns) => [
             ...currentTurns,
@@ -181,103 +129,123 @@ export function DansView() {
         ]);
     };
 
-    const handleSubmit = async (request: AiChatComposerRequest) => {
-        const title = conversationTitleFromPrompt(request.prompt || request.capsule?.label || "新建对话");
-        const mediaMode = request.capsule?.kind;
+    const startGeneration = async (
+        request: AiChatComposerRequest,
+        mediaMode: "audio" | "image" | "video",
+        capsuleKind: string,
+    ) => {
+        try {
+            await createConversationSession(conversationTitleFromPrompt(request.prompt), request.projectId);
+            await refreshConversationLists();
 
-        if (mediaMode === "image" || mediaMode === "video") {
-            try {
-                await createConversationSession(title, request.projectId);
+            const catalog = await queryClient.fetchQuery({
+                queryKey: CREATION_CATALOG_QUERY_KEY,
+                queryFn: getCreationCatalog,
+                staleTime: 60_000,
+            });
+            const mode = catalog.mediaModes?.find((item) => item.id === mediaMode);
 
-                await refreshConversationLists();
-
-                const catalog = await queryClient.fetchQuery({
-                    queryKey: CREATION_CATALOG_QUERY_KEY,
-                    queryFn: getCreationCatalog,
-                    staleTime: 60_000,
-                });
-                const mode = catalog.mediaModes?.find((item) => item.id === mediaMode);
-
-                if (!mode) {
-                    throw new Error("当前工作区未配置该生成类型。");
-                }
-
-                const modelChoice = resolveCreationModel(creationModelsForFeature(catalog, mediaMode), request.params);
-                const model = modelChoice?.model;
-
-                if (!model?.id) {
-                    throw new Error("未找到可用的生成模型，请刷新后重试。");
-                }
-
-                const hasInput = request.files.length > 0;
-                const toolMode = mediaMode === "image" ? (hasInput ? "edit" : "text") : hasInput ? "reference" : "text";
-                const operation = resolveCreationOperation(mode, toolMode, hasInput, model.supportedModes);
-
-                if (!operation) {
-                    throw new Error("当前生成方式不在模型的可用操作范围内。");
-                }
-
-                const parameterKeys = (model.params ?? []).flatMap((parameter) =>
-                    typeof parameter.key === "string" ? [parameter.key] : [],
-                );
-                const duration = Number.parseInt(request.params.duration ?? "", 10);
-                const defaults = creationVideoDefaults(creationModelLogicalId(model));
-                const task = await startCreationGeneration({
-                    files: request.files,
-                    mediaMode,
-                    modelId: model.id,
-                    operation,
-                    prompt: request.prompt,
-                    settings: creationSettings({
-                        audioEnabled: request.params.audio ?? true,
-                        audioSettings: { speed: 1, volume: 50 },
-                        mediaMode,
-                        multiCamera: false,
-                        operation,
-                        parameterKeys,
-                        provider: model.provider,
-                        quantity: request.params.quantity ?? 1,
-                        settings: {
-                            background: request.params.background ?? "auto",
-                            duration: Number.isFinite(duration) ? duration : defaults.duration,
-                            previewMode: request.params.previewMode ?? false,
-                            ratio: request.params.ratio ?? "adaptive",
-                            resolution: request.params.resolution || defaults.resolution || "",
-                            size: request.params.size,
-                        },
-                    }),
-                });
-
-                if (!task.id) {
-                    throw new Error("生成任务响应缺少任务标识。");
-                }
-
-                appendGenerationTurn(request, task.id);
-                queryClient.invalidateQueries({ queryKey: CREATION_TASKS_QUERY_KEY });
-                MessagePlugin.success("生成任务已提交。");
-            } catch (error) {
-                MessagePlugin.error(consoleErrorMessage(error, error instanceof Error ? error.message : "生成失败。"));
-                throw error;
+            if (!mode) {
+                throw new Error("当前工作区未配置该生成类型。");
             }
 
+            const modelChoice = resolveCreationModel(
+                creationModelsForFeature(catalog, capsuleKind as "image" | "video" | "podcast"),
+                request.params,
+            );
+            const model = modelChoice?.model;
+
+            if (!model?.id) {
+                throw new Error("未找到可用的生成模型，请刷新后重试。");
+            }
+
+            const hasInput = request.files.length > 0;
+            const toolMode = mediaMode === "video" ? (hasInput ? "reference" : "text") : "default";
+            const operation = resolveCreationOperation(mode, toolMode, hasInput, model.supportedModes);
+
+            if (!operation) {
+                throw new Error("当前生成方式不在模型的可用操作范围内。");
+            }
+
+            const parameterKeys = (model.params ?? []).flatMap((parameter) =>
+                typeof parameter.key === "string" ? [parameter.key] : [],
+            );
+            const defaults = creationModelDefaultSettings(model, mediaMode === "audio" ? "podcast" : mediaMode);
+            const duration = Number.parseInt(request.params.duration ?? "", 10);
+            const task = await startCreationGeneration({
+                files: request.files,
+                mediaMode,
+                modelId: model.id,
+                operation,
+                prompt: request.prompt,
+                settings: creationSettings({
+                    audioEnabled: request.params.audio ?? (typeof defaults.audio === "boolean" ? defaults.audio : true),
+                    audioSettings: {
+                        backgroundPrompt: undefined,
+                        language: undefined,
+                        speed: typeof defaults.rate === "number" ? defaults.rate : 1,
+                        voiceId: request.params.voice,
+                        volume: typeof defaults.volume === "number" ? defaults.volume : 50,
+                    },
+                    mediaMode,
+                    multiCamera: false,
+                    operation,
+                    parameterKeys,
+                    provider: model.provider,
+                    quantity:
+                        request.params.quantity ?? (typeof defaults.quantity === "number" ? defaults.quantity : 1),
+                    settings: {
+                        background:
+                            request.params.background ??
+                            (typeof defaults.background === "string" ? defaults.background : ""),
+                        duration:
+                            Number.isFinite(duration) && duration > 0
+                                ? duration
+                                : typeof defaults.duration === "number"
+                                  ? defaults.duration
+                                  : 0,
+                        previewMode:
+                            request.params.previewMode ??
+                            (typeof defaults.previewMode === "boolean" ? defaults.previewMode : false),
+                        ratio: request.params.ratio ?? (typeof defaults.ratio === "string" ? defaults.ratio : ""),
+                        resolution:
+                            request.params.resolution ??
+                            (typeof defaults.resolution === "string" ? defaults.resolution : ""),
+                        size: request.params.size,
+                    },
+                }),
+            });
+
+            if (!task.id) {
+                throw new Error("生成任务响应缺少任务标识。");
+            }
+
+            appendGenerationTurn(request, mediaMode, task.id);
+            void queryClient.invalidateQueries({ queryKey: CREATION_TASKS_QUERY_KEY });
+            MessagePlugin.success("生成任务已提交。");
+        } catch (error) {
+            MessagePlugin.error(consoleErrorMessage(error, error instanceof Error ? error.message : "生成失败。"));
+            throw error;
+        }
+    };
+
+    const handleSubmit = async (request: AiChatComposerRequest) => {
+        const mediaMode = creationMediaMode(request.capsule?.kind);
+
+        if (mediaMode && request.capsule) {
+            await startGeneration(request, mediaMode, request.capsule.kind);
             return;
         }
 
         if (request.capsule) {
-            appendMockTurn(request);
-
-            try {
-                await createConversationSession(title, request.projectId);
-                await refreshConversationLists();
-            } catch (error) {
-                MessagePlugin.error(consoleErrorMessage(error, "会话记录保存失败。"));
-            }
-
-            return;
+            throw new Error("当前输入框仅支持图片、视频和音频生成。");
         }
 
         try {
-            const session = await createConversationSession(title, request.projectId);
+            const session = await createConversationSession(
+                conversationTitleFromPrompt(request.prompt),
+                request.projectId,
+            );
 
             await refreshConversationLists();
 
@@ -342,20 +310,12 @@ export function DansView() {
                     <div className={styles.thread} ref={threadRef}>
                         <div className={styles.threadToolbar}>
                             <span className={styles.threadHint}>本次会话的生成记录</span>
-                            <button
-                                className={styles.clearButton}
-                                onClick={() => {
-                                    setTurns([]);
-                                    setGenerationTurns([]);
-                                }}
-                                type="button"
-                            >
+                            <button className={styles.clearButton} onClick={() => setGenerationTurns([])} type="button">
                                 <Trash2 size={14} strokeWidth={1.8} />
                                 清空记录
                             </button>
                         </div>
-                        {generationTurns.length > 0 ? <DansGenerationThread turns={generationTurns} /> : null}
-                        {turns.length > 0 ? <DansMockThread turns={turns} /> : null}
+                        <DansGenerationThread turns={generationTurns} />
                     </div>
                 ) : (
                     <div className={styles.recommendations}>

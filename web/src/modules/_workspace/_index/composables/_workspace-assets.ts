@@ -1,6 +1,5 @@
 import { type Asset, axiosInstance } from "@pudans-dev/api-client";
 
-import { isDemoMode } from "@/demo/_demo-mode";
 import { csrfHeaders } from "@/modules/_auth/composables/_auth-login";
 import {
     type StorageFile,
@@ -79,7 +78,7 @@ export async function getWorkspaceAssetFacets(): Promise<WorkspaceAssetFacets> {
     return (await axiosInstance.get<WorkspaceAssetFacets>(`${API_ROOT}/assets/-/facets`)).data;
 }
 
-// 演示模式由本地接口返回素材地址，真实模式申请带时效的下载地址。
+// 申请带时效的文件下载地址。
 export async function getWorkspaceAssetDownloadUrl(storageFileId: string): Promise<string> {
     const url = await createStorageFileDownloadUrl(storageFileId);
 
@@ -90,15 +89,11 @@ export async function getWorkspaceAssetDownloadUrl(storageFileId: string): Promi
     return url;
 }
 
-// 真实上传逐个文件走分片会话，Demo 模式只生成占位资产标识。
+// 逐个文件走存储上传，再登记为资产。
 export async function uploadWorkspaceAssets(
     files: readonly File[],
     options: WorkspaceAssetUploadOptions,
 ): Promise<string[]> {
-    if (isDemoMode()) {
-        return files.map((file, index) => `demo-asset-${assetKind(file)}-${Date.now()}-${index}`);
-    }
-
     const assetIds: string[] = [];
 
     for (const file of files) {

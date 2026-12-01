@@ -1,95 +1,115 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 
-import { RadioGroup, Tag } from "tdesign-react";
+import { useQuery } from "@tanstack/react-query";
+import { RefreshCw, Sparkles } from "lucide-react";
+import { Button, Card, Loading, Tag } from "tdesign-react";
 
-import { DemoBadge } from "@/demo/components/demo-badge";
+import { consoleErrorMessage } from "@/modules/_workspace/_console/composables/_errors";
+import { type AiToolDescriptor, listAiTools } from "@/modules/_workspace/_console/modules/dans/composables/_dans";
+import { INDEX_PAGE_KEYS, indexPageHref } from "@/routes/(_workspace)/(_index)/paths";
 
-import { AiToolCard } from "./components/ai-tool-card";
-import { AiToolDrawer } from "./components/ai-tool-drawer";
-import { AI_TOOLS, AI_TOOL_CATEGORIES, type AiTool, type AiToolCategory } from "./composables/_ai-tool-catalog";
 import styles from "./styles/ai-tools.module.css";
 
-const CATEGORY_OPTIONS = AI_TOOL_CATEGORIES.map((category) => ({ label: category, value: category }));
+const AI_TOOLS_QUERY_KEY = ["index", "ai-tools", "catalog"] as const;
 
-function matchesCategory(tool: AiTool, category: AiToolCategory): boolean {
-    if (category === "全部") {
-        return true;
-    }
+function AiToolCard({ onSelect, tool }: { onSelect: () => void; tool: AiToolDescriptor }) {
+    const label = tool.label?.trim() || tool.key;
+    const description = tool.description?.trim();
 
-    if (category === "精选") {
-        return tool.featured;
-    }
-
-    return tool.category === category;
+    return (
+        <div className={styles.cardShell}>
+            <Card bordered bodyClassName={styles.cardBody} className={styles.card}>
+                <div className={styles.body}>
+                    <span aria-hidden className={styles.icon}>
+                        <Sparkles size={18} />
+                    </span>
+                    <div className={styles.text}>
+                        <div className={styles.titleRow}>
+                            <span className={styles.cardTitle} title={label}>
+                                {label}
+                            </span>
+                            <span className={styles.key}>{tool.key}</span>
+                        </div>
+                        {description ? <span className={styles.description}>{description}</span> : null}
+                    </div>
+                </div>
+            </Card>
+            <Button
+                aria-label={`${label}：进入创作页面`}
+                className={styles.overlay}
+                onClick={onSelect}
+                type="button"
+                variant="text"
+            />
+        </div>
+    );
 }
 
 export function AiToolsView() {
-    const [activeCategory, setActiveCategory] = useState<AiToolCategory>(AI_TOOL_CATEGORIES[0]);
-    const [selectedTool, setSelectedTool] = useState<AiTool>();
-    const scrollerRef = useRef<HTMLDivElement>(null);
-    const visibleTools = AI_TOOLS.filter((tool) => matchesCategory(tool, activeCategory));
-
-    const selectCategory = (category: AiToolCategory) => {
-        setActiveCategory(category);
-        scrollerRef.current?.scrollTo({ top: 0 });
-    };
+    const router = useRouter();
+    const toolsQuery = useQuery({
+        queryKey: AI_TOOLS_QUERY_KEY,
+        queryFn: listAiTools,
+        staleTime: 60_000,
+    });
+    const tools = (toolsQuery.data ?? []).filter((tool) => tool.enabled !== false);
 
     return (
         <section aria-labelledby="ai-tools-page-title" className={styles.page}>
-            <div className={styles.scroller} ref={scrollerRef}>
+            <div className={styles.scroller}>
                 <div className={styles.content}>
                     <header className={styles.hero}>
-                        <div className={styles.heroMeta}>
-                            <DemoBadge />
-                            <span className={styles.heroNote}>本地演示目录 · 生成结果仅用于界面演示</span>
-                        </div>
-                        <h1 className={styles.title} id="ai-tools-page-title">
-                            创作所需 一应俱全
+                        <h1 className={styles.pageTitle} id="ai-tools-page-title">
+                            AI 工具
                         </h1>
                         <p className={styles.subtitle}>
-                            选择工具体验模拟创作流程；所有结果均为演示，不会调用真实模型。
+                            以下工具来自当前工作区的生成目录，点击卡片进入对应的创作流程。
                         </p>
-                        <div className={styles.categoryBar}>
-                            <RadioGroup
-                                className={styles.categories}
-                                onChange={(value) => selectCategory(value as AiToolCategory)}
-                                options={CATEGORY_OPTIONS}
-                                theme="button"
-                                value={activeCategory}
-                                variant="default-filled"
-                            />
+                        <div className={styles.summary}>
+                            <Tag size="small" variant="outline">
+                                {toolsQuery.isPending ? "正在读取" : `${tools.length} 个可用工具`}
+                            </Tag>
                         </div>
                     </header>
 
-                    <section aria-labelledby="ai-tools-results-title" className={styles.results}>
-                        <div className={styles.resultsHeader}>
-                            <h2 className={styles.resultsTitle} id="ai-tools-results-title">
-                                {activeCategory === "全部" ? "全部工具" : activeCategory}
-                            </h2>
-                            <Tag size="small" variant="outline">
-                                {visibleTools.length} 个工具
-                            </Tag>
+                    {toolsQuery.isPending ? (
+                        <div className={styles.statePanel}>
+                            <Loading loading size="24px" />
+                            <span className={styles.stateTitle}>正在加载工具目录</span>
+                            <span className={styles.stateCopy}>从当前工作区读取已启用的生成工具。</span>
                         </div>
+                    ) : toolsQuery.isError ? (
+                        <div className={styles.statePanel} role="alert">
+                            <span className={styles.stateTitle}>工具目录加载失败</span>
+                            <span className={styles.stateCopy}>{consoleErrorMessage(toolsQuery.error)}</span>
+                            <Button onClick={() => void toolsQuery.refetch()} variant="outline">
+                                <RefreshCw size={15} />
+                                重新加载
+                            </Button>
+                        </div>
+                    ) : tools.length === 0 ? (
+                        <div className={styles.statePanel}>
+                            <span aria-hidden className={styles.stateIcon}>
+                                <Sparkles size={26} />
+                            </span>
+                            <span className={styles.stateTitle}>当前没有可用工具</span>
+                            <span className={styles.stateCopy}>工作区启用生成工具后会自动显示在这里。</span>
+                        </div>
+                    ) : (
                         <div className={styles.grid}>
-                            {visibleTools.map((tool) => (
+                            {tools.map((tool) => (
                                 <AiToolCard
-                                    badge={tool.badge}
-                                    category={tool.category}
-                                    cover={tool.cover}
-                                    description={tool.description}
-                                    key={tool.id}
-                                    onSelect={() => setSelectedTool(tool)}
-                                    title={tool.title}
+                                    key={tool.key}
+                                    onSelect={() => router.push(indexPageHref(INDEX_PAGE_KEYS.create))}
+                                    tool={tool}
                                 />
                             ))}
                         </div>
-                    </section>
+                    )}
                 </div>
             </div>
-
-            {selectedTool ? <AiToolDrawer onClose={() => setSelectedTool(undefined)} tool={selectedTool} /> : null}
         </section>
     );
 }

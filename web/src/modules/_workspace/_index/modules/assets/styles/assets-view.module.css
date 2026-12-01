@@ -1646,20 +1646,113 @@ button.assetPreviewButton > :global(.t-button__text) {
     line-height: 19px;
 }
 
-.uploadTypeGrid {
+.uploadDropzone {
     display: flex;
     width: 100%;
-}
-
-.uploadTypeGrid :global(.t-radio-button) {
-    flex: 1 1 0;
-    justify-content: center;
-}
-
-.uploadTypeLabel {
-    display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: 12px;
+    padding: 18px 16px;
+    border: 1px dashed var(--td-component-border);
+    border-radius: 10px;
+    background: var(--td-bg-color-container);
+    color: var(--td-text-color-primary);
+    cursor: pointer;
+    text-align: left;
+    transition: border-color 0.2s ease;
+}
+
+.uploadDropzone:hover {
+    border-color: var(--td-brand-color);
+}
+
+.uploadDropzoneIcon {
+    display: inline-flex;
+    width: 40px;
+    height: 40px;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    border-radius: 10px;
+    background: var(--td-brand-color-light);
+    color: var(--td-brand-color);
+}
+
+.uploadDropzoneCopy {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.uploadDropzoneCopy strong {
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.uploadDropzoneCopy span {
+    color: var(--td-text-color-placeholder);
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 19px;
+}
+
+.uploadFileList {
+    display: flex;
+    max-height: 220px;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+}
+
+.uploadFileRow {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--td-bg-color-secondarycontainer);
+}
+
+.uploadFileCopy {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.uploadFileName {
+    overflow: hidden;
+    color: var(--td-text-color-primary);
+    font-size: 13px;
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.uploadFileMeta {
+    color: var(--td-text-color-placeholder);
+    font-size: 12px;
+    line-height: 18px;
+}
+
+.uploadFileRemove {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    background: transparent;
+    color: var(--td-text-color-placeholder);
+    cursor: pointer;
+}
+
+.uploadFileRemove:hover {
+    color: var(--td-error-color);
 }
 
 .choiceGrid {
@@ -1840,7 +1933,8 @@ button.assetPreviewButton > :global(.t-button__text) {
     font: var(--td-font-body-small);
 }
 
-.memoryFlowSteps :global(.t-steps--vertical.t-steps--dot-anchor.t-steps--positive .t-steps-item:not(:last-child)::before) {
+.memoryFlowSteps
+    :global(.t-steps--vertical.t-steps--dot-anchor.t-steps--positive .t-steps-item:not(:last-child)::before) {
     border-right-width: 1px;
     border-right-color: var(--td-component-stroke);
 }

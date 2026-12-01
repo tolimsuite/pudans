@@ -7,7 +7,7 @@ export type UserRoleState = {
     userRole: UserRole;
 };
 
-// 演示角色只保存在浏览器内存，不代表后端权限。
+// 角色状态只保存在浏览器内存，不代表后端权限。
 export const userRoleStore = createStore<UserRoleState>({
     roleInitialized: false,
     userRole: "user",

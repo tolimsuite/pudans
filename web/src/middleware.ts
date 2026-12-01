@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from "next/server";
 
 import { readSetupRequired } from "@/modules/_setup/composables/_setup-guard";
 import {
+    INDEX_ACTIVE_SESSION_PARAM,
     INDEX_BASE_PATH,
     INDEX_LEGACY_PAGE_PARAM,
     INDEX_NAV_GROUP,
@@ -35,10 +36,12 @@ function legacyIndexRedirect(request: NextRequest): NextResponse | undefined {
     }
 
     const sessionIds = request.nextUrl.searchParams.getAll(INDEX_SESSION_PARAM);
+    const activeSessionId = request.nextUrl.searchParams.get(INDEX_ACTIVE_SESSION_PARAM) ?? undefined;
 
-    return NextResponse.redirect(new URL(indexPageHref(page, sessionIds), request.url));
+    return NextResponse.redirect(new URL(indexPageHref(page, sessionIds, undefined, activeSessionId), request.url));
 }
 
+// 统一处理初始化、登录和默认工作区跳转，避免每个页面重复判断。
 export async function middleware(request: NextRequest) {
     const { pathname } = request.nextUrl;
 

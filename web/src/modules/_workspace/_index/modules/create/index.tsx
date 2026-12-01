@@ -8,12 +8,7 @@ import type { AiCreationCatalog, AiCreationMediaMode } from "@pudans-dev/api-cli
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Tabs } from "tdesign-react";
 
-import { DEMO_GENERATION_TASKS } from "@/demo/_demo-console-data";
-import { DEMO_CREATION_CATALOG, type DemoCreationSubmission, createDemoCreationItem } from "@/demo/_demo-create-data";
-import { isDemoMode, isDemoPreview } from "@/demo/_demo-mode";
-import { findModel, findModelByLogicalName, normalizeFeatureParams } from "@/demo/_demo-model-registry";
 import { useMessagePrompt } from "@/hooks/ui/use-message-prompt";
-import { addDemoGeneratedWork, useDemoTemplates, useDemoWorks } from "@/stores/_workspace/demo-works-store";
 import { clearRemixPreset, useRemixPreset } from "@/stores/_workspace/remix-preset-store";
 
 import { consoleErrorMessage } from "../../../_console/composables/_errors";
@@ -23,6 +18,11 @@ import type {
     ComposerSubmission,
     ComposerTemplatePreset,
 } from "../../components/floating-chat-composer/composer-types";
+import {
+    normalizeComposerQuantity,
+    normalizeComposerSettings,
+} from "../../components/floating-chat-composer/composer-types";
+import { creationModelLogicalId, creationParameterDefinitions } from "../../composables/_creation-parameters";
 import { CreateFeed } from "./components/create-feed";
 import {
     CREATE_CATEGORY_QUERY_KEY,
@@ -35,9 +35,6 @@ import {
 import {
     CREATION_CATALOG_QUERY_KEY,
     CREATION_TASKS_QUERY_KEY,
-    creationModelLabel,
-    creationModelLogicalId,
-    creationModelPosition,
     creationSettings,
     getCreationCatalog,
     resolveCreationOperation,
@@ -75,40 +72,29 @@ function catalogModels(
         }
 
         const mediaMode = mode.id;
-        const capabilityKind = mediaMode === "audio" ? "tts" : mediaMode;
 
-        result[mediaMode] = (mode.models ?? [])
-            .flatMap((model) => {
-                const logicalId = creationModelLogicalId(model);
-                const position = creationModelPosition(mediaMode, logicalId);
+        result[mediaMode] = (mode.models ?? []).flatMap((model) => {
+            const logicalId = creationModelLogicalId(model);
 
-                if (!model.id || !logicalId || position === undefined) {
-                    return [];
-                }
+            if (!model.id || !logicalId || model.enabled === false) {
+                return [];
+            }
 
-                return [
-                    {
-                        position,
-                        option: {
-                            capability: findModelByLogicalName(logicalId, capabilityKind),
-                            id: logicalId,
-                            label: creationModelLabel(
-                                mediaMode,
-                                logicalId,
-                                model.label || model.logicalName || model.id,
-                            ),
-                            parameterKeys: (model.params ?? []).flatMap((parameter) =>
-                                typeof parameter.key === "string" ? [parameter.key] : [],
-                            ),
-                            provider: model.provider?.trim() || undefined,
-                            requestId: model.id,
-                            supportedModes: model.supportedModes ?? undefined,
-                        },
-                    },
-                ];
-            })
-            .sort((left, right) => left.position - right.position)
-            .map(({ option }) => option);
+            return [
+                {
+                    id: logicalId,
+                    label: model.label?.trim() || model.logicalName?.trim() || logicalId,
+                    model,
+                    parameterKeys: creationParameterDefinitions(
+                        model,
+                        mediaMode === "audio" ? "podcast" : mediaMode,
+                    ).map((parameter) => parameter.key),
+                    provider: model.provider?.trim() || undefined,
+                    requestId: model.id,
+                    supportedModes: model.supportedModes ?? undefined,
+                },
+            ];
+        });
     }
 
     return result;
@@ -134,17 +120,13 @@ function availableMediaModes(
 
 export function CreateView() {
     const queryClient = useQueryClient();
-    const demo = isDemoMode() || isDemoPreview();
     const [activeSection, setActiveSection] = useState<CreateSection>(CREATE_SECTIONS.discover);
     const [activeCategory, setActiveCategory] = useState<string | null>(null);
     const [activeMediaType, setActiveMediaType] = useState<CreateMediaFilter>("ALL");
-    const demoWorks = useDemoWorks();
-    const demoTemplates = useDemoTemplates();
     const [templatePreset, setTemplatePreset] = useState<ComposerTemplatePreset | null>(null);
     const remixPreset = useRemixPreset();
     const prompt = useMessagePrompt();
     const creationCatalog = useQuery({
-        enabled: !demo,
         queryKey: CREATION_CATALOG_QUERY_KEY,
         queryFn: getCreationCatalog,
     });
@@ -157,18 +139,16 @@ export function CreateView() {
     const categoryNotice = categoryQuery.isError
         ? `内容分类加载失败：${consoleErrorMessage(categoryQuery.error)}`
         : null;
-    const catalog = demo ? DEMO_CREATION_CATALOG : creationCatalog.data;
-    const catalogLoading = !demo && creationCatalog.isLoading;
+    const catalog = creationCatalog.data;
+    const catalogLoading = creationCatalog.isLoading;
     const modelsByMediaMode = useMemo(() => catalogModels(catalog), [catalog]);
     const mediaModes = useMemo(() => availableMediaModes(modelsByMediaMode, catalog), [catalog, modelsByMediaMode]);
     const modelCount = CREATION_MEDIA_MODES.reduce((count, mode) => count + (modelsByMediaMode[mode]?.length ?? 0), 0);
-    const catalogNotice = demo
-        ? null
-        : creationCatalog.isError
-          ? `创作目录加载失败：${consoleErrorMessage(creationCatalog.error)}`
-          : !creationCatalog.isLoading && creationCatalog.data && modelCount === 0
-            ? "还没有可用的创作模型，请先在「AI 服务商」中启用模型并绑定渠道。"
-            : null;
+    const catalogNotice = creationCatalog.isError
+        ? `创作目录加载失败：${consoleErrorMessage(creationCatalog.error)}`
+        : !creationCatalog.isLoading && catalog && modelCount === 0
+          ? "还没有可用的创作模型，请先在「AI 服务商」中启用模型并绑定渠道。"
+          : null;
     const sectionTabs = [
         {
             label: "发现",
@@ -184,67 +164,35 @@ export function CreateView() {
         },
     ];
 
-    // 已知模型统一收敛参数边界，未知模型保留服务端原值
+    // 提交前按当前模型声明的参数收敛，避免发送未声明或越界的设置
     const normalizeSubmission = (submission: ComposerSubmission): ComposerSubmission => {
-        if (submission.mediaMode === "audio") {
-            return submission;
-        }
-
         const modelOption = modelsByMediaMode[submission.mediaMode]?.find(
             (option) => option.id === submission.modelId || option.requestId === submission.modelId,
         );
-        const logicalModelId = modelOption?.id ?? submission.modelId;
 
-        if (!findModel(logicalModelId, submission.mediaMode)) {
-            return { ...submission, modelId: logicalModelId };
+        if (!modelOption) {
+            throw new Error("当前生成类型没有可用模型。");
         }
-
-        const params = normalizeFeatureParams(submission.mediaMode, {
-            duration: `${submission.settings.duration}s`,
-            model: logicalModelId,
-            quantity: submission.quantity,
-            ratio: submission.settings.ratio,
-            resolution: submission.settings.resolution,
-        });
-        const duration = Number.parseInt(params.duration ?? "", 10);
 
         return {
             ...submission,
-            modelId: params.model ?? logicalModelId,
-            parameterKeys: modelOption?.parameterKeys ?? submission.parameterKeys,
-            quantity: params.quantity ?? 1,
-            requestId: modelOption?.requestId ?? submission.requestId,
-            settings: {
-                ...submission.settings,
-                duration: Number.isFinite(duration) ? duration : submission.settings.duration,
-                ratio: params.ratio ?? submission.settings.ratio,
-                resolution: params.resolution ?? submission.settings.resolution,
-            },
+            modelId: modelOption.id,
+            parameterKeys: modelOption.parameterKeys ?? submission.parameterKeys,
+            quantity: normalizeComposerQuantity(modelOption, submission.mediaMode, submission.quantity),
+            requestId: modelOption.requestId ?? submission.requestId,
+            settings: normalizeComposerSettings(
+                submission.mediaMode,
+                modelOption,
+                submission.settings,
+                submission.toolMode,
+            ),
         };
     };
 
     const handleSend = async (submission: ComposerSubmission) => {
-        const effectiveSubmission = normalizeSubmission(submission);
-
-        if (demo) {
-            const created = createDemoCreationItem({
-                durationSeconds: effectiveSubmission.settings.duration,
-                mediaMode: effectiveSubmission.mediaMode,
-                modelId: effectiveSubmission.modelId,
-                prompt: effectiveSubmission.prompt,
-                ratio: effectiveSubmission.settings.ratio,
-                resolution: effectiveSubmission.settings.resolution,
-            } satisfies DemoCreationSubmission);
-
-            addDemoGeneratedWork(created);
-            setActiveCategory(null);
-            setActiveMediaType("ALL");
-            setActiveSection(CREATE_SECTIONS.discover);
-            prompt.success("生成完成，新作品已加入发现页。");
-            return;
-        }
-
         try {
+            const effectiveSubmission = normalizeSubmission(submission);
+
             if (effectiveSubmission.mediaMode === "audio" && !effectiveSubmission.audioSettings.voiceId?.trim()) {
                 throw new Error("请先在音色库选择音色。");
             }
@@ -372,14 +320,10 @@ export function CreateView() {
                 <div className={styles.feed}>
                     <CreateFeed
                         category={activeCategory}
-                        extraTemplates={demo ? demoTemplates : undefined}
                         mediaType={activeMediaType}
                         modelsByMediaMode={modelsByMediaMode}
                         onUseTemplate={setTemplatePreset}
-                        publishable={demo}
                         section={activeSection}
-                        showcaseItems={demo ? demoWorks : undefined}
-                        showcaseTasks={demo ? DEMO_GENERATION_TASKS : undefined}
                     />
                 </div>
             </div>

@@ -88,7 +88,7 @@ function parsePrefill(raw: string): DansComposerPrefill | null {
         },
         id: text(parsed.id) ?? `asset-remix-${kind}`,
         notice: text(parsed.notice) ?? DEFAULT_DANS_PREFILL_NOTICE,
-        params: prefillParams(kind, params),
+        params: prefillParams(params),
         prompt,
     };
 }
@@ -108,28 +108,27 @@ function normalizePrefill(prefill: DansComposerPrefill): DansComposerPrefill | n
         },
         id: text(prefill.id) ?? `asset-remix-${kind}`,
         notice: text(prefill.notice) ?? DEFAULT_DANS_PREFILL_NOTICE,
-        params: prefillParams(kind, prefill.params as unknown as Record<string, unknown>),
+        params: prefillParams(prefill.params as unknown as Record<string, unknown>),
         prompt: text(prefill.prompt) ?? `生成同款${kind === "image" ? "图片" : "视频"}`,
     };
 }
 
-function prefillParams(kind: "image" | "video", params: Record<string, unknown>): AiChatComposerFeatureParams {
-    const resolution = text(params.resolution) ?? (kind === "image" ? "1024*1024" : "720p");
+function prefillParams(params: Record<string, unknown>): AiChatComposerFeatureParams {
     const result: AiChatComposerFeatureParams = {
-        background: text(params.background) ?? "auto",
-        model: text(params.model) ?? (kind === "image" ? "qwen-image-2.0-pro" : "wan3.0-video"),
+        background: text(params.background),
+        duration: text(params.duration),
+        model: text(params.model),
         modelId: text(params.modelId),
-        quantity: positiveInteger(params.quantity) ?? 1,
-        ratio: text(params.ratio) ?? (kind === "image" ? "1:1" : "16:9"),
-        resolution,
-        size: text(params.size) ?? (kind === "image" ? "1024*1024" : "1280*720"),
+        quantity: positiveInteger(params.quantity),
+        ratio: text(params.ratio),
+        resolution: text(params.resolution),
+        size: text(params.size),
+        voice: text(params.voice),
     };
 
-    if (kind === "video") {
-        result.duration = text(params.duration) ?? "5";
-    }
-
-    return result;
+    return Object.fromEntries(
+        Object.entries(result).filter(([, value]) => value !== undefined),
+    ) as AiChatComposerFeatureParams;
 }
 
 function positiveInteger(value: unknown): number | undefined {

@@ -31,7 +31,6 @@ import { indexGenerationHref } from "@/routes/(_workspace)/(_index)/paths";
 import { ExploreKindIcon } from "../../explore/components/explore-kind-icon";
 import { useWorkspaceAssetUrl } from "../composables/_asset-url";
 import {
-    ASSET_MEDIA_FALLBACK_URL,
     assetFileActionLabel,
     assetFileFormat,
     assetKindLabel,
@@ -97,12 +96,7 @@ export function AssetCard({
     const duration = asset.durationMs ? formatElapsedTime(asset.durationMs) : null;
     const coverUrl = assetMetadataText(asset, "previewUrl");
     const primaryImageUrl = coverUrl ?? (isImage ? (signedUrl ?? null) : null);
-    const imageUrl =
-        primaryImageUrl && failedUrl !== primaryImageUrl
-            ? primaryImageUrl
-            : failedUrl === ASSET_MEDIA_FALLBACK_URL
-              ? null
-              : ASSET_MEDIA_FALLBACK_URL;
+    const imageUrl = primaryImageUrl && failedUrl !== primaryImageUrl ? primaryImageUrl : null;
     const videoPreviewUrl = !primaryImageUrl && signedUrl && failedUrl !== signedUrl ? signedUrl : null;
     const interactive = Boolean(onOpen) && (isMedia || asset.kind !== "other");
     const openPreview = () => {
@@ -141,7 +135,7 @@ export function AssetCard({
                     className={styles.assetImage}
                     fill
                     loading="eager"
-                    onError={() => setFailedUrl(primaryImageUrl ?? ASSET_MEDIA_FALLBACK_URL)}
+                    onError={() => setFailedUrl(primaryImageUrl)}
                     sizes="(max-width: 767px) 100vw, (max-width: 1279px) 33vw, 25vw"
                     src={imageUrl}
                     unoptimized

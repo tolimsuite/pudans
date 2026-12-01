@@ -7,12 +7,14 @@ import type {
 } from "@pudans-dev/api-client";
 
 import {
-    creationModelLabel,
+    type AiCreationParameterDefinition,
     creationModelLogicalId,
-    creationModelPosition,
-    creationParameterOverrides,
-} from "../../modules/create/composables/_generation";
+    creationParameterDefinitions,
+} from "../../composables/_creation-parameters";
 import type { AiChatComposerFeatureKind, AiChatComposerFeatureParams } from "./chat-input-types";
+
+export type { AiCreationParameterDefinition };
+export { creationParameterDefinitions };
 
 export const AI_CHAT_CATALOG_QUERY_KEY = ["index", "ai-chat-catalog"] as const;
 
@@ -44,41 +46,6 @@ export type AiReasoningChoice = {
     value: string;
 };
 
-export type AiCreationParameterDefinition = {
-    defaultValue?: boolean | number | string;
-    key: string;
-    label: string;
-    max?: number;
-    min?: number;
-    options: readonly { label: string; value: string }[];
-    step?: number;
-    type: "boolean" | "enum" | "integer";
-};
-
-const PARAMETER_LABELS: Record<string, string> = {
-    audio: "音频",
-    background: "背景",
-    duration: "时长",
-    previewMode: "预览模式",
-    quantity: "数量",
-    ratio: "比例",
-    resolution: "分辨率",
-    size: "尺寸",
-    voiceId: "音色",
-};
-
-const IMAGE_SIZE_PRESETS: readonly { label: string; value: string }[] = [
-    { label: "自动", value: "" },
-    { label: "2048 × 2048", value: "2048*2048" },
-    { label: "2048 × 1152", value: "2048*1152" },
-    { label: "1152 × 2048", value: "1152*2048" },
-    { label: "2048 × 1536", value: "2048*1536" },
-    { label: "1536 × 2048", value: "1536*2048" },
-    { label: "1536 × 1024", value: "1536*1024" },
-    { label: "1024 × 1536", value: "1024*1536" },
-    { label: "1024 × 1024", value: "1024*1024" },
-];
-
 const STANDARD_REASONING_CHOICES: readonly AiReasoningChoice[] = [
     { label: "低", standard: true, value: "low" },
     { label: "中", standard: true, value: "medium" },
@@ -86,18 +53,6 @@ const STANDARD_REASONING_CHOICES: readonly AiReasoningChoice[] = [
     { label: "极高", standard: true, value: "xhigh" },
     { label: "最高", standard: true, value: "max" },
 ];
-
-const BACKGROUND_LABELS: Record<string, string> = {
-    auto: "自动",
-    transparent: "透明",
-};
-
-const RATIO_LABELS: Record<string, string> = {
-    adaptive: "自适应",
-    auto: "自动",
-};
-
-const MAX_NUMERIC_PARAMETER_OPTIONS = 100;
 
 type ApprovedChatModel = {
     badge?: string;
@@ -244,7 +199,7 @@ export function creationModeForFeature(
 }
 
 export function usesChatModel(kind: AiChatComposerFeatureKind | null | undefined): boolean {
-    return creationModeForFeature(kind) === null && kind !== "transcription";
+    return creationModeForFeature(kind) === null;
 }
 
 export function creationModelsForFeature(
@@ -265,37 +220,26 @@ export function creationModelsForFeature(
 
     const seen = new Set<string>();
 
-    return (mode.models ?? [])
-        .flatMap((model) => {
-            const id = model.id?.trim();
-            const logicalId = creationModelLogicalId(model);
-            const position = creationModelPosition(modeId, logicalId);
+    return (mode.models ?? []).flatMap((model) => {
+        const id = model.id?.trim();
+        const logicalId = creationModelLogicalId(model);
 
-            if (!id || !logicalId || model.enabled === false || seen.has(id) || position === undefined) {
-                return [];
-            }
+        if (!id || !logicalId || model.enabled === false || seen.has(id)) {
+            return [];
+        }
 
-            seen.add(id);
+        seen.add(id);
 
-            return [
-                {
-                    position,
-                    choice: {
-                        id,
-                        label: creationModelLabel(
-                            modeId,
-                            logicalId,
-                            model.label?.trim() || model.logicalName?.trim() || id,
-                        ),
-                        logicalId,
-                        model,
-                        provider: model.provider?.trim() || undefined,
-                    },
-                },
-            ];
-        })
-        .sort((left, right) => left.position - right.position)
-        .map(({ choice }) => choice);
+        return [
+            {
+                id,
+                label: model.label?.trim() || model.logicalName?.trim() || id,
+                logicalId,
+                model,
+                provider: model.provider?.trim() || undefined,
+            },
+        ];
+    });
 }
 
 export function resolveCreationModel(
@@ -343,69 +287,6 @@ export function normalizeCreationFeatureParams(
     }
 
     return next;
-}
-
-export function creationParameterDefinitions(
-    model: AiCreationModel,
-    kind: AiChatComposerFeatureKind | null = null,
-): readonly AiCreationParameterDefinition[] {
-    const definitions: AiCreationParameterDefinition[] = [];
-    const seen = new Set<string>();
-
-    for (const raw of model.params ?? []) {
-        const values = objectValues(raw);
-        const rawKey = textValue(values?.key) ?? textValue(values?.name);
-        const key = rawKey === "voice_id" ? "voiceId" : rawKey;
-
-        if (!values || !key || seen.has(key) || !(key in PARAMETER_LABELS)) {
-            continue;
-        }
-
-        const type = textValue(values.type)?.toLowerCase();
-        const rawOptions = optionValues(values.enum ?? values.options ?? values.examples ?? values.presets);
-        const boolean = type === "boolean" || key === "audio" || key === "previewMode";
-        const numeric =
-            !boolean && (key === "duration" || key === "quantity" || type === "integer" || type === "number");
-        const options = boolean
-            ? [
-                  { label: "开启", value: "true" },
-                  { label: "关闭", value: "false" },
-              ]
-            : numeric
-              ? numericParameterOptions(key, values, rawOptions, kind)
-              : key === "size" && type !== "enum"
-                ? IMAGE_SIZE_PRESETS
-                : rawOptions.map((option) => ({
-                      label: optionLabel(key, option.label, option.value, kind),
-                      value: option.value,
-                  }));
-
-        if (!boolean && options.length === 0) {
-            continue;
-        }
-
-        seen.add(key);
-        definitions.push({
-            defaultValue: defaultParameterValue(values.default),
-            key,
-            label: PARAMETER_LABELS[key],
-            max: numberValue(values.max),
-            min: numberValue(values.min),
-            options,
-            step: numberValue(values.step),
-            type: boolean ? "boolean" : numeric ? "integer" : "enum",
-        });
-    }
-
-    const overrides = creationParameterOverrides(creationModelLogicalId(model));
-
-    if (overrides) {
-        for (const definition of definitions) {
-            Object.assign(definition, overrides[definition.key]);
-        }
-    }
-
-    return definitions;
 }
 
 function modelSupportsReasoning(model: AiModelCatalogItem): boolean {
@@ -585,104 +466,6 @@ function assignParameterValue(params: AiChatComposerFeatureParams, key: string, 
     target[key] = value;
 }
 
-function optionValues(value: unknown): readonly { label: string; value: string }[] {
-    if (!Array.isArray(value)) {
-        return [];
-    }
-
-    return value.flatMap((item) => {
-        if (typeof item === "string" || typeof item === "number") {
-            return [{ label: String(item), value: String(item) }];
-        }
-
-        const values = objectValues(item);
-        const optionValue = textValue(values?.value) ?? textValue(values?.key) ?? textValue(values?.id);
-
-        return optionValue ? [{ label: textValue(values?.label) ?? optionValue, value: optionValue }] : [];
-    });
-}
-
-function numericParameterOptions(
-    key: string,
-    values: Record<string, unknown>,
-    explicitOptions: readonly { label: string; value: string }[],
-    kind: AiChatComposerFeatureKind | null,
-): readonly { label: string; value: string }[] {
-    if (explicitOptions.length > 0) {
-        return explicitOptions.map((option) => ({
-            label: optionLabel(key, option.label, option.value, kind),
-            value: option.value,
-        }));
-    }
-
-    const numbers = new Set<number>(numberValues(values.allowed));
-    const min = numberValue(values.min);
-    const max = numberValue(values.max);
-    const defaultValue = numberValue(values.default);
-    const declaredStep = numberValue(values.step);
-    const step = declaredStep !== undefined && declaredStep >= 1 ? Math.round(declaredStep) : 1;
-
-    if (defaultValue !== undefined) {
-        numbers.add(defaultValue);
-    }
-    if (min !== undefined && max !== undefined && max >= min) {
-        const span = max - min;
-        const interval =
-            span / step + 1 > MAX_NUMERIC_PARAMETER_OPTIONS
-                ? Math.ceil(Math.ceil(span / (MAX_NUMERIC_PARAMETER_OPTIONS - 1)) / step) * step
-                : step;
-
-        for (let value = min; value <= max; value += interval) {
-            numbers.add(value);
-        }
-        numbers.add(max);
-    } else if (min !== undefined) {
-        numbers.add(min);
-    } else if (max !== undefined) {
-        numbers.add(max);
-    }
-
-    return [...numbers]
-        .sort((left, right) => left - right)
-        .map((value) => {
-            const text = String(value);
-
-            return { label: optionLabel(key, text, text, kind), value: text };
-        });
-}
-
-function optionLabel(key: string, label: string, value: string, kind: AiChatComposerFeatureKind | null): string {
-    if (label !== value) {
-        return label;
-    }
-    if (key === "background") {
-        return BACKGROUND_LABELS[value] ?? value;
-    }
-    if (key === "ratio") {
-        return RATIO_LABELS[value] ?? value;
-    }
-    if (key === "duration") {
-        return value === "-1" ? "智能时长" : `${value} 秒`;
-    }
-    if (key === "quantity") {
-        return `${value} ${kind === "image" ? "张" : kind === "video" || kind === "podcast" ? "段" : "条"}`;
-    }
-
-    return value;
-}
-
-function defaultParameterValue(value: unknown): boolean | number | string | undefined {
-    if (typeof value === "boolean" || typeof value === "number" || typeof value === "string") {
-        return value;
-    }
-
-    return undefined;
-}
-
-function objectValues(value: unknown): Record<string, unknown> | undefined {
-    return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
-}
-
 function textValue(value: unknown): string | undefined {
     if (typeof value === "string" && value.trim()) {
         return value.trim();
@@ -705,18 +488,6 @@ function numberValue(value: unknown): number | undefined {
     }
 
     return undefined;
-}
-
-function numberValues(value: unknown): readonly number[] {
-    if (!Array.isArray(value)) {
-        return [];
-    }
-
-    return value.flatMap((item) => {
-        const parsed = numberValue(item);
-
-        return parsed === undefined ? [] : [parsed];
-    });
 }
 
 function nearestNumber(value: number, options: readonly number[]): number {
