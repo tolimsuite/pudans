@@ -11,7 +11,7 @@ Pudans is an enterprise identity and permission management platform. The backend
 
 This order is a hard requirement. If the required file has not been read, do not start the corresponding operation.
 
-1. Before changing code, tests or configuration: read `.agents/rules/development-repo.md`, `.agents/rules/package-layout.md`, `.agents/rules/reuse-and-cleanup.md`, `.agents/rules/testing.md`, `.agents/skills/development-repo/SKILL.md` and `.agents/skills/reuse-check/SKILL.md`.
+1. Before changing code, tests or configuration: read `.agents/rules/development-repo.md`, `.agents/rules/package-layout.md`, `.agents/rules/reuse-and-cleanup.md`, `.agents/rules/testing.md`, `.agents/rules/no-mock-data.md`, `.agents/skills/development-repo/SKILL.md` and `.agents/skills/reuse-check/SKILL.md`.
 2. Before staging or committing: read `.agents/rules/commit.md` and `.agents/skills/commit-repo/SKILL.md`.
 3. Before writing or changing a comment: read `.agents/rules/comments.md` and `.agents/skills/comments/SKILL.md`.
 4. Before adding or changing a role, permission, workspace, menu or extension resource: read `.agents/rules/extensions.md`.
@@ -27,10 +27,11 @@ The existing `.agents/rules/development.md` and `.agents/skills/development/SKIL
 - Change only files required by the task; do not refactor, rename or reformat unrelated code.
 - Record the reuse search evidence in the pull request or task summary.
 
-## No mock data (hard)
+## No mock or demo data (hard)
 
 - Do not add mock, fake, demo, seeded or stubbed data anywhere in the repository, including test fixtures and API responses. Build against real APIs and real configuration.
 - Backend tests may use Mockito mocks for collaborators, but they must not introduce fake product data.
+- Follow `.agents/rules/no-mock-data.md` for the full rule and enforcement checks.
 
 ## Remote operations (hard)
 
@@ -54,6 +55,7 @@ Read the matching rule under `.agents/rules` before starting a task, and follow 
 | Extensions | `.agents/rules/extensions.md` | Extension directory layout, template naming, menu and permission placement |
 | Console UI | `.agents/rules/console-ui.md` | Ant Design and ProComponents usage, responsive layout, bulk actions, Feishu-backed user provisioning and shared component placement |
 | Testing | `.agents/rules/testing.md` | Test-first behaviour changes, JUnit commands, no disabled tests |
+| No mock data | `.agents/rules/no-mock-data.md` | No mock, fake, demo, seeded, stubbed or placeholder product data; real APIs and real configuration only |
 | Skill authoring | `.agents/rules/skills.md` | `.agents/skills/<name>/` layout and SKILL.md requirements |
 
 Precedence: explicit task instructions > `.agents/rules` > default habit. When two rules conflict, follow the more specific or stricter one.
@@ -83,6 +85,7 @@ Skills live in `.agents/skills/<name>/` and are entered through `SKILL.md`. Layo
 | `.agents/rules/extensions.md` | Extension directory layout, template naming, menu and permission placement | Adding or changing a role, permission, workspace, menu or extension resource | Yes |
 | `.agents/rules/console-ui.md` | Console layout, responsiveness, component placement, user provisioning and detail-page rules | Changing a console page, table, form, modal, detail view or shared console component | Yes |
 | `.agents/rules/testing.md` | Test-first behaviour changes and test commands | Before changing behaviour and before commit | Yes |
+| `.agents/rules/no-mock-data.md` | No mock or demo product data anywhere | Before adding or changing responses, fixtures, sample data, seeds, demos or placeholders | Yes |
 | `.agents/rules/commit.md` | Single-line commit format and pre-commit checklist | Before staging or committing | Yes |
 | `.agents/rules/comments.md` | Comment format, scope and content | Before writing or changing a comment | Yes |
 | `.agents/rules/code-style.md` | Formatting, naming, design, types, errors and cleanup | While implementing, refactoring or reviewing | Yes |
