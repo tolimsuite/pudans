@@ -27,7 +27,6 @@ import {
     resolveCreationModel,
     usesChatModel,
 } from "./chat-input-catalog";
-import { ChatInputPluginPanel } from "./chat-input-plugin-panel";
 import { ChatInputProjectPanel } from "./chat-input-project-panel";
 import { ChatInputSelectionChips } from "./chat-input-selection-chips";
 import { ChatInputSkillPanel } from "./chat-input-skill-panel";
@@ -37,7 +36,6 @@ import {
     AI_CHAT_TOOL_FEATURE,
     AI_CHAT_TOOL_LABELS,
     AI_CHAT_TOOL_PLACEHOLDERS,
-    type AiChatComposerAddAction,
     type AiChatComposerCapsule,
     type AiChatComposerFeatureParams,
     type AiChatComposerMode,
@@ -47,16 +45,6 @@ import {
     type AiChatComposerTool,
     type AiChatComposerVariant,
 } from "./chat-input-types";
-
-const ADD_ACTION_MESSAGES: Record<Exclude<AiChatComposerAddAction, "upload">, string> = {
-    "cloud-computer": "云电脑演示环境已就绪",
-    "create-material": "已加载创作资料（演示）",
-    library: "已打开资料库文件选择（演示）",
-};
-
-const FALLBACK_ACTION_MESSAGES: Record<string, string> = {
-    云电脑: "云电脑演示环境已就绪",
-};
 
 async function getAiChatCatalog(): Promise<AiChatCatalog> {
     return (await apiClient.aiCatalog.getAiChatCatalog()).data;
@@ -134,7 +122,6 @@ export function AiChatComposer({
     const [capsule, setCapsule] = useState<AiChatComposerCapsule | null>(null);
     const [selections, setSelections] = useState<AiChatComposerCapsule[]>([]);
     const [featureParams, setFeatureParams] = useState<AiChatComposerFeatureParams>({});
-    const [recordingSeconds, setRecordingSeconds] = useState<number | null>(null);
     const [panel, setPanel] = useState<AiChatComposerPanel>(null);
     const [chatModelId, setChatModelId] = useState<string>();
     const [internalProject, setInternalProject] = useState<ConversationProject | null>(null);
@@ -188,13 +175,12 @@ export function AiChatComposer({
     const senderRef = useRef<HTMLElement>(null);
     const selectionSequenceRef = useRef(0);
     const initialPrefillAppliedRef = useRef(false);
-    const composerRef = useClickOutside<HTMLElement>(() => setPanel(null), panel === "skills" || panel === "plugins");
+    const composerRef = useClickOutside<HTMLElement>(() => setPanel(null), panel === "skills");
     const fileInputRef = useRef<HTMLInputElement>(null);
     const voiceBaseRef = useRef("");
     const project = controlledProject === undefined ? internalProject : controlledProject;
     const value = controlledValue ?? internalValue;
     const speech = useSpeechRecognition();
-    const transcriptionRecording = capsule?.kind === "transcription" && recordingSeconds !== null;
     const updateValue = (nextValue: string) => {
         if (controlledValue === undefined) {
             setInternalValue(nextValue);
@@ -241,7 +227,6 @@ export function AiChatComposer({
             ...defaultCreationFeatureParams(initialCapsule.kind, models[0] ?? null),
             ...initialFeatureParams,
         });
-        setRecordingSeconds(initialCapsule.kind === "transcription" ? 0 : null);
         onInitialPrefillApplied?.();
     }, [creationCatalogQuery.data, initialCapsule, initialFeatureParams, onInitialPrefillApplied]);
 
@@ -260,18 +245,6 @@ export function AiChatComposer({
 
         void MessagePlugin.error(voiceErrorMessage(speech.error));
     }, [speech.error]);
-
-    useEffect(() => {
-        if (!transcriptionRecording) {
-            return;
-        }
-
-        const timer = window.setInterval(() => {
-            setRecordingSeconds((current) => (current === null ? null : current + 1));
-        }, 1000);
-
-        return () => window.clearInterval(timer);
-    }, [transcriptionRecording]);
 
     const focusInput = () => {
         requestAnimationFrame(() => senderRef.current?.focus());
@@ -346,12 +319,10 @@ export function AiChatComposer({
                 projectId: project?.id,
                 prompt,
                 reasoning: runReasoning,
-                recordingSeconds,
                 skills: selections,
             });
             updateValue("");
             setFiles([]);
-            setRecordingSeconds(null);
         } catch {
             return;
         } finally {
@@ -378,15 +349,9 @@ export function AiChatComposer({
         }
     };
 
-    const handleAddAction = (action: AiChatComposerAddAction) => {
+    const handleAddAction = () => {
         setPanel(null);
-
-        if (action === "upload") {
-            fileInputRef.current?.click();
-            return;
-        }
-
-        void MessagePlugin.info(ADD_ACTION_MESSAGES[action]);
+        fileInputRef.current?.click();
     };
 
     const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
@@ -401,7 +366,6 @@ export function AiChatComposer({
         setCapsule(feature);
         const models = feature ? creationModelsForFeature(creationCatalogQuery.data, feature.kind) : [];
         setFeatureParams(feature ? defaultCreationFeatureParams(feature.kind, models[0] ?? null) : {});
-        setRecordingSeconds(feature?.kind === "transcription" ? 0 : null);
         setActiveTool(feature ? (AI_CHAT_TOOL_FEATURE[feature.kind] ?? "chat") : "chat");
     };
 
@@ -496,29 +460,14 @@ export function AiChatComposer({
         speech.start();
     };
 
-    const handleToggleRecording = () => {
-        if (capsule?.kind !== "transcription") {
-            return;
-        }
-
-        setRecordingSeconds((current) => (current === null ? 0 : null));
-        focusInput();
-    };
-
     const togglePanel = (nextPanel: Exclude<AiChatComposerPanel, null>) => {
         setPanel((currentPanel) => (currentPanel === nextPanel ? null : nextPanel));
     };
-    const inlinePanel = variant === "work" && (panel === "skills" || panel === "plugins" || panel === "project");
+    const inlinePanel = variant === "work" && (panel === "skills" || panel === "project");
     const panelContent = panel ? (
         <>
             {panel === "skills" ? (
                 <ChatInputSkillPanel
-                    onSelect={handleSelectMenuItem}
-                    selectedKinds={selections.map((selection) => selection.kind)}
-                    showActions={variant === "work"}
-                />
-            ) : panel === "plugins" ? (
-                <ChatInputPluginPanel
                     onSelect={handleSelectMenuItem}
                     selectedKinds={selections.map((selection) => selection.kind)}
                 />
@@ -570,16 +519,10 @@ export function AiChatComposer({
             onSend={() => submit(value)}
             onStop={handleStop}
             onToggleAddPanel={() => togglePanel("add")}
-            onTogglePluginsPanel={() => togglePanel("plugins")}
-            onToggleRecording={handleToggleRecording}
             onToggleSkillsPanel={() => togglePanel("skills")}
             onToolChange={handleToolChange}
-            onUnavailableAction={(label) =>
-                void MessagePlugin.info(FALLBACK_ACTION_MESSAGES[label] ?? `${label}（演示）`)
-            }
             onVoice={handleVoice}
             panel={panel}
-            recordingSeconds={recordingSeconds}
             running={running}
             stopping={stopping}
             variant={variant}

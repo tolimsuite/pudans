@@ -275,6 +275,18 @@
     transition: transform 320ms ease;
 }
 
+.templateCoverFallback {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: rgb(255 255 255 / 52%);
+    background:
+        radial-gradient(circle at 28% 18%, rgb(56 189 248 / 24%), transparent 56%),
+        linear-gradient(150deg, #1b2331, #12151b);
+}
+
 .templateCoverVideo {
     position: absolute;
     inset: 0;

@@ -91,8 +91,6 @@ export type ExploreItem = {
 };
 
 export type ExploreFeed = {
-    counts?: Record<string, number> | null;
-    creatorCount?: number | null;
     emptyState?: string | null;
     generatedAt?: string | null;
     items?: ExploreItem[];

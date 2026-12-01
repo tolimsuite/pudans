@@ -28,12 +28,14 @@ async function fetchApi<T>(request: NextRequest, path: string): Promise<T | unde
     }
 }
 
+// 以会话接口的 authenticated 为准。
 export async function requireAuthentication(request: NextRequest): Promise<boolean> {
     const session = await fetchApi<SessionView>(request, SESSION_PATH);
 
     return session?.authenticated === true;
 }
 
+// 优先进入首页工作区，导航缺失时返回 undefined 交给上层兜底。
 export async function resolveDefaultWorkspacePath(request: NextRequest): Promise<string | undefined> {
     const navigation = await fetchApi<Navigation>(request, NAVIGATION_PATH);
     const workspaces = navigation?.workspaces ?? [];

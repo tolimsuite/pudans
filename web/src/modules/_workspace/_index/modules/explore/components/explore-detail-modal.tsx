@@ -9,7 +9,6 @@ import { BrowseIcon, HeartIcon, PlayCircleIcon, SoundIcon } from "tdesign-icons-
 import { Button } from "tdesign-react";
 
 import { GlobalDialog } from "@/components/ui";
-import { modelLabelOf } from "@/demo/_demo-model-registry";
 import { formatCount, formatDateTime } from "@/modules/_workspace/_console/composables/_format";
 import { indexExploreWorkHref } from "@/routes/(_workspace)/(_index)/paths";
 
@@ -42,7 +41,7 @@ export function ExploreDetailModal({ item, onClose, onRemix }: ExploreDetailModa
     const duration = formatExploreMediaDuration(item.durationMs);
     const authorName = item.authorName?.trim() || "创作者信息不可用";
     const detailHref = item.workId ? indexExploreWorkHref(item.workId) : null;
-    const modelLabel = modelLabelOf(item.model ?? undefined) ?? item.model;
+    const modelLabel = item.model?.trim() || item.modelId?.trim() || null;
     const remixableKind = item.kind === "image" || item.kind === "video";
     const canRemix = remixableKind && Boolean(item.prompt?.trim());
 
@@ -122,10 +121,12 @@ export function ExploreDetailModal({ item, onClose, onRemix }: ExploreDetailModa
                         </section>
 
                         <dl className={styles.paramGrid}>
-                            <div>
-                                <dt>生成模型</dt>
-                                <dd>{modelLabel || "—"}</dd>
-                            </div>
+                            {modelLabel ? (
+                                <div>
+                                    <dt>生成模型</dt>
+                                    <dd>{modelLabel}</dd>
+                                </div>
+                            ) : null}
                             <div>
                                 <dt>画面比例</dt>
                                 <dd>{item.aspectRatio || "—"}</dd>

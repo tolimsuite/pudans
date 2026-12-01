@@ -76,33 +76,6 @@
     line-height: 21px;
 }
 
-.heroMetrics {
-    display: flex;
-    flex: 0 0 auto;
-    gap: 28px;
-    margin: 0;
-}
-
-.heroMetric {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-}
-
-.heroMetric dt {
-    color: var(--td-text-color-secondary);
-    font-size: 11px;
-    line-height: 18px;
-}
-
-.heroMetric dd {
-    margin: 0;
-    color: var(--td-text-color-primary);
-    font-size: 22px;
-    font-weight: 700;
-    line-height: 30px;
-}
-
 .headerBar {
     position: sticky;
     z-index: 3;
@@ -168,33 +141,11 @@
     outline-offset: 1px;
 }
 
-.tabCount {
-    min-width: 20px;
-    padding: 0 6px;
-    border-radius: 999px;
-    color: var(--td-text-color-secondary);
-    background: var(--td-bg-color-secondarycontainer);
-    font-size: 11px;
-    font-weight: 600;
-    line-height: 18px;
-    text-align: center;
-}
-
-.mediaTabActive .tabCount {
-    color: var(--td-brand-color);
-    background: color-mix(in srgb, var(--td-brand-color) 12%, transparent);
-}
-
 .headerActions {
     display: flex;
     flex: 0 0 auto;
     align-items: center;
     gap: 8px;
-}
-
-.publishButton {
-    flex: 0 0 auto;
-    white-space: nowrap;
 }
 
 .iconButton {
@@ -629,38 +580,6 @@
     gap: 6px;
 }
 
-.cardManageAction {
-    position: relative;
-    z-index: 3;
-    flex: 0 0 auto;
-    margin: -2px -4px -2px 0;
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 0.2s ease;
-}
-
-.workCard:hover .cardManageAction,
-.workCard:focus-within .cardManageAction {
-    opacity: 1;
-    pointer-events: auto;
-}
-
-@media (hover: none) {
-    .cardManageAction {
-        opacity: 1;
-        pointer-events: auto;
-    }
-}
-
-.cardManageAction :global(.t-button) {
-    color: var(--td-text-color-placeholder);
-}
-
-.cardManageAction :global(.t-button:hover) {
-    color: var(--td-text-color-primary);
-    background: var(--td-bg-color-secondarycontainer);
-}
-
 .cardPrompt {
     display: -webkit-box;
     overflow: hidden;
@@ -865,135 +784,6 @@
     font-size: 12px;
     line-height: 20px;
     text-align: center;
-}
-
-.publishDialogBody {
-    display: flex;
-    min-width: 0;
-    flex-direction: column;
-    gap: 12px;
-}
-
-.publishDialogCopy {
-    margin: 0;
-    color: var(--td-text-color-secondary);
-    font-size: 13px;
-    line-height: 20px;
-}
-
-.publishList {
-    display: flex;
-    max-height: min(52vh, 460px);
-    flex-direction: column;
-    gap: 8px;
-    overflow-y: auto;
-    padding-right: 4px;
-    scrollbar-width: thin;
-}
-
-.publishOption {
-    border: 1px solid var(--td-component-stroke);
-    border-radius: 12px;
-    background: var(--td-bg-color-container);
-    transition:
-        border-color 160ms ease,
-        background-color 160ms ease,
-        box-shadow 160ms ease;
-}
-
-.publishOption:hover {
-    border-color: color-mix(in srgb, var(--td-brand-color) 24%, var(--td-component-stroke));
-    background: var(--td-bg-color-container-hover);
-}
-
-.publishOptionSelected {
-    border-color: var(--td-brand-color);
-    background: color-mix(in srgb, var(--td-brand-color) 6%, var(--td-bg-color-container));
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--td-brand-color) 18%, transparent);
-}
-
-.publishOption :global(.t-checkbox) {
-    display: flex;
-    width: 100%;
-    align-items: center;
-    padding: 9px 12px;
-}
-
-.publishOption :global(.t-checkbox__label) {
-    min-width: 0;
-    flex: 1 1 auto;
-    margin-left: 10px;
-}
-
-.publishOptionContent {
-    display: flex;
-    min-width: 0;
-    align-items: center;
-    gap: 12px;
-}
-
-.publishThumb {
-    position: relative;
-    display: block;
-    width: 72px;
-    height: 54px;
-    flex: 0 0 auto;
-    overflow: hidden;
-    border-radius: 8px;
-    background: var(--td-bg-color-secondarycontainer);
-}
-
-.publishThumbImage {
-    object-fit: cover;
-}
-
-.publishThumbFallback {
-    display: grid;
-    width: 100%;
-    height: 100%;
-    place-items: center;
-    color: var(--td-text-color-placeholder);
-}
-
-.publishCopy {
-    display: flex;
-    min-width: 0;
-    flex: 1 1 auto;
-    flex-direction: column;
-    gap: 3px;
-}
-
-.publishTitle {
-    overflow: hidden;
-    color: var(--td-text-color-primary);
-    font-size: 14px;
-    font-weight: 600;
-    line-height: 20px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.publishMeta {
-    color: var(--td-text-color-secondary);
-    font-size: 12px;
-    line-height: 18px;
-}
-
-.publishEmpty {
-    padding: 28px 16px;
-    border: 1px dashed var(--td-component-stroke);
-    border-radius: 12px;
-    color: var(--td-text-color-secondary);
-    font-size: 13px;
-    line-height: 20px;
-    text-align: center;
-}
-
-.publishDialogFooter {
-    display: flex;
-    width: 100%;
-    justify-content: flex-end;
-    gap: 10px;
 }
 
 .modalDialog {
@@ -1527,17 +1317,6 @@
         line-height: 19px;
     }
 
-    .heroMetrics {
-        width: 100%;
-        justify-content: space-between;
-        gap: 12px;
-    }
-
-    .heroMetric dd {
-        font-size: 18px;
-        line-height: 26px;
-    }
-
     .headerBar {
         flex-wrap: wrap;
         gap: 8px;
@@ -1546,12 +1325,6 @@
 
     .headerActions {
         margin-left: auto;
-    }
-
-    .publishButton {
-        height: 30px;
-        padding: 0 11px;
-        font-size: 12px;
     }
 
     .mediaTabs {
@@ -1570,11 +1343,6 @@
         width: 30px;
         height: 30px;
         border-radius: 9px;
-    }
-
-    .tabCount {
-        min-width: 18px;
-        padding: 0 5px;
     }
 
     .statePanel {
@@ -1698,27 +1466,5 @@
 
     .coverStateError {
         display: none;
-    }
-
-    .publishList {
-        max-height: 46vh;
-    }
-
-    .publishOption :global(.t-checkbox) {
-        padding: 8px 10px;
-    }
-
-    .publishThumb {
-        width: 56px;
-        height: 42px;
-        border-radius: 7px;
-    }
-
-    .publishDialogFooter {
-        flex-direction: column-reverse;
-    }
-
-    .publishDialogFooter :global(.t-button) {
-        width: 100%;
     }
 }

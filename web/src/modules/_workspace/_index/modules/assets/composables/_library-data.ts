@@ -16,7 +16,6 @@ export const ASSET_PAGE_SIZE = 24;
 export const MEMORY_PAGE_SIZE = 100;
 export const CHAT_SESSION_LIMIT = 100;
 export const SUBJECT_PAGE_SIZE = 24;
-export const ASSET_MEDIA_FALLBACK_URL = "/demo/library/ai-fallback.jpg";
 
 export const ASSET_LIBRARY_QUERY_ROOT = ["index", "assets"] as const;
 export const ASSET_CHAT_SESSIONS_QUERY_KEY = [...ASSET_LIBRARY_QUERY_ROOT, "conversation-sessions"] as const;
@@ -265,11 +264,6 @@ export async function listWorkspaceMemories(
     };
 }
 
-export type WorkspaceAssetUploadInput = {
-    kind: "audio" | "document";
-    name: string;
-};
-
 export type WorkspaceMemoryCreateInput = {
     content: string;
     layer: string;
@@ -295,17 +289,6 @@ export type WorkspaceSubjectUpdateInput = {
     visibility?: string;
 };
 
-// 上传、重命名与删除都走同一资产接口，成功后由调用方刷新列表
-export async function uploadWorkspaceAsset(input: WorkspaceAssetUploadInput): Promise<WorkspaceAsset> {
-    const response = await axiosInstance.post<Asset>(`${API_ROOT}/assets/-/upload`, input);
-
-    if (!response.data.id) {
-        throw new Error("上传结果缺少资产标识。");
-    }
-
-    return response.data as WorkspaceAsset;
-}
-
 export async function renameWorkspaceAsset(id: string, name: string): Promise<WorkspaceAsset> {
     const response = await axiosInstance.patch<Asset>(`${API_ROOT}/assets/${encodeURIComponent(id)}`, { name });
 
@@ -324,7 +307,7 @@ export async function deleteWorkspaceConversationSession(id: string): Promise<vo
     await axiosInstance.delete(`${API_ROOT}/agentsessions/${encodeURIComponent(id)}`);
 }
 
-// 记忆与主体沿用工作区标识，演示接口负责生成完整记录
+// 记忆与主体沿用工作区标识，由后端返回完整记录
 export async function createWorkspaceMemory(input: WorkspaceMemoryCreateInput): Promise<WorkspaceMemory> {
     const response = await axiosInstance.post<MemoryItem>(`${API_ROOT}/memories`, input);
 

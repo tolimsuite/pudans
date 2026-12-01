@@ -9,18 +9,16 @@ import { ArrowRightIcon, BrowseGalleryIcon, CalendarIcon, FileIcon } from "tdesi
 import { Button, Loading, Tag } from "tdesign-react";
 
 import { GlobalDialog } from "@/components/ui/global-dialog";
-import { useMessagePrompt } from "@/hooks/ui/use-message-prompt";
 import { consoleErrorMessage } from "@/modules/_workspace/_console/composables/_errors";
-import type { Activity, GenerationTask, Template } from "@/modules/_workspace/_console/modules/dans/composables/_dans";
+import type { Activity, Template } from "@/modules/_workspace/_console/modules/dans/composables/_dans";
 import { ExploreKindIcon } from "@/modules/_workspace/_index/modules/explore/components/explore-kind-icon";
 import { type ExploreItem, listExploreFeed } from "@/modules/_workspace/_index/modules/explore/composables/_explore";
 
 import {
-    COMPOSER_BACKGROUND_OPTIONS,
-    type ComposerBackground,
     type ComposerMediaMode,
     type ComposerModelOption,
     type ComposerTemplatePreset,
+    composerBackgroundOptions,
     composerDurationBounds,
     composerRatioOptions,
     composerResolutionOptions,
@@ -56,47 +54,30 @@ function FeedState({ copy, icon, title }: FeedStateProps) {
     );
 }
 
-function DiscoverFeed({
-    mediaType,
-    publishable,
-    showcaseItems,
-    showcaseTasks,
-}: {
-    mediaType: CreateMediaFilter;
-    publishable?: boolean;
-    showcaseItems?: readonly ExploreItem[];
-    showcaseTasks?: readonly GenerationTask[];
-}) {
-    // 作品与生成任务共享同一个网格，状态卡片排在前列便于查看进度。
+function DiscoverFeed({ mediaType }: { mediaType: CreateMediaFilter }) {
+    // 公开作品与本人的生成任务共用同一个网格，状态卡片排在前列便于查看进度。
     const worksQuery = useQuery({
-        enabled: !showcaseItems && !showcaseTasks,
         queryFn: () => listExploreFeed(mediaType, null, 100),
         queryKey: ["index", "creation", "public-works", mediaType],
     });
-    const tasksQuery = useCreationTasks(24, !showcaseItems && !showcaseTasks);
+    const tasksQuery = useCreationTasks(24);
     const normalizedMediaType = mediaType.toLowerCase();
     const works = (worksQuery.data?.items ?? []).filter((item): item is ExploreItem & { workId: string } =>
         Boolean(item.workId),
     );
-    const showcase =
-        showcaseItems?.filter((item) => mediaType === "ALL" || item.kind?.toLowerCase() === normalizedMediaType) ?? [];
-    const tasks = (showcaseTasks ?? tasksQuery.data ?? []).filter(
+    const tasks = (tasksQuery.data ?? []).filter(
         (task) => mediaType === "ALL" || task.mediaType?.toLowerCase() === normalizedMediaType,
     );
     const error = worksQuery.error ?? tasksQuery.error;
-    const loading =
-        !showcaseItems &&
-        !showcaseTasks &&
-        (worksQuery.isLoading || (tasksQuery.isLoading && showcase.length === 0 && works.length === 0));
-    const hasContent = showcase.length > 0 || works.length > 0 || tasks.length > 0;
-    const feedItems = showcaseItems ? showcase : works;
+    const loading = worksQuery.isLoading || (tasksQuery.isLoading && works.length === 0);
+    const hasContent = works.length > 0 || tasks.length > 0;
 
     return (
         <>
             {error ? <FeedNotice error={error} /> : null}
             {loading ? (
                 <FeedState
-                    copy="正在读取你的生成任务。"
+                    copy="正在读取公开作品与你的生成任务。"
                     icon={<Loading loading size="18px" />}
                     title="正在加载创作内容"
                 />
@@ -109,14 +90,7 @@ function DiscoverFeed({
                     />
                 )
             ) : (
-                <CreateShowcaseFeed
-                    heading={showcaseItems ? "我的作品" : "公开作品"}
-                    items={feedItems}
-                    localRetry={Boolean(showcaseTasks)}
-                    mediaType={mediaType}
-                    publishable={publishable}
-                    tasks={tasks}
-                />
+                <CreateShowcaseFeed heading="公开作品和生成任务" items={works} mediaType={mediaType} tasks={tasks} />
             )}
         </>
     );
@@ -129,38 +103,6 @@ type TemplateParameter = {
     label: string;
     value: string;
 };
-
-const TEMPLATE_COVER_FALLBACKS: Record<string, string> = {
-    "brand-story": "/demo/templates/brand-story.jpg",
-    ecommerce: "/demo/templates/ecommerce.jpg",
-    event: "/demo/templates/event.jpg",
-    podcast: "/demo/templates/podcast.jpg",
-    social: "/demo/templates/social.jpg",
-};
-
-const TEMPLATE_MEDIA_FALLBACKS: Record<string, string> = {
-    audio: TEMPLATE_COVER_FALLBACKS.podcast,
-    image: TEMPLATE_COVER_FALLBACKS.ecommerce,
-    video: TEMPLATE_COVER_FALLBACKS["brand-story"],
-};
-
-// 公开模板只返回归属方素材 ID，前台无法直接读取时用同分类实拍图兜底。
-function templateCover(template: Template): { fallback: boolean; url: string } {
-    const previewUrl = templateString(template.metadata?.previewUrl);
-
-    if (previewUrl) {
-        return { fallback: false, url: previewUrl };
-    }
-
-    return { fallback: true, url: templateFallbackCover(template) };
-}
-
-function templateFallbackCover(template: Template): string {
-    const categoryCover = template.categoryKey ? TEMPLATE_COVER_FALLBACKS[template.categoryKey] : undefined;
-    const mediaCover = template.mediaType ? TEMPLATE_MEDIA_FALLBACKS[template.mediaType] : undefined;
-
-    return categoryCover ?? mediaCover ?? TEMPLATE_COVER_FALLBACKS.ecommerce;
-}
 
 function templateString(value: unknown): string | undefined {
     return typeof value === "string" && value.trim() ? value.trim() : undefined;
@@ -224,10 +166,6 @@ function templateMediaMode(template: Template): "image" | "video" | null {
     return template.mediaType === "image" || template.mediaType === "video" ? template.mediaType : null;
 }
 
-function isComposerBackground(value: string): value is ComposerBackground {
-    return COMPOSER_BACKGROUND_OPTIONS.some((option) => option.value === value);
-}
-
 // 只带入目标模型声明过的比例、分辨率与时长，避免模板参数越界覆盖默认值。
 function templateComposerSettings(
     template: Template,
@@ -261,7 +199,7 @@ function templateComposerSettings(
 
     const background = templateString(settings.background);
 
-    if (background && isComposerBackground(background)) {
+    if (background && composerBackgroundOptions(model, mediaMode).some((option) => option.value === background)) {
         result.background = background;
     }
 
@@ -300,15 +238,14 @@ function TemplateCover({
     template: Template;
     title: string;
 }) {
-    const cover = templateCover(template);
+    const coverUrl = templateString(template.metadata?.previewUrl);
     const videoUrl =
         large && template.mediaType === "video" ? templateString(template.metadata?.previewVideoUrl) : undefined;
     const [failedUrl, setFailedUrl] = useState<string | null>(null);
     const [videoFailed, setVideoFailed] = useState(false);
-    const failed = failedUrl === cover.url;
-    const src = failed ? templateFallbackCover(template) : cover.url;
-    const sample = cover.fallback || failed;
+    const failed = Boolean(coverUrl) && failedUrl === coverUrl;
     const showVideo = Boolean(videoUrl) && !videoFailed;
+    const showCover = Boolean(coverUrl) && !failed;
 
     return (
         <span className={large ? styles.templatePreviewCover : styles.templateCover}>
@@ -322,27 +259,30 @@ function TemplateCover({
                     muted
                     onError={() => setVideoFailed(true)}
                     playsInline
-                    poster={src}
+                    poster={showCover ? coverUrl : undefined}
                     preload="metadata"
                     src={videoUrl}
                 />
-            ) : (
+            ) : showCover ? (
                 <Image
                     alt={`${title} 预览封面`}
                     className={styles.templateCoverImage}
                     fill
-                    onError={() => setFailedUrl(cover.url)}
+                    onError={() => setFailedUrl(coverUrl ?? null)}
                     sizes={large ? "min(960px, 100vw)" : "(max-width: 767px) 100vw, (max-width: 1279px) 50vw, 33vw"}
-                    src={src}
+                    src={coverUrl as string}
                     unoptimized
                 />
+            ) : (
+                <span aria-hidden className={styles.templateCoverFallback}>
+                    <FileIcon size={large ? 42 : 30} />
+                </span>
             )}
             <span aria-hidden className={styles.templateCoverShade} />
             <span className={styles.templateMediaBadge}>
                 <ExploreKindIcon kind={template.mediaType} size={12} />
                 {mediaTypeLabel(template.mediaType)}
             </span>
-            {sample ? <span className={styles.templateSampleBadge}>示例封面</span> : null}
             {action ? (
                 <span aria-hidden className={styles.templateHoverAction}>
                     <ArrowRightIcon size={15} />
@@ -355,12 +295,10 @@ function TemplateCover({
 
 function TemplateFeed({
     category,
-    extraTemplates,
     modelsByMediaMode,
     onUseTemplate,
 }: {
     category: string | null;
-    extraTemplates?: readonly Template[];
     modelsByMediaMode: TemplateModels;
     onUseTemplate: (preset: ComposerTemplatePreset) => void;
 }) {
@@ -369,10 +307,7 @@ function TemplateFeed({
         queryFn: () => listPublicTemplates(100, category),
         queryKey: ["index", "creation", "templates", category],
     });
-    const localTemplates = (extraTemplates ?? []).filter(
-        (template) => category === null || template.categoryKey === category,
-    );
-    const templates = [...localTemplates, ...(query.data ?? [])];
+    const templates = query.data ?? [];
     const triggerRef = useRef<HTMLButtonElement | null>(null);
     const restoreFocusRef = useRef(true);
     const [selectedTemplate, setSelectedTemplate] = useState<Template | null>(null);
@@ -596,7 +531,6 @@ function ActivityFeed() {
     const [selectedActivity, setSelectedActivity] = useState<Activity | null>(null);
     const triggerRef = useRef<HTMLButtonElement | null>(null);
     const restoreFocusRef = useRef(true);
-    const prompt = useMessagePrompt();
 
     function openActivity(activity: Activity, trigger: HTMLButtonElement) {
         triggerRef.current = trigger;
@@ -610,12 +544,6 @@ function ActivityFeed() {
         if (restoreFocusRef.current) {
             window.setTimeout(() => triggerRef.current?.focus(), 0);
         }
-    }
-
-    function joinActivity() {
-        restoreFocusRef.current = false;
-        setSelectedActivity(null);
-        prompt.success("已加入活动，快去创作吧！");
     }
 
     return (
@@ -638,7 +566,7 @@ function ActivityFeed() {
                     ))}
                 </div>
             )}
-            <ActivityDialog activity={selectedActivity} onClose={closeActivity} onJoin={joinActivity} />
+            <ActivityDialog activity={selectedActivity} onClose={closeActivity} />
         </>
     );
 }
@@ -706,15 +634,7 @@ function activityEnded(activity: Activity): boolean {
     return Number.isFinite(endsAt) && endsAt < Date.now();
 }
 
-function ActivityDialog({
-    activity,
-    onClose,
-    onJoin,
-}: {
-    activity: Activity | null;
-    onClose: () => void;
-    onJoin: () => void;
-}) {
+function ActivityDialog({ activity, onClose }: { activity: Activity | null; onClose: () => void }) {
     // 详情沿用弹窗展示完整规则与奖品，结束后只关闭不允许参与。
     const ended = activity ? activityEnded(activity) : false;
     const title = activity?.title ?? "活动详情";
@@ -723,14 +643,8 @@ function ActivityDialog({
         <GlobalDialog
             footer={
                 <div className={styles.activityDialogFooter}>
-                    <Button
-                        block
-                        disabled={ended}
-                        onClick={ended ? undefined : onJoin}
-                        size="large"
-                        theme={ended ? "default" : "primary"}
-                    >
-                        {ended ? "活动已结束" : "立即参与"}
+                    <Button block onClick={onClose} size="large" variant="outline">
+                        关闭
                     </Button>
                 </div>
             }
@@ -809,47 +723,19 @@ function formatDate(value?: string): string {
 
 type CreateFeedProps = {
     category: string | null;
-    extraTemplates?: readonly Template[];
     mediaType: CreateMediaFilter;
     modelsByMediaMode: TemplateModels;
     onUseTemplate: (preset: ComposerTemplatePreset) => void;
-    publishable?: boolean;
     section: CreateSection;
-    showcaseItems?: readonly ExploreItem[];
-    showcaseTasks?: readonly GenerationTask[];
 };
 
-export function CreateFeed({
-    category,
-    extraTemplates,
-    mediaType,
-    modelsByMediaMode,
-    onUseTemplate,
-    publishable,
-    section,
-    showcaseItems,
-    showcaseTasks,
-}: CreateFeedProps) {
+export function CreateFeed({ category, mediaType, modelsByMediaMode, onUseTemplate, section }: CreateFeedProps) {
     // 分区决定数据源，模板与活动各自使用独立查询。
     if (section === CREATE_SECTIONS.templates) {
-        return (
-            <TemplateFeed
-                category={category}
-                extraTemplates={extraTemplates}
-                modelsByMediaMode={modelsByMediaMode}
-                onUseTemplate={onUseTemplate}
-            />
-        );
+        return <TemplateFeed category={category} modelsByMediaMode={modelsByMediaMode} onUseTemplate={onUseTemplate} />;
     }
     if (section === CREATE_SECTIONS.activities) {
         return <ActivityFeed />;
     }
-    return (
-        <DiscoverFeed
-            mediaType={mediaType}
-            publishable={publishable}
-            showcaseItems={showcaseItems}
-            showcaseTasks={showcaseTasks}
-        />
-    );
+    return <DiscoverFeed mediaType={mediaType} />;
 }

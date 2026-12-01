@@ -13,11 +13,8 @@ import type {
     AiChatComposerCapsule,
     AiChatComposerFeatureParams,
 } from "../../../components/ai-chat-composer/chat-input-types";
-import {
-    getGenerationTaskStatus,
-    isActiveGenerationTask,
-} from "../../create/composables/_generation";
 import { CreateGenerationTiles } from "../../create/components/create-generation-results";
+import { getGenerationTaskStatus, isActiveGenerationTask } from "../../create/composables/_generation";
 import styles from "../styles/dans.module.css";
 import { DansParamChips } from "./dans-param-chips";
 
@@ -36,7 +33,7 @@ const STATUS_LABELS: Record<string, string> = {
 export type DansGenerationTurn = {
     capsule: AiChatComposerCapsule;
     id: string;
-    mediaMode: "image" | "video";
+    mediaMode: "audio" | "image" | "video";
     params: AiChatComposerFeatureParams;
     prompt: string;
     skills: AiChatComposerCapsule[];
@@ -50,7 +47,7 @@ type DansGenerationThreadProps = {
 
 export function DansGenerationThread({ turns }: DansGenerationThreadProps) {
     return (
-        <div className={styles.mockThread} data-testid="dans-generation-thread">
+        <div className={styles.threadBody} data-testid="dans-generation-thread">
             {turns.map((turn) => (
                 <DansGenerationTurnItem key={turn.id} turn={turn} />
             ))}
@@ -71,32 +68,32 @@ function DansGenerationTurnItem({ turn }: { turn: DansGenerationTurn }) {
     const error = task?.errorMessage ?? (statusQuery.isError ? "任务状态加载失败，请稍后重试。" : null);
 
     return (
-        <article className={styles.mockTurn} data-result-kind={turn.capsule.kind} key={turn.id}>
-            <div className={styles.mockUserRow}>
-                <div className={styles.mockUserBubble}>
-                    <div className={styles.mockUserSkillList}>
+        <article className={styles.turn} data-result-kind={turn.capsule.kind} key={turn.id}>
+            <div className={styles.userRow}>
+                <div className={styles.userBubble}>
+                    <div className={styles.userSkillList}>
                         {turn.skills.map((skill) => (
-                            <span className={styles.mockUserCapsule} key={skill.id}>
+                            <span className={styles.userCapsule} key={skill.id}>
                                 <ChatInputFeatureIcon kind={skill.kind} size={14} strokeWidth={1.8} />
                                 {skill.label}
                             </span>
                         ))}
                     </div>
                     <p>{turn.prompt}</p>
-                    <DansParamChips params={turn.params} recordingSeconds={null} />
+                    <DansParamChips params={turn.params} />
                 </div>
             </div>
 
-            <div className={styles.mockAssistantRow}>
-                <span className={styles.mockAssistantAvatar}>
+            <div className={styles.assistantRow}>
+                <span className={styles.assistantAvatar}>
                     <Sparkles size={16} strokeWidth={1.8} />
                 </span>
-                <div className={styles.mockResult}>
-                    <div className={styles.mockResultHeader}>
-                        <div className={styles.mockResultHeading}>
+                <div className={styles.result}>
+                    <div className={styles.resultHeader}>
+                        <div className={styles.resultHeading}>
                             <strong>{succeeded ? "生成结果" : "生成任务"}</strong>
                         </div>
-                        <span className={styles.mockResultState} data-done={succeeded}>
+                        <span className={styles.resultState} data-done={succeeded}>
                             {succeeded ? (
                                 <>
                                     <CircleCheck size={14} strokeWidth={2} />
@@ -110,16 +107,16 @@ function DansGenerationTurnItem({ turn }: { turn: DansGenerationTurn }) {
                             )}
                         </span>
                     </div>
-                    <p className={styles.mockResultDescription}>
+                    <p className={styles.resultDescription}>
                         任务 {turn.taskId}
                         {task?.modelId ? ` · ${task.modelId}` : ""}
                     </p>
-                    {error ? <p className={styles.mockResultError}>{error}</p> : null}
+                    {error ? <p className={styles.resultError}>{error}</p> : null}
                     {succeeded && task ? (
                         <CreateGenerationTiles tasks={[task as GenerationTaskSummary & { id: string }]} />
                     ) : active ? (
-                        <div className={styles.mockRunning}>
-                            <span className={styles.mockRunningIcon}>
+                        <div className={styles.running}>
+                            <span className={styles.runningIcon}>
                                 <LoaderCircle size={18} strokeWidth={2} />
                             </span>
                             <div>
@@ -128,9 +125,9 @@ function DansGenerationTurnItem({ turn }: { turn: DansGenerationTurn }) {
                             </div>
                         </div>
                     ) : null}
-                    <div className={styles.mockResultFooter}>
+                    <div className={styles.resultFooter}>
                         <ExternalLink size={14} strokeWidth={1.8} />
-                        <Link className={styles.mockResultLink} href={indexGenerationHref(turn.taskId)}>
+                        <Link className={styles.resultLink} href={indexGenerationHref(turn.taskId)}>
                             查看生成详情
                         </Link>
                     </div>

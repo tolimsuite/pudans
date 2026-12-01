@@ -18,12 +18,7 @@ import { INDEX_PAGE_KEYS, indexGenerationHref, indexPageHref } from "@/routes/(_
 
 import { ExploreKindIcon } from "../../explore/components/explore-kind-icon";
 import { useWorkspaceAssetUrl } from "../composables/_asset-url";
-import {
-    ASSET_MEDIA_FALLBACK_URL,
-    assetKindLabel,
-    assetMetadataText,
-    assetSourceLabel,
-} from "../composables/_library-data";
+import { assetKindLabel, assetMetadataText, assetSourceLabel } from "../composables/_library-data";
 import styles from "../styles/assets-view.module.css";
 
 type MediaPreviewDialogProps = {
@@ -43,12 +38,7 @@ export function MediaPreviewDialog({ asset, onClose, onDelete, onRename }: Media
     const coverUrl = assetMetadataText(asset, "previewUrl");
     const playbackUrl = assetMetadataText(asset, "playbackUrl") ?? fileUrl.data ?? null;
     const primaryImageUrl = coverUrl ?? fileUrl.data ?? null;
-    const imageUrl =
-        primaryImageUrl && failedUrl !== primaryImageUrl
-            ? primaryImageUrl
-            : failedUrl === ASSET_MEDIA_FALLBACK_URL
-              ? null
-              : ASSET_MEDIA_FALLBACK_URL;
+    const imageUrl = primaryImageUrl && failedUrl !== primaryImageUrl ? primaryImageUrl : null;
     const videoFailed = Boolean(playbackUrl) && failedUrl === playbackUrl;
     const model = assetMetadataText(asset, "model");
     const ratio = assetMetadataText(asset, "ratio");

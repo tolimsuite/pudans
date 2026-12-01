@@ -2,7 +2,6 @@
 
 import { useEffect } from "react";
 
-import { isDemoMode } from "@/demo/_demo-mode";
 import { useConsoleSession } from "@/modules/_workspace/_console/composables/_session";
 import { initializeUserRole, useUserRole } from "@/stores/_auth";
 
@@ -12,7 +11,7 @@ export function useEffectiveUserRole() {
     const session = sessionQuery.data;
 
     useEffect(() => {
-        if (!session || isDemoMode()) {
+        if (!session) {
             return;
         }
 
@@ -23,7 +22,7 @@ export function useEffectiveUserRole() {
     }, [session]);
 
     return {
-        ready: roleInitialized || isDemoMode() || sessionQuery.isError,
+        ready: roleInitialized || sessionQuery.isError,
         session,
         userRole,
     };

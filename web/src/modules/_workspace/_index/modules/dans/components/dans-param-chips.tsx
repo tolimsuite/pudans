@@ -1,26 +1,21 @@
 "use client";
 
-import { formatSimulatedRecordingTime } from "@/demo/_demo-composer-data";
-import { modelLabelOf } from "@/demo/_demo-model-registry";
-
 import type { AiChatComposerFeatureParams } from "../../../components/ai-chat-composer/chat-input-types";
 import styles from "../styles/dans.module.css";
 
 type DansParamChipsProps = {
     params: AiChatComposerFeatureParams;
-    recordingSeconds: number | null;
 };
 
-export function DansParamChips({ params, recordingSeconds }: DansParamChipsProps) {
+export function DansParamChips({ params }: DansParamChipsProps) {
     const chips = [
-        modelLabelOf(params.model),
+        params.model,
         params.resolution,
         params.size,
         params.duration,
         params.ratio,
         params.quantity ? `${params.quantity} 张` : null,
         params.voice,
-        recordingSeconds === null ? null : `录音 ${formatSimulatedRecordingTime(recordingSeconds)}`,
     ].filter((chip): chip is string => Boolean(chip));
 
     if (chips.length === 0) {
@@ -28,9 +23,9 @@ export function DansParamChips({ params, recordingSeconds }: DansParamChipsProps
     }
 
     return (
-        <div className={styles.mockParamList}>
+        <div className={styles.paramList}>
             {chips.map((chip) => (
-                <span className={styles.mockParamChip} key={chip}>
+                <span className={styles.paramChip} key={chip}>
                     {chip}
                 </span>
             ))}

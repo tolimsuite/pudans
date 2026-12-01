@@ -28,6 +28,7 @@ function TDesignTheme({ children }: { children: ReactNode }) {
                 },
                 attach: {
                     dialog: "body",
+                    imageViewer: "body",
                     popup: "body",
                 },
                 dialog: {

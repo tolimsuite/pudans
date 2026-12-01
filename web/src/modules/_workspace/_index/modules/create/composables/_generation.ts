@@ -33,139 +33,6 @@ const SUPPORTED_OPERATIONS = new Set([
 export const CREATION_CATALOG_QUERY_KEY = ["index", "creation-catalog"] as const;
 export const CREATION_TASKS_QUERY_KEY = ["index", "creation", "generation-tasks"] as const;
 
-export type CreationApprovedMediaMode = "audio" | "image" | "video";
-
-const CREATION_MODEL_LABELS: Readonly<Record<CreationApprovedMediaMode, Readonly<Record<string, string>>>> = {
-    audio: {
-        "qwen-audio-3.1-tts-plus": "Qwen-Audio-3.1-TTS",
-    },
-    image: {
-        "minimax-h3-image": "MiniMax Image",
-        "qwen-image-2.0-pro": "千问图片编辑",
-    },
-    video: {
-        "wan3.0-video": "万相 3.0",
-        "wan3.0-video-prime": "万相 3.0 Prime",
-        "minimax-h3": "MiniMax H3",
-        "minimax-h3-highspeed": "MiniMax H3 高速版",
-        "minimax-h3-lite": "MiniMax H3 轻量版",
-        "minimax-h3-max": "MiniMax H3 极速版",
-    },
-};
-
-// 返回已适配顺序，未列入清单的模型不参与展示。
-export function creationModelPosition(
-    mediaMode: CreationApprovedMediaMode,
-    logicalId: string | null,
-): number | undefined {
-    const position = logicalId ? Object.keys(CREATION_MODEL_LABELS[mediaMode]).indexOf(logicalId) : -1;
-
-    return position >= 0 ? position : undefined;
-}
-
-export function creationModelLabel(
-    mediaMode: CreationApprovedMediaMode,
-    logicalId: string | null,
-    fallback: string,
-): string {
-    const key = logicalId?.trim().toLowerCase();
-
-    return (key ? CREATION_MODEL_LABELS[mediaMode][key] : undefined) ?? fallback;
-}
-
-const MINIMAX_H3_VIDEO_MODEL_IDS = new Set(["minimax-h3", "minimax-h3-highspeed", "minimax-h3-lite", "minimax-h3-max"]);
-const WAN_VIDEO_MODEL_IDS = new Set(["wan3.0-video", "wan3.0-video-prime"]);
-
-type CreationParameterOverride = {
-    defaultValue?: boolean | number | string;
-    max?: number;
-    min?: number;
-    options?: readonly { label: string; value: string }[];
-    step?: number;
-};
-
-const MINIMAX_H3_PARAMETER_OVERRIDES: Readonly<Record<string, CreationParameterOverride>> = {
-    duration: {
-        defaultValue: 4,
-        max: 80,
-        min: 4,
-        options: videoDurationOptions(4, 80),
-        step: 1,
-    },
-    resolution: {
-        defaultValue: "768P",
-        options: videoResolutionOptions(["768P", "2K"]),
-    },
-};
-
-const WAN_PARAMETER_OVERRIDES: Readonly<Record<string, CreationParameterOverride>> = {
-    duration: {
-        defaultValue: 4,
-        max: 30,
-        min: 2,
-        options: videoDurationOptions(2, 30, true),
-        step: 1,
-    },
-    resolution: {
-        defaultValue: "720P",
-        options: videoResolutionOptions(["480P", "720P", "1080P"]),
-    },
-};
-
-export type CreationVideoDefaults = {
-    duration: number;
-    resolution?: string;
-};
-
-export function creationVideoDefaults(logicalId: string | null): CreationVideoDefaults {
-    const key = logicalId?.trim().toLowerCase() ?? "";
-
-    if (MINIMAX_H3_VIDEO_MODEL_IDS.has(key)) {
-        return { duration: 4, resolution: "768P" };
-    }
-    if (WAN_VIDEO_MODEL_IDS.has(key)) {
-        return { duration: 4, resolution: "720P" };
-    }
-
-    return { duration: 4 };
-}
-
-export function creationParameterOverrides(
-    logicalId: string | null,
-): Readonly<Record<string, CreationParameterOverride>> | undefined {
-    const key = logicalId?.trim().toLowerCase() ?? "";
-
-    if (MINIMAX_H3_VIDEO_MODEL_IDS.has(key)) {
-        return MINIMAX_H3_PARAMETER_OVERRIDES;
-    }
-    if (WAN_VIDEO_MODEL_IDS.has(key)) {
-        return WAN_PARAMETER_OVERRIDES;
-    }
-
-    return undefined;
-}
-
-function videoDurationOptions(
-    min: number,
-    max: number,
-    includeSmartDuration = false,
-): readonly { label: string; value: string }[] {
-    const values = includeSmartDuration ? [-1] : [];
-
-    for (let value = min; value <= max; value += 1) {
-        values.push(value);
-    }
-
-    return values.map((value) => ({
-        label: value === -1 ? "智能时长" : `${value} 秒`,
-        value: String(value),
-    }));
-}
-
-function videoResolutionOptions(values: readonly string[]): readonly { label: string; value: string }[] {
-    return values.map((value) => ({ label: value, value }));
-}
-
 const ACTIVE_TASK_STATUSES = new Set([
     "queued",
     "dispatching",
@@ -177,13 +44,6 @@ const ACTIVE_TASK_STATUSES = new Set([
 
 export function isActiveGenerationTask(task: GenerationTaskSummary): boolean {
     return ACTIVE_TASK_STATUSES.has(task.status ?? "");
-}
-
-export function creationModelLogicalId(model: { id?: string; logicalName?: string }): string | null {
-    const value = (model.logicalName?.trim() || model.id?.trim() || "").toLowerCase();
-    const separator = value.lastIndexOf("/");
-
-    return value ? (separator >= 0 ? value.slice(separator + 1) : value) : null;
 }
 
 export type GenerationAspectRatio = {
@@ -215,7 +75,7 @@ export function resolveGenerationAspectRatio(
     );
 }
 
-// 生成中的任务保持轮询，完成后停止请求；发现页展示演示作品时可直接关闭查询。
+// 生成中的任务保持轮询，完成后停止请求。
 export function useCreationTasks(limit = 24, enabled = true) {
     return useQuery({
         enabled,

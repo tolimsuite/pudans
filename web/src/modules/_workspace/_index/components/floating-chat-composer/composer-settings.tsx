@@ -6,11 +6,11 @@ import { Button, Slider, Switch, Tooltip } from "tdesign-react";
 
 import styles from "../../styles/floating-chat-composer.module.css";
 import {
-    COMPOSER_BACKGROUND_OPTIONS,
     type ComposerMediaMode,
     type ComposerModelOption,
     type ComposerSettingsValue,
     type ComposerToolMode,
+    composerBackgroundOptions,
     composerDurationBounds,
     composerHasParameter,
     composerRatioOptions,
@@ -49,10 +49,10 @@ export function ComposerSettings({ mediaMode, model, onChange, toolMode, value }
     const resolutionKey = composerResolutionKey(model, mediaMode);
     const resolutionOptions = composerResolutionOptions(model, mediaMode);
     const ratioOptions = composerRatioOptions(model, mediaMode, toolMode);
+    const backgroundOptions = composerBackgroundOptions(model, mediaMode);
     const durationBounds = composerDurationBounds(model, mediaMode);
     const duration = Math.min(durationBounds.max, Math.max(durationBounds.min, value.duration));
-    const showResolution =
-        composerHasParameter(model, mediaMode, resolutionKey) && resolutionOptions.length > 0;
+    const showResolution = composerHasParameter(model, mediaMode, resolutionKey) && resolutionOptions.length > 0;
     const showBackground = mediaMode === "image" && composerHasParameter(model, mediaMode, "background");
     const showRatio =
         composerHasParameter(model, mediaMode, "ratio") &&
@@ -90,9 +90,7 @@ export function ComposerSettings({ mediaMode, model, onChange, toolMode, value }
             ) : null}
             {showResolution ? (
                 <section className={styles.settingsCard}>
-                    <span className={styles.settingsLabel}>
-                        {resolutionKey === "size" ? "尺寸" : "分辨率"}
-                    </span>
+                    <span className={styles.settingsLabel}>{resolutionKey === "size" ? "尺寸" : "分辨率"}</span>
                     <div
                         aria-label={resolutionKey === "size" ? "尺寸" : "分辨率"}
                         className={`${styles.resolutionGrid} ${mediaMode === "image" ? styles.tripleOptionGrid : ""}`}
@@ -126,7 +124,7 @@ export function ComposerSettings({ mediaMode, model, onChange, toolMode, value }
                         className={`${styles.resolutionGrid} ${styles.tripleOptionGrid}`}
                         role="radiogroup"
                     >
-                        {COMPOSER_BACKGROUND_OPTIONS.map((option) => {
+                        {backgroundOptions.map((option) => {
                             const active = option.value === value.background;
 
                             return (
