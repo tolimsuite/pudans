@@ -6,6 +6,8 @@ public final class CreationValues {
 
     public static final String ASSET_STATUS_ACTIVE = "active";
 
+    public static final String ASSET_STATUS_DELETED = "deleted";
+
     public static final Set<String> ASSET_KINDS = Set.of("image", "video", "audio", "document", "other");
 
     public static final Set<String> ASSET_SOURCES = Set.of("creation", "chat", "upload");

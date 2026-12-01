@@ -4,6 +4,7 @@ import static org.springdoc.core.fn.builders.apiresponse.Builder.responseBuilder
 
 import cn.tolim.pudans.contract.creation.Asset;
 import cn.tolim.pudans.contract.creation.dto.AssetRegisterRequest;
+import cn.tolim.pudans.contract.creation.dto.AssetUpdateRequest;
 import cn.tolim.pudans.core.creation.archive.AssetCatalog;
 import cn.tolim.pudans.core.creation.archive.Assets;
 import cn.tolim.pudans.extension.contract.endpoint.CustomEndpoint;
@@ -60,6 +61,14 @@ public class AssetEndpoint implements CustomEndpoint {
                         .description("View an asset and its parent asset chain.")
                         .tag(TAG)
                         .response(responseBuilder().implementation(Asset.class)))
+                .PATCH("/assets/{name}", this::update, builder -> builder.operationId("updateAsset")
+                        .description("Update the display name of an asset owned by the current workspace.")
+                        .tag(TAG)
+                        .response(responseBuilder().implementation(Asset.class)))
+                .DELETE("/assets/{name}", this::delete, builder -> builder.operationId("deleteAsset")
+                        .description("Soft delete an asset owned by the current workspace.")
+                        .tag(TAG)
+                        .response(responseBuilder().responseCode("204").description("Asset deleted")))
                 .POST("/assets/{name}/-/reuse", this::reuse, builder -> builder.operationId("reuseAsset")
                         .description("Build an editable reuse draft without uploading or copying the file.")
                         .tag(TAG)
@@ -115,6 +124,41 @@ public class AssetEndpoint implements CustomEndpoint {
                 .resolve(request)
                 .flatMap(owner -> assets.view(owner, uuidPath(request, "asset-not-found")))
                 .flatMap(asset -> ServerResponse.ok().bodyValue(asset));
+    }
+
+    // 重命名只接受名称字段，成功后记录审计。
+    private Mono<ServerResponse> update(ServerRequest request) {
+        var assetId = uuidPath(request, "asset-not-found");
+        return identity
+                .resolve(request)
+                .flatMap(owner -> request
+                        .bodyToMono(AssetUpdateRequest.class)
+                        .switchIfEmpty(Mono.error(new ServerWebInputException("请求体不能为空。")))
+                        .flatMap(body -> assets.rename(owner, assetId, body)
+                                .flatMap(asset -> audits
+                                        .record(
+                                                request,
+                                                "UPDATE_ASSET",
+                                                "Asset",
+                                                asset.id().toString(),
+                                                snapshot(asset))
+                                        .thenReturn(asset))))
+                .flatMap(asset -> ServerResponse.ok().bodyValue(asset));
+    }
+
+    // 删除只隐藏逻辑资产记录，文件保留独立生命周期。
+    private Mono<ServerResponse> delete(ServerRequest request) {
+        var assetId = uuidPath(request, "asset-not-found");
+        return identity
+                .resolve(request)
+                .flatMap(owner -> assets.delete(owner, assetId))
+                .then(audits.record(
+                        request,
+                        "DELETE_ASSET",
+                        "Asset",
+                        assetId.toString(),
+                        Map.of("mode", "soft")))
+                .then(ServerResponse.noContent().build());
     }
 
     private Mono<ServerResponse> reuse(ServerRequest request) {
