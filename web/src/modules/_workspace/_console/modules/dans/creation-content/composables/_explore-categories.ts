@@ -6,7 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { listCatalogEntries } from "../../composables/_dans";
 
-export const EXPLORE_CATEGORY_QUERY_KEY = ["dans", "creation", "explore-categories"] as const;
+const EXPLORE_CATEGORY_QUERY_KEY = ["dans", "creation", "explore-categories"] as const;
 
 // 模板与活动共用平台探索分类选项，避免各表单重复过滤与排序。
 export function useExploreCategoryOptions() {
