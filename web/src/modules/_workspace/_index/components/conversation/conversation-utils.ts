@@ -70,20 +70,30 @@ export function conversationSidebarTime(value?: string): string {
     }
 
     const today = new Date();
-    const sameDay =
-        date.getFullYear() === today.getFullYear() &&
-        date.getMonth() === today.getMonth() &&
-        date.getDate() === today.getDate();
+    const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+    const startOfDate = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+    const dayDifference = Math.round((startOfToday - startOfDate) / 86_400_000);
 
-    return sameDay
-        ? new Intl.DateTimeFormat("zh-CN", {
-              hour: "2-digit",
-              minute: "2-digit",
-          }).format(date)
-        : new Intl.DateTimeFormat("zh-CN", {
-              day: "2-digit",
-              month: "2-digit",
-          }).format(date);
+    if (dayDifference <= 0) {
+        return new Intl.DateTimeFormat("zh-CN", {
+            hour: "2-digit",
+            minute: "2-digit",
+        }).format(date);
+    }
+    if (dayDifference === 1) {
+        return "昨天";
+    }
+    if (dayDifference === 2) {
+        return "前天";
+    }
+    if (dayDifference < 7) {
+        return `${dayDifference}天前`;
+    }
+    if (date.getFullYear() === today.getFullYear()) {
+        return `${date.getMonth() + 1}月${date.getDate()}日`;
+    }
+
+    return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`;
 }
 
 export function messageText(message: ConversationTimelineMessage): string {

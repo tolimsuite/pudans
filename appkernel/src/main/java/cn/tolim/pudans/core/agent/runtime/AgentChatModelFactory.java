@@ -35,11 +35,20 @@ public class AgentChatModelFactory {
 
     // 依据真实渠道协议构建 LangChain4j 流式聊天模型。
     public StreamingChatModel create(AgentModelRoute route) {
-        return create(route, null);
+        return create(route, null, null, null);
     }
 
     // 把运行级推理开关交给协议配置映射为渠道参数。
     public StreamingChatModel create(AgentModelRoute route, String reasoning) {
+        return create(route, reasoning, null, null);
+    }
+
+    // 同时应用运行级采样温度与输出上限。
+    public StreamingChatModel create(
+            AgentModelRoute route,
+            String reasoning,
+            Double temperature,
+            Integer maxOutputTokens) {
         var channel = route.channel();
         var upstream = requiredText(
                 route.channelModel().upstreamModelKey(), "上游模型标识不能为空。");
@@ -64,7 +73,9 @@ public class AgentChatModelFactory {
                                 protocol,
                                 bodyParams,
                                 reasoning,
-                                reasoningSupported),
+                                reasoningSupported,
+                                temperature,
+                                maxOutputTokens),
                         profile);
     }
 
@@ -76,7 +87,9 @@ public class AgentChatModelFactory {
             AiProtocol protocol,
             Map<String, Object> bodyParams,
             String reasoning,
-            boolean reasoningSupported) {
+            boolean reasoningSupported,
+            Double temperature,
+            Integer maxOutputTokens) {
         var channel = route.channel();
         var baseUrl = switch (protocol) {
             case CHAT_COMPLETIONS -> provider.chatCompletionsBaseUrl(channel.baseUrl());
@@ -97,10 +110,11 @@ public class AgentChatModelFactory {
                 baseUrl,
                 headers,
                 timeoutMs(channel),
-                route.model().maxOutputTokens(),
+                maxOutputTokens == null ? route.model().maxOutputTokens() : maxOutputTokens,
                 protocol == AiProtocol.CHAT_COMPLETIONS ? bodyParams : Map.of(),
                 reasoning,
-                reasoningSupported);
+                reasoningSupported,
+                temperature);
     }
 
     private AiProtocolDescriptor protocol(String protocol, String provider) {

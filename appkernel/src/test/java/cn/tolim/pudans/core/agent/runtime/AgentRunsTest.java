@@ -16,9 +16,9 @@ import cn.tolim.pudans.infra.exception.ApiException;
 import cn.tolim.pudans.infra.r2dbc.agent.AgentApprovalEntity;
 import cn.tolim.pudans.infra.r2dbc.agent.AgentApprovalRepository;
 import cn.tolim.pudans.infra.r2dbc.agent.AgentMessageEntity;
-import cn.tolim.pudans.infra.r2dbc.agent.AgentMessageRepository;
 import cn.tolim.pudans.infra.r2dbc.agent.AgentRunEntity;
 import cn.tolim.pudans.infra.r2dbc.agent.AgentRunRepository;
+import cn.tolim.pudans.infra.r2dbc.agent.AgentRuntimeStore;
 import cn.tolim.pudans.infra.r2dbc.agent.AgentSessionEntity;
 import cn.tolim.pudans.infra.utils.RequestIdentity;
 import java.time.OffsetDateTime;
@@ -46,9 +46,6 @@ class AgentRunsTest {
     AgentRunRepository runs;
 
     @Mock
-    AgentMessageRepository messages;
-
-    @Mock
     AgentApprovalRepository approvals;
 
     @Mock
@@ -63,11 +60,14 @@ class AgentRunsTest {
     @Mock
     AgentRunEvents events;
 
+    @Mock
+    AgentRuntimeStore records;
+
     private AgentRuns service;
 
     @BeforeEach
     void setUp() {
-        service = new AgentRuns(runs, messages, approvals, sessions, assets, runtimes, events);
+        service = new AgentRuns(runs, approvals, sessions, assets, runtimes, events, records);
     }
 
     @Test
@@ -75,7 +75,7 @@ class AgentRunsTest {
         when(runtimes.getIfAvailable()).thenReturn(null);
 
         StepVerifier.create(service.start(OWNER, Set.of("agent-user"), new AgentRunStartRequest(
-                        UUID.randomUUID(), "hello", null, null, null, null, null)))
+                        UUID.randomUUID(), "hello", null, null, null, null, null, null, null)))
                 .expectErrorSatisfies(error -> assertThat(error)
                         .isInstanceOfSatisfying(ApiException.class, api -> assertThat(api.getCode())
                                 .isEqualTo("agent-runtime-not-configured")))
@@ -88,9 +88,10 @@ class AgentRunsTest {
         var runtime = org.mockito.Mockito.mock(AgentRuntime.class);
         when(runtimes.getIfAvailable()).thenReturn(runtime);
         when(sessions.require(OWNER, session.getId())).thenReturn(Mono.just(session));
-        when(messages.save(any(AgentMessageEntity.class)))
+        when(records.insertMessage(any(AgentMessageEntity.class)))
                 .thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
-        when(runs.save(any(AgentRunEntity.class)))
+        when(records.updateMessageRun(any(), any())).thenReturn(Mono.empty());
+        when(records.insertRun(any(AgentRunEntity.class)))
                 .thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
         when(sessions.touch(eq(OWNER), eq(session.getId()), any())).thenReturn(Mono.empty());
         when(runtime.start(any())).thenReturn(Mono.empty());
@@ -103,20 +104,28 @@ class AgentRunsTest {
                         "fast",
                         "medium",
                         List.of("generate_media"),
+                        null,
+                        null,
                         null))
                 .block();
 
         assertThat(result).isNotNull();
         assertThat(result.status()).isEqualTo("queued");
         var runCaptor = ArgumentCaptor.forClass(AgentRunEntity.class);
-        verify(runs).save(runCaptor.capture());
+        verify(records).insertRun(runCaptor.capture());
         assertThat(runCaptor.getValue().getInputMessageId()).isNotNull();
-        var messageCaptor = ArgumentCaptor.forClass(AgentMessageEntity.class);
-        verify(messages, org.mockito.Mockito.times(2)).save(messageCaptor.capture());
-        assertThat(messageCaptor.getAllValues().getLast().getRunId()).isNotNull();
+        assertThat(runCaptor.getValue().getReasoning()).isEqualTo("medium");
+        var insertedMessage = ArgumentCaptor.forClass(AgentMessageEntity.class);
+        verify(records).insertMessage(insertedMessage.capture());
+        verify(records)
+                .updateMessageRun(
+                        eq(insertedMessage.getValue().getId()), eq(runCaptor.getValue().getId()));
         var contextCaptor = ArgumentCaptor.forClass(AgentRunContext.class);
         verify(runtime).start(contextCaptor.capture());
         assertThat(contextCaptor.getValue().roles()).containsExactly("agent-user");
+        assertThat(contextCaptor.getValue().reasoning()).isEqualTo("medium");
+        assertThat(contextCaptor.getValue().temperature()).isEqualTo(0.7);
+        assertThat(contextCaptor.getValue().maxOutputTokens()).isEqualTo(4096);
         verify(events).publish(any(), eq(session.getId()), eq(AgentRunEvents.RUN_QUEUED), anyMap());
     }
 
@@ -128,22 +137,22 @@ class AgentRunsTest {
         when(runtimes.getIfAvailable()).thenReturn(runtime);
         when(sessions.require(OWNER, session.getId())).thenReturn(Mono.just(session));
         when(assets.require(OWNER, assetId)).thenReturn(Mono.just(asset(assetId)));
-        when(messages.save(any(AgentMessageEntity.class)))
+        when(records.insertMessage(any(AgentMessageEntity.class)))
                 .thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
-        when(runs.save(any(AgentRunEntity.class)))
+        when(records.updateMessageRun(any(), any())).thenReturn(Mono.empty());
+        when(records.insertRun(any(AgentRunEntity.class)))
                 .thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
         when(sessions.touch(eq(OWNER), eq(session.getId()), any())).thenReturn(Mono.empty());
         when(runtime.start(any())).thenReturn(Mono.empty());
         when(events.publish(any(), any(), any(), anyMap())).thenReturn(Mono.empty());
 
         service.start(OWNER, Set.of("agent-user"), new AgentRunStartRequest(
-                        session.getId(), "看图", null, null, null, null, List.of(assetId)))
+                        session.getId(), "看图", null, null, null, null, List.of(assetId), null, null))
                 .block();
 
         var messageCaptor = ArgumentCaptor.forClass(AgentMessageEntity.class);
-        verify(messages, org.mockito.Mockito.times(2)).save(messageCaptor.capture());
-        assertThat(messageCaptor.getAllValues().getFirst().toContract().assetIds())
-                .containsExactly(assetId);
+        verify(records).insertMessage(messageCaptor.capture());
+        assertThat(messageCaptor.getValue().toContract().assetIds()).containsExactly(assetId);
         verify(assets).require(OWNER, assetId);
     }
 
@@ -160,7 +169,7 @@ class AgentRunsTest {
                 OffsetDateTime.now(ZoneOffset.UTC));
         when(runs.findById(run.getId())).thenReturn(Mono.just(run));
         when(sessions.require(OWNER, session.getId())).thenReturn(Mono.just(session));
-        when(runs.save(any(AgentRunEntity.class)))
+        when(records.updateRun(any(AgentRunEntity.class)))
                 .thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
         when(events.publish(any(), any(), any(), anyMap())).thenReturn(Mono.empty());
 
@@ -198,7 +207,7 @@ class AgentRunsTest {
         when(runs.findById(run.getId())).thenReturn(Mono.just(run));
         when(sessions.require(OWNER, session.getId())).thenReturn(Mono.just(session));
         when(approvals.findByIdAndRunId(approval.getId(), run.getId())).thenReturn(Mono.just(approval));
-        when(approvals.save(any(AgentApprovalEntity.class)))
+        when(records.updateApproval(any(AgentApprovalEntity.class)))
                 .thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
         when(runtimes.getIfAvailable()).thenReturn(runtime);
         when(runtime.resume(any(), eq(approval.getId()), eq(true))).thenReturn(Mono.just(true));
@@ -215,9 +224,9 @@ class AgentRunsTest {
         assertThat(result).isNotNull();
         assertThat(result.status()).isEqualTo("approved");
         assertThat(result.decidedBy()).isEqualTo("alice");
-        var order = org.mockito.Mockito.inOrder(runtime, approvals);
+        var order = org.mockito.Mockito.inOrder(runtime, records);
         order.verify(runtime).resume(any(), eq(approval.getId()), eq(true));
-        order.verify(approvals).save(approval);
+        order.verify(records).updateApproval(approval);
         var contextCaptor = ArgumentCaptor.forClass(AgentRunContext.class);
         verify(runtime).resume(contextCaptor.capture(), eq(approval.getId()), eq(true));
         assertThat(contextCaptor.getValue().roles()).containsExactly("agent-user");
@@ -259,7 +268,7 @@ class AgentRunsTest {
                 .verify();
 
         assertThat(approval.getStatus()).isEqualTo("pending");
-        verify(approvals, never()).save(any(AgentApprovalEntity.class));
+        verify(records, never()).updateApproval(any(AgentApprovalEntity.class));
     }
 
     private static AgentSessionEntity session() {

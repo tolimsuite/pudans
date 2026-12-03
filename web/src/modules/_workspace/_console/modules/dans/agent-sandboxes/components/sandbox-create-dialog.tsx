@@ -14,7 +14,13 @@ import { consoleErrorMessage } from "../../../../composables/_errors";
 import { formatPath } from "../../../../composables/_format";
 import { useConsoleSession } from "../../../../composables/_session";
 import { IdentityDialogFooter } from "../../../identity/components/identity-dialog-footer";
-import { type Sandbox, type SandboxCreateInput, listAgentSessions } from "../../composables/_dans";
+import { type Sandbox, type SandboxCreateInput, listAgentSessions, listMyAgentSessions } from "../../composables/_dans";
+import {
+    AGENT_MY_SANDBOXES_KEY,
+    AGENT_SANDBOXES_KEY,
+    DANS_AGENT_SESSIONS_KEY,
+    DANS_MY_AGENT_SESSIONS_KEY,
+} from "../../composables/_query-keys";
 import { createSandboxWithIdempotency } from "../composables/_sandbox-create";
 import { SANDBOX_PROVIDER_OPTIONS, sandboxStatusMeta } from "../composables/_sandbox-display";
 
@@ -40,10 +46,12 @@ type SandboxCreateDialogProps = {
     onClose: () => void;
     onCreated: (sandbox: Sandbox) => void;
     open: boolean;
+    scope?: "all" | "mine";
 };
 
 // 创建沙箱只接受当前账号和当前工作区的会话，并补齐生成客户端缺失的幂等键。
-export function SandboxCreateDialog({ onClose, onCreated, open }: SandboxCreateDialogProps) {
+export function SandboxCreateDialog({ onClose, onCreated, open, scope = "all" }: SandboxCreateDialogProps) {
+    const isMine = scope === "mine";
     const prompt = useMessagePrompt();
     const queryClient = useQueryClient();
     const [form] = Form.useForm();
@@ -53,8 +61,8 @@ export function SandboxCreateDialog({ onClose, onCreated, open }: SandboxCreateD
     const sessionContext = useConsoleSession();
     const username = sessionContext.data?.username;
     const sessionsQuery = useQuery({
-        queryFn: () => listAgentSessions(100),
-        queryKey: ["dans", "agent", "sessions"],
+        queryFn: () => (isMine ? listMyAgentSessions(100) : listAgentSessions(100)),
+        queryKey: isMine ? DANS_MY_AGENT_SESSIONS_KEY : DANS_AGENT_SESSIONS_KEY,
     });
     const createMutation = useMutation({
         mutationFn: async (values: SandboxCreateFormValues) => {
@@ -88,7 +96,8 @@ export function SandboxCreateDialog({ onClose, onCreated, open }: SandboxCreateD
         onSuccess: (sandbox) => {
             idempotencyRef.current = {};
             prompt.success({ content: `沙箱已创建，当前状态：${sandboxStatusMeta(sandbox.status).label}。` });
-            void queryClient.invalidateQueries({ queryKey: ["dans", "agent", "sandboxes"] });
+            void queryClient.invalidateQueries({ queryKey: AGENT_SANDBOXES_KEY });
+            void queryClient.invalidateQueries({ queryKey: AGENT_MY_SANDBOXES_KEY });
             onCreated(sandbox);
             onClose();
         },

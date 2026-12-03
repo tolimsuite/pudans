@@ -11,20 +11,26 @@ import { ConsoleTable } from "../../../components/console-table";
 import { EmptyValue } from "../../../components/empty-value";
 import { formatCountOrDash, formatDateTime } from "../../../composables/_format";
 import { DansPage } from "../components/page";
-import { type Sandbox, listSandboxes } from "../composables/_dans";
+import { type Sandbox, listMySandboxes, listSandboxes } from "../composables/_dans";
+import { AGENT_MY_SANDBOXES_KEY, AGENT_SANDBOXES_KEY } from "../composables/_query-keys";
 import { SandboxCreateDialog } from "./components/sandbox-create-dialog";
 import { SandboxDetailDrawer } from "./components/sandbox-detail-drawer";
 import { SANDBOX_POLL_STATUSES, sandboxProviderLabel, sandboxStatusMeta } from "./composables/_sandbox-display";
 
 const FAILED_STATUSES = new Set(["failed", "expired", "cancelled"]);
 
-// 列表展示平台范围，详情与操作仅允许沙箱所属账号在当前工作区下钻。
-export function AgentSandboxesView() {
+type AgentSandboxesViewProps = {
+    scope?: "all" | "mine";
+};
+
+// 平台范围展示全部账号，用户范围只展示本人沙箱。
+export function AgentSandboxesView({ scope = "all" }: AgentSandboxesViewProps) {
+    const isMine = scope === "mine";
     const [createOpen, setCreateOpen] = useState(false);
     const [selectedSandbox, setSelectedSandbox] = useState<Sandbox>();
     const sandboxesQuery = useQuery({
-        queryFn: () => listSandboxes(100),
-        queryKey: ["dans", "agent", "sandboxes"],
+        queryFn: () => (isMine ? listMySandboxes(100) : listSandboxes(100)),
+        queryKey: isMine ? AGENT_MY_SANDBOXES_KEY : AGENT_SANDBOXES_KEY,
         refetchInterval: (query) =>
             (query.state.data?.items ?? []).some((sandbox) => SANDBOX_POLL_STATUSES.has(sandbox.status ?? ""))
                 ? 5000
@@ -33,6 +39,12 @@ export function AgentSandboxesView() {
     const sandboxes = sandboxesQuery.data?.items ?? [];
     const activeCount = sandboxes.filter((sandbox) => SANDBOX_POLL_STATUSES.has(sandbox.status ?? "")).length;
     const failedCount = sandboxes.filter((sandbox) => FAILED_STATUSES.has(sandbox.status ?? "")).length;
+    const ownershipColumns: NonNullable<TableProps<Sandbox>["columns"]> = isMine
+        ? []
+        : [
+              { cell: ({ row }) => row.ownerId ?? <EmptyValue />, colKey: "ownerId", title: "所属账号" },
+              { cell: ({ row }) => row.workspaceId ?? <EmptyValue />, colKey: "workspaceId", title: "工作区" },
+          ];
     const columns: TableProps<Sandbox>["columns"] = [
         {
             cell: ({ row }) => (
@@ -48,8 +60,7 @@ export function AgentSandboxesView() {
             colKey: "id",
             title: "沙箱",
         },
-        { cell: ({ row }) => row.ownerId ?? <EmptyValue />, colKey: "ownerId", title: "所属账号" },
-        { cell: ({ row }) => row.workspaceId ?? <EmptyValue />, colKey: "workspaceId", title: "工作区" },
+        ...ownershipColumns,
         {
             cell: ({ row }) => {
                 const statusMeta = sandboxStatusMeta(row.status);
@@ -99,9 +110,11 @@ export function AgentSandboxesView() {
             <DansPage
                 actions={
                     <div className="flex flex-wrap items-center gap-2">
-                        <Button icon={<AddIcon />} onClick={() => setCreateOpen(true)} theme="primary">
-                            新建沙箱
-                        </Button>
+                        {isMine ? null : (
+                            <Button icon={<AddIcon />} onClick={() => setCreateOpen(true)} theme="primary">
+                                新建沙箱
+                            </Button>
+                        )}
                         <Button
                             icon={<RefreshIcon />}
                             loading={sandboxesQuery.isFetching}
@@ -112,7 +125,12 @@ export function AgentSandboxesView() {
                         </Button>
                     </div>
                 }
-                description="沙箱实例按 Agent 会话隔离，平台范围展示真实运行状态、资源模板和过期信息。"
+                breadcrumbParents={isMine ? ["Agent"] : undefined}
+                description={
+                    isMine
+                        ? "仅展示本人沙箱实例的真实运行状态、资源模板和过期信息。"
+                        : "沙箱实例按 Agent 会话隔离，平台范围展示真实运行状态、资源模板和过期信息。"
+                }
                 icon={<ServerIcon size={22} />}
                 metrics={[
                     { label: "沙箱总数", value: formatCountOrDash(sandboxesQuery.data?.items?.length) },
@@ -120,8 +138,12 @@ export function AgentSandboxesView() {
                     { label: "失败或过期", value: formatCountOrDash(failedCount) },
                 ]}
                 section="Agent"
-                title="沙箱"
-                scopeNote="平台列表可查看全部账号的沙箱元数据；详情、命令执行、停止、恢复和销毁仅允许沙箱所属账号在当前工作区操作。"
+                title={isMine ? "我的沙箱" : "沙箱"}
+                scopeNote={
+                    isMine
+                        ? undefined
+                        : "平台列表可查看全部账号的沙箱元数据；详情、命令执行、停止、恢复和销毁仅允许沙箱所属账号在当前工作区操作。"
+                }
             >
                 <ConsoleTable
                     columns={columns}
@@ -133,11 +155,14 @@ export function AgentSandboxesView() {
                     title="沙箱实例"
                 />
             </DansPage>
-            <SandboxCreateDialog
-                onClose={() => setCreateOpen(false)}
-                onCreated={(sandbox) => setSelectedSandbox(sandbox)}
-                open={createOpen}
-            />
+            {isMine ? null : (
+                <SandboxCreateDialog
+                    onClose={() => setCreateOpen(false)}
+                    onCreated={(sandbox) => setSelectedSandbox(sandbox)}
+                    open={createOpen}
+                    scope={scope}
+                />
+            )}
             {selectedSandbox ? (
                 <SandboxDetailDrawer onClose={() => setSelectedSandbox(undefined)} sandbox={selectedSandbox} />
             ) : null}

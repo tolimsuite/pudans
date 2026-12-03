@@ -18,6 +18,9 @@ class AgentSchemaSqlTest {
         assertThat(sql).contains("project_id UUID");
         assertThat(sql).contains("ALTER TABLE agent_sessions ADD COLUMN IF NOT EXISTS project_id UUID");
         assertThat(sql).contains("CREATE INDEX IF NOT EXISTS idx_agent_sessions_project");
+        assertThat(sql).contains("pinned_at TIMESTAMPTZ");
+        assertThat(sql).contains("ALTER TABLE agent_sessions ADD COLUMN IF NOT EXISTS pinned_at TIMESTAMPTZ");
+        assertThat(sql).contains("CREATE INDEX IF NOT EXISTS idx_agent_sessions_owner_workspace_pinned");
     }
 
     private static String schema() throws IOException {

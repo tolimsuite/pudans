@@ -10,6 +10,7 @@ import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import org.springframework.data.annotation.Id;
+import org.springframework.data.relational.core.mapping.Column;
 import org.springframework.data.relational.core.mapping.Table;
 
 @Data
@@ -29,6 +30,7 @@ public class AgentRunEntity {
     private UUID modelId;
     private String answerMode;
     private String reasoning;
+    @Column("tool_ids_jsonb")
     private String toolIdsJson;
     private UUID quotaReservationId;
     private boolean providerRequestSent;

@@ -18,8 +18,10 @@ export interface AgentRunStartRequest {
     'answerMode'?: string;
     'assetIds'?: Array<string>;
     'content'?: string;
+    'maxOutputTokens'?: number;
     'modelId'?: string;
     'reasoning'?: string;
     'sessionId'?: string;
+    'temperature'?: number;
     'toolIds'?: Array<string>;
 }

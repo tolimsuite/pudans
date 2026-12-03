@@ -10,6 +10,8 @@ import static org.mockito.Mockito.when;
 import cn.tolim.pudans.contract.agent.AgentApproval;
 import cn.tolim.pudans.contract.agent.AgentRun;
 import cn.tolim.pudans.contract.agent.AgentSession;
+import cn.tolim.pudans.contract.agent.dto.AgentSessionBatchDeleteItem;
+import cn.tolim.pudans.contract.agent.dto.AgentSessionBatchDeleteResult;
 import cn.tolim.pudans.core.audit.AuditLog;
 import java.time.Instant;
 import java.util.List;
@@ -58,7 +60,52 @@ class AgentRuntimeAuditTest {
                 .containsEntry("sessionId", session.id())
                 .containsEntry("workspaceId", "workspace-a")
                 .containsEntry("status", "active")
+                .containsEntry("pinned", false)
                 .doesNotContainKeys("title", "profile");
+    }
+
+    @Test
+    void sessionDeletionAuditRecordsTheSoftDeleteWithoutTitle() {
+        var session = session();
+
+        audits.sessionDeleted(request, session).block();
+
+        var context = captureContext("DELETE_AGENT_SESSION", "AgentSession", session.id());
+        assertThat(context)
+                .containsEntry("sessionId", session.id())
+                .containsEntry("status", "active")
+                .doesNotContainKeys("title", "profile");
+    }
+
+    @Test
+    void batchDeletionAuditRecordsCountsAndFailedIdentifiers() {
+        var deleted = UUID.randomUUID();
+        var missing = UUID.randomUUID();
+        var result = new AgentSessionBatchDeleteResult(List.of(
+                new AgentSessionBatchDeleteItem(deleted, true, null, null),
+                new AgentSessionBatchDeleteItem(missing, false, "agent-session-not-found", "Agent 会话不存在。")));
+
+        audits.sessionsBatchDeleted(request, result).block();
+
+        var context = captureContext("BATCH_DELETE_AGENT_SESSIONS", "AgentSession", "batch");
+        assertThat(context)
+                .containsEntry("requested", 2)
+                .containsEntry("deleted", 1L)
+                .containsEntry("failed", 1)
+                .containsEntry("failedSessionIds", List.of(missing));
+    }
+
+    @Test
+    void shareAuditRecordsTheSessionWithoutTheLink() {
+        var sessionId = UUID.randomUUID();
+
+        audits.sessionShared(request, sessionId).block();
+
+        var context = captureContext("SHARE_AGENT_SESSION", "AgentSession", sessionId);
+        assertThat(context)
+                .containsEntry("sessionId", sessionId)
+                .containsEntry("mode", "authenticated-deep-link")
+                .doesNotContainKey("path");
     }
 
     @Test
@@ -103,13 +150,18 @@ class AgentRuntimeAuditTest {
 
     @SuppressWarnings("unchecked")
     private Map<String, Object> captureContext(String operation, String resourceType, UUID resourceId) {
+        return captureContext(operation, resourceType, resourceId.toString());
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> captureContext(String operation, String resourceType, String resourceId) {
         var captor = ArgumentCaptor.forClass(Map.class);
         verify(auditLog).recordChild(
                 eq(exchange),
                 isNull(),
                 eq(operation),
                 eq(resourceType),
-                eq(resourceId.toString()),
+                eq(resourceId),
                 eq("SUCCESS"),
                 captor.capture(),
                 isNull());
@@ -126,6 +178,8 @@ class AgentRuntimeAuditTest {
                 null,
                 null,
                 "active",
+                null,
+                null,
                 null,
                 Instant.now(),
                 Instant.now());

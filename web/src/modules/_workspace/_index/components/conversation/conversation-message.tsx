@@ -3,11 +3,12 @@
 import dynamic from "next/dynamic";
 
 import type { ActivityContent, TdChatMessageActionHandlers } from "@tdesign-react/chat";
-import { CircleAlert, Sparkles } from "lucide-react";
+import { Sparkles } from "lucide-react";
 import { Avatar } from "tdesign-react";
 
 import { ConversationActivityInline } from "./conversation-activity-inline";
 import { ConversationAttachments } from "./conversation-attachments";
+import { ConversationErrorNotice } from "./conversation-error-notice";
 import { ConversationMessageActions } from "./conversation-message-actions";
 import { ConversationToolCall } from "./conversation-tool-call";
 import type { ConversationTimelineMessage } from "./conversation-types";
@@ -130,10 +131,7 @@ export function ConversationMessage({
                 </div>
             ) : null}
             {message.status === "error" && message.errorMessage && message.contents.length > 0 ? (
-                <div className={styles.errorNotice} role="alert">
-                    <CircleAlert aria-hidden size={15} />
-                    <span>{message.errorMessage}</span>
-                </div>
+                <ConversationErrorNotice>{message.errorMessage}</ConversationErrorNotice>
             ) : null}
         </div>
     );

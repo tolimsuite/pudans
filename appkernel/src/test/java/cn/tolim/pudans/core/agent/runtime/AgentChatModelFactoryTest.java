@@ -56,15 +56,6 @@ class AgentChatModelFactoryTest {
 
     @Test
     void appliesChatCompletionsReasoningBodyParamsFromProviderProfile() {
-        var descriptor = mock(AiProtocolDescriptor.class);
-        when(descriptor.protocol()).thenReturn(AiProtocol.CHAT_COMPLETIONS);
-        when(descriptor.runtimeSupported()).thenReturn(true);
-        when(protocols.find("chat-completions")).thenReturn(Optional.of(descriptor));
-        when(protocols.requireChat("chat-completions")).thenReturn(chatProtocol);
-        when(providers.require("custom")).thenReturn(provider);
-        when(provider.id()).thenReturn("custom");
-        when(provider.chatCompletionsBaseUrl("https://api.example.com"))
-                .thenReturn("https://api.example.com");
         var profile = new ChatCompletionsProfile() {
 
             @Override
@@ -75,9 +66,7 @@ class AgentChatModelFactoryTest {
                         : Map.of();
             }
         };
-        when(provider.protocolProfile(AiProtocol.CHAT_COMPLETIONS)).thenReturn(profile);
-        when(chatProtocol.create(any(AiChatProtocolRequest.class), eq(profile)))
-                .thenReturn(model);
+        givenChatCompletions(profile);
 
         var result = factory.create(route(), "high");
 
@@ -86,6 +75,35 @@ class AgentChatModelFactoryTest {
         verify(chatProtocol).create(requestCaptor.capture(), eq(profile));
         assertThat(requestCaptor.getValue().additionalBodyParams())
                 .containsEntry("enable_thinking", true);
+    }
+
+    @Test
+    void appliesTemperatureAndOutputLimitToTheProtocolRequest() {
+        var profile = new ChatCompletionsProfile() {};
+        givenChatCompletions(profile);
+
+        var result = factory.create(route(), "high", 0.3, 2048);
+
+        assertThat(result).isSameAs(model);
+        var requestCaptor = ArgumentCaptor.forClass(AiChatProtocolRequest.class);
+        verify(chatProtocol).create(requestCaptor.capture(), eq(profile));
+        assertThat(requestCaptor.getValue().temperature()).isEqualTo(0.3);
+        assertThat(requestCaptor.getValue().maxOutputTokens()).isEqualTo(2048);
+    }
+
+    private void givenChatCompletions(ChatCompletionsProfile profile) {
+        var descriptor = mock(AiProtocolDescriptor.class);
+        when(descriptor.protocol()).thenReturn(AiProtocol.CHAT_COMPLETIONS);
+        when(descriptor.runtimeSupported()).thenReturn(true);
+        when(protocols.find("chat-completions")).thenReturn(Optional.of(descriptor));
+        when(protocols.requireChat("chat-completions")).thenReturn(chatProtocol);
+        when(providers.require("custom")).thenReturn(provider);
+        when(provider.id()).thenReturn("custom");
+        when(provider.chatCompletionsBaseUrl("https://api.example.com"))
+                .thenReturn("https://api.example.com");
+        when(provider.protocolProfile(AiProtocol.CHAT_COMPLETIONS)).thenReturn(profile);
+        when(chatProtocol.create(any(AiChatProtocolRequest.class), eq(profile)))
+                .thenReturn(model);
     }
 
     private static AgentModelRoute route() {

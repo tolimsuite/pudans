@@ -10,9 +10,9 @@ import cn.tolim.pudans.infra.exception.ApiException;
 import cn.tolim.pudans.infra.r2dbc.agent.AgentApprovalEntity;
 import cn.tolim.pudans.infra.r2dbc.agent.AgentApprovalRepository;
 import cn.tolim.pudans.infra.r2dbc.agent.AgentMessageEntity;
-import cn.tolim.pudans.infra.r2dbc.agent.AgentMessageRepository;
 import cn.tolim.pudans.infra.r2dbc.agent.AgentRunEntity;
 import cn.tolim.pudans.infra.r2dbc.agent.AgentRunRepository;
+import cn.tolim.pudans.infra.r2dbc.agent.AgentRuntimeStore;
 import cn.tolim.pudans.infra.r2dbc.agent.AgentSessionEntity;
 import cn.tolim.pudans.infra.utils.RequestIdentity;
 import java.time.Clock;
@@ -47,8 +47,6 @@ public class AgentRuns {
 
     private final AgentRunRepository runs;
 
-    private final AgentMessageRepository messages;
-
     private final AgentApprovalRepository approvals;
 
     private final AgentSessions sessions;
@@ -58,6 +56,8 @@ public class AgentRuns {
     private final ObjectProvider<AgentRuntime> runtimes;
 
     private final AgentRunEvents events;
+
+    private final AgentRuntimeStore records;
 
     private Clock clock = Clock.systemUTC();
 
@@ -93,8 +93,8 @@ public class AgentRuns {
                                 Map.of("type", "text", "text", request.content().trim()),
                                 assetIds,
                                 now);
-                        return messages
-                                .save(message)
+                        return records
+                                .insertMessage(message)
                                 .flatMap(saved -> {
                                     var run = AgentRunEntity.queued(
                                             session.getId(),
@@ -105,9 +105,9 @@ public class AgentRuns {
                                             request.toolIds(),
                                             now);
                                     saved.setRunId(run.getId());
-                                    return messages
-                                            .save(saved)
-                                            .then(runs.save(run));
+                                    return records
+                                            .updateMessageRun(saved.getId(), run.getId())
+                                            .then(records.insertRun(run));
                                 })
                                 .flatMap(run -> sessions
                                         .touch(identity, session.getId(), now.toInstant())
@@ -129,7 +129,9 @@ public class AgentRuns {
                         run.getReasoning(),
                         request.toolIds() == null ? List.of() : request.toolIds(),
                         roles(roles),
-                        request.content().trim()))
+                        request.content().trim(),
+                        request.temperature(),
+                        request.maxOutputTokens()))
                 .onErrorResume(error -> markFailed(run, error))
                 .thenReturn(run.toContract()));
     }
@@ -153,7 +155,7 @@ public class AgentRuns {
                 run.setStatus(CANCELLED);
                 run.setFinishedAt(now());
             }
-            return runs.save(run).flatMap(saved -> {
+            return records.updateRun(run).flatMap(saved -> {
                 var runtime = runtimes.getIfAvailable();
                 if (runtime == null) {
                     return cancelledBeforeProvider
@@ -207,7 +209,7 @@ public class AgentRuns {
                     var now = now();
                     if (approval.getExpiresAt() != null && !approval.getExpiresAt().isAfter(now)) {
                         approval.setStatus("expired");
-                        return approvals.save(approval).flatMap(expired -> Mono.error(new ApiException(
+                        return records.updateApproval(approval).flatMap(expired -> Mono.error(new ApiException(
                                 HttpStatus.CONFLICT, "agent-approval-expired", "审批请求已经过期。")));
                     }
                     var approved = decision.equals("approve");
@@ -230,8 +232,8 @@ public class AgentRuns {
                                         "details", request.details() == null
                                                 ? Map.of()
                                                 : request.details())));
-                                return approvals
-                                        .save(approval)
+                                return records
+                                        .updateApproval(approval)
                                         .map(AgentApprovalEntity::toContract)
                                         .onErrorResume(error -> runtime
                                                 .cancel(context)
@@ -276,6 +278,8 @@ public class AgentRuns {
                 run.getReasoning(),
                 List.of(),
                 roles(roles),
+                null,
+                null,
                 null);
     }
 
@@ -298,7 +302,8 @@ public class AgentRuns {
                     data.put("status", FAILED);
                     data.put("errorCode", code);
                     data.put("errorMessage", current.getErrorMessage());
-                    return runs.save(current)
+                    return records
+                            .updateRun(current)
                             .then(events.publish(
                                     current.getId(),
                                     current.getSessionId(),

@@ -6,9 +6,12 @@ import static org.springdoc.core.fn.builders.requestbody.Builder.requestBodyBuil
 import static org.springdoc.core.fn.builders.schema.Builder.schemaBuilder;
 
 import cn.tolim.pudans.contract.agent.AgentSession;
+import cn.tolim.pudans.contract.agent.dto.AgentSessionBatchDeleteRequest;
+import cn.tolim.pudans.contract.agent.dto.AgentSessionBatchDeleteResult;
 import cn.tolim.pudans.contract.agent.dto.AgentMessagePage;
 import cn.tolim.pudans.contract.agent.dto.AgentSessionCreateRequest;
 import cn.tolim.pudans.contract.agent.dto.AgentSessionPage;
+import cn.tolim.pudans.contract.agent.dto.AgentSessionShare;
 import cn.tolim.pudans.contract.agent.dto.AgentSessionSummary;
 import cn.tolim.pudans.contract.agent.dto.AgentSessionUpdateRequest;
 import cn.tolim.pudans.core.agent.runtime.AgentRuntimeAudit;
@@ -40,7 +43,7 @@ public class AgentSessionEndpoint implements CustomEndpoint {
 
     private final ReactiveRequestIdentity identity;
 
-    // 注册会话创建、列表、汇总、详情、元数据、归档和消息路由。
+    // 注册会话创建、列表、汇总、详情、元数据、归档、分享、删除和消息路由。
     @Override
     public RouterFunction<ServerResponse> endpoint() {
         return SpringdocRouteBuilder.route()
@@ -75,7 +78,7 @@ public class AgentSessionEndpoint implements CustomEndpoint {
                         .tag(TAG)
                         .response(responseBuilder().implementation(AgentSession.class)))
                 .PATCH("/agentsessions/{name}/-/metadata", this::metadata, builder -> builder.operationId("updateAgentSessionMetadata")
-                        .description("Update the title, profile or default model of a conversation session.")
+                        .description("Update the title, profile, default model or pinned state of a conversation session.")
                         .tag(TAG)
                         .requestBody(requestBodyBuilder()
                                 .required(true)
@@ -87,6 +90,24 @@ public class AgentSessionEndpoint implements CustomEndpoint {
                         .description("Archive a conversation session.")
                         .tag(TAG)
                         .response(responseBuilder().implementation(AgentSession.class)))
+                .POST("/agentsessions/{name}/-/share", this::share, builder -> builder.operationId("shareAgentSession")
+                        .description("Build a sign-in protected share path for a conversation session.")
+                        .tag(TAG)
+                        .response(responseBuilder().implementation(AgentSessionShare.class)))
+                .DELETE("/agentsessions/{name}", this::delete, builder -> builder.operationId("deleteAgentSession")
+                        .description("Soft delete a conversation session owned by the current workspace.")
+                        .tag(TAG)
+                        .response(responseBuilder().responseCode("204").description("Conversation session deleted")))
+                .POST("/agentsessions/-/batch-delete", this::batchDelete, builder -> builder
+                        .operationId("batchDeleteAgentSessions")
+                        .description("Soft delete up to one hundred owned conversation sessions and report each result.")
+                        .tag(TAG)
+                        .requestBody(requestBodyBuilder()
+                                .required(true)
+                                .content(contentBuilder()
+                                        .mediaType(MediaType.APPLICATION_JSON_VALUE)
+                                        .schema(schemaBuilder().implementation(AgentSessionBatchDeleteRequest.class))))
+                        .response(responseBuilder().implementation(AgentSessionBatchDeleteResult.class)))
                 .GET("/agentsessions/{name}/messages", this::messages, builder -> builder.operationId("listAgentSessionMessages")
                         .description("List messages in reverse chronological order with a time cursor.")
                         .tag(TAG)
@@ -160,6 +181,37 @@ public class AgentSessionEndpoint implements CustomEndpoint {
                 .flatMap(owner -> sessions.archive(owner, sessionId))
                 .flatMap(session -> audits.sessionArchived(request, session).thenReturn(session))
                 .flatMap(session -> ServerResponse.ok().bodyValue(session));
+    }
+
+    // 分享只返回当前用户可访问的深链，不绕过登录校验。
+    private Mono<ServerResponse> share(ServerRequest request) {
+        var sessionId = uuid(request.pathVariable("name"), "agent-session-id-invalid");
+        return identity
+                .resolve(request)
+                .flatMap(owner -> sessions.share(owner, sessionId))
+                .flatMap(share -> audits.sessionShared(request, sessionId).thenReturn(share))
+                .flatMap(share -> ServerResponse.ok().bodyValue(share));
+    }
+
+    // 删除使用逻辑状态，保留消息、运行与审计外键。
+    private Mono<ServerResponse> delete(ServerRequest request) {
+        var sessionId = uuid(request.pathVariable("name"), "agent-session-id-invalid");
+        return identity
+                .resolve(request)
+                .flatMap(owner -> sessions.delete(owner, sessionId))
+                .flatMap(session -> audits.sessionDeleted(request, session).thenReturn(session))
+                .then(ServerResponse.noContent().build());
+    }
+
+    // 批量删除逐项返回结果，便于前端保留失败项的勾选状态。
+    private Mono<ServerResponse> batchDelete(ServerRequest request) {
+        return request.bodyToMono(AgentSessionBatchDeleteRequest.class)
+                .switchIfEmpty(Mono.error(new ServerWebInputException("请求体不能为空。")))
+                .flatMap(body -> identity
+                        .resolve(request)
+                        .flatMap(owner -> sessions.batchDelete(owner, body)))
+                .flatMap(result -> audits.sessionsBatchDeleted(request, result).thenReturn(result))
+                .flatMap(result -> ServerResponse.ok().bodyValue(result));
     }
 
     // 分页读取会话消息。

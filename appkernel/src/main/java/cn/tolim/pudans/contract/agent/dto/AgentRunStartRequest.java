@@ -10,4 +10,6 @@ public record AgentRunStartRequest(
         String answerMode,
         String reasoning,
         List<String> toolIds,
-        List<UUID> assetIds) {}
+        List<UUID> assetIds,
+        Double temperature,
+        Integer maxOutputTokens) {}

@@ -3,9 +3,13 @@ package cn.tolim.pudans.core.agent.runtime;
 import cn.tolim.pudans.contract.agent.AgentApproval;
 import cn.tolim.pudans.contract.agent.AgentRun;
 import cn.tolim.pudans.contract.agent.AgentSession;
+import cn.tolim.pudans.contract.agent.dto.AgentSessionBatchDeleteItem;
+import cn.tolim.pudans.contract.agent.dto.AgentSessionBatchDeleteResult;
 import cn.tolim.pudans.core.audit.AuditLog;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -49,6 +53,38 @@ public class AgentRuntimeAudit {
                 sessionContext(session));
     }
 
+    // 会话删除记录软删除状态，不包含标题或消息正文。
+    public Mono<Void> sessionDeleted(ServerRequest request, AgentSession session) {
+        return record(
+                request,
+                "DELETE_AGENT_SESSION",
+                "AgentSession",
+                session.id().toString(),
+                sessionContext(session));
+    }
+
+    // 批量删除只记录成功、失败数量与失败会话标识。
+    public Mono<Void> sessionsBatchDeleted(ServerRequest request, AgentSessionBatchDeleteResult result) {
+        var items = result.items() == null ? List.<AgentSessionBatchDeleteItem>of() : result.items();
+        var failedIds = items.stream().filter(item -> !item.deleted()).map(AgentSessionBatchDeleteItem::sessionId).toList();
+        var context = new LinkedHashMap<String, Object>();
+        context.put("requested", items.size());
+        context.put("deleted", items.stream().filter(AgentSessionBatchDeleteItem::deleted).count());
+        context.put("failed", failedIds.size());
+        if (!failedIds.isEmpty()) {
+            context.put("failedSessionIds", failedIds);
+        }
+        return record(request, "BATCH_DELETE_AGENT_SESSIONS", "AgentSession", "batch", context);
+    }
+
+    // 分享记录会话标识，链接本身不写入审计。
+    public Mono<Void> sessionShared(ServerRequest request, UUID sessionId) {
+        var context = new LinkedHashMap<String, Object>();
+        context.put("sessionId", sessionId);
+        context.put("mode", "authenticated-deep-link");
+        return record(request, "SHARE_AGENT_SESSION", "AgentSession", sessionId.toString(), context);
+    }
+
     // 运行启动记录运行与所属会话，不记录提示词内容。
     public Mono<Void> runStarted(ServerRequest request, AgentRun run) {
         return record(request, "START_AGENT_RUN", "AgentRun", run.id().toString(), runContext(run));
@@ -82,6 +118,7 @@ public class AgentRuntimeAudit {
         context.put("sessionId", session.id());
         context.put("workspaceId", session.workspaceId());
         context.put("status", session.status());
+        context.put("pinned", session.pinnedAt() != null);
         if (session.defaultModelId() != null) {
             context.put("defaultModelId", session.defaultModelId());
         }

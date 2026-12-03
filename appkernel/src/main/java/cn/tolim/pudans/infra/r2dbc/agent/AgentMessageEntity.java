@@ -11,6 +11,7 @@ import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import org.springframework.data.annotation.Id;
+import org.springframework.data.relational.core.mapping.Column;
 import org.springframework.data.relational.core.mapping.Table;
 
 @Data
@@ -28,9 +29,13 @@ public class AgentMessageEntity {
     private UUID sessionId;
     private UUID runId;
     private String role;
+    @Column("content_jsonb")
     private String contentJson;
+    @Column("asset_ids_jsonb")
     private String assetIdsJson;
+    @Column("tool_calls_jsonb")
     private String toolCallsJson;
+    @Column("usage_jsonb")
     private String usageJson;
     private OffsetDateTime createdAt;
 

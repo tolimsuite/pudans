@@ -3,13 +3,18 @@ package cn.tolim.pudans.core.agent.runtime;
 import cn.tolim.pudans.contract.agent.AgentMessage;
 import cn.tolim.pudans.contract.agent.AgentSession;
 import cn.tolim.pudans.contract.agent.dto.AgentMessagePage;
+import cn.tolim.pudans.contract.agent.dto.AgentSessionBatchDeleteItem;
+import cn.tolim.pudans.contract.agent.dto.AgentSessionBatchDeleteRequest;
+import cn.tolim.pudans.contract.agent.dto.AgentSessionBatchDeleteResult;
 import cn.tolim.pudans.contract.agent.dto.AgentSessionCreateRequest;
 import cn.tolim.pudans.contract.agent.dto.AgentSessionPage;
+import cn.tolim.pudans.contract.agent.dto.AgentSessionShare;
 import cn.tolim.pudans.contract.agent.dto.AgentSessionSummary;
 import cn.tolim.pudans.contract.agent.dto.AgentSessionUpdateRequest;
 import cn.tolim.pudans.infra.exception.ApiException;
 import cn.tolim.pudans.infra.r2dbc.agent.AgentMessageEntity;
 import cn.tolim.pudans.infra.r2dbc.agent.AgentMessageRepository;
+import cn.tolim.pudans.infra.r2dbc.agent.AgentRuntimeStore;
 import cn.tolim.pudans.infra.r2dbc.agent.AgentSessionEntity;
 import cn.tolim.pudans.infra.r2dbc.agent.AgentSessionRepository;
 import cn.tolim.pudans.infra.utils.RequestIdentity;
@@ -18,13 +23,16 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.LinkedHashSet;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 @Service
@@ -37,11 +45,17 @@ public class AgentSessions {
 
     private static final String DEFAULT_TITLE = "新会话";
 
+    private static final String DELETED_STATUS = "deleted";
+
+    private static final int MAX_BATCH_DELETE = 100;
+
     private final AgentSessionRepository sessions;
 
     private final AgentMessageRepository messages;
 
     private final AgentProjects projects;
+
+    private final AgentRuntimeStore records;
 
     private Clock clock = Clock.systemUTC();
 
@@ -49,60 +63,82 @@ public class AgentSessions {
     public Mono<AgentSessionPage> list(RequestIdentity identity, int limit) {
         var pageSize = normalizeLimit(limit);
         return sessions
-                .findByOwnerIdAndWorkspaceIdOrderByUpdatedAtDesc(
+                .findVisibleByOwnerIdAndWorkspaceId(
                         identity.ownerId(),
                         identity.workspaceId(),
                         PageRequest.of(0, pageSize))
-                .map(AgentSessionEntity::toContract)
                 .collectList()
-                .map(items -> new AgentSessionPage(items, pageSize));
+                .flatMap(items -> withLatestActivityStatus(items, pageSize));
+    }
+
+    // 会话列表批量补上最新活动状态，供侧栏展示失败标记。
+    private Mono<AgentSessionPage> withLatestActivityStatus(List<AgentSessionEntity> items, int pageSize) {
+        return records
+                .latestActivityStatuses(items.stream().map(AgentSessionEntity::getId).toList())
+                .map(statuses -> new AgentSessionPage(
+                        items.stream()
+                                .map(item -> item.toContract(statuses.get(item.getId())))
+                                .toList(),
+                        pageSize));
     }
 
     // 列出全平台会话供管理端巡检。
     public Mono<AgentSessionPage> listAll(int limit) {
         var pageSize = normalizeLimit(limit);
         return sessions
-                .findAllByOrderByUpdatedAtDesc(PageRequest.of(0, pageSize))
+                .findAllVisible(PageRequest.of(0, pageSize))
                 .map(AgentSessionEntity::toContract)
                 .collectList()
                 .map(items -> new AgentSessionPage(items, pageSize));
     }
 
-    // 汇总当前用户的会话数量和最近消息时间。
+    // 汇总当前用户的会话数量、最近消息时间和 Token 用量。
     public Mono<AgentSessionSummary> summary(RequestIdentity identity) {
         return Mono.zip(
-                        sessions.countByOwnerIdAndWorkspaceId(identity.ownerId(), identity.workspaceId()),
+                        sessions.countByOwnerIdAndWorkspaceIdAndStatusNot(
+                                identity.ownerId(), identity.workspaceId(), DELETED_STATUS),
                         sessions.countByOwnerIdAndWorkspaceIdAndStatus(
                                 identity.ownerId(), identity.workspaceId(), "active"),
-                        sessions.findFirstByOwnerIdAndWorkspaceIdOrderByLastMessageAtDesc(
-                                identity.ownerId(), identity.workspaceId())
-                                .switchIfEmpty(Mono.just(new AgentSessionEntity())))
+                        sessions.findFirstByOwnerIdAndWorkspaceIdAndStatusNotOrderByLastMessageAtDesc(
+                                identity.ownerId(), identity.workspaceId(), DELETED_STATUS)
+                                .switchIfEmpty(Mono.just(new AgentSessionEntity())),
+                        records.tokenUsage(identity.ownerId(), identity.workspaceId()))
                 .map(tuple -> new AgentSessionSummary(
                         tuple.getT1(),
                         tuple.getT2(),
                         tuple.getT3().getLastMessageAt() == null
                                 ? null
-                                : tuple.getT3().getLastMessageAt().toInstant()));
+                                : tuple.getT3().getLastMessageAt().toInstant(),
+                        tuple.getT4().inputTokens(),
+                        tuple.getT4().outputTokens(),
+                        tuple.getT4().totalTokens()));
     }
 
-    // 汇总全平台会话数量和最近消息时间。
+    // 汇总全平台会话数量、最近消息时间和 Token 用量。
     public Mono<AgentSessionSummary> summaryAll() {
         return Mono.zip(
-                        sessions.count(),
+                        sessions.countByStatusNot(DELETED_STATUS),
                         sessions.countByStatus("active"),
-                        sessions.findFirstByOrderByLastMessageAtDesc()
-                                .switchIfEmpty(Mono.just(new AgentSessionEntity())))
+                        sessions.findFirstByStatusNotOrderByLastMessageAtDesc(DELETED_STATUS)
+                                .switchIfEmpty(Mono.just(new AgentSessionEntity())),
+                        records.tokenUsageAll())
                 .map(tuple -> new AgentSessionSummary(
                         tuple.getT1(),
                         tuple.getT2(),
                         tuple.getT3().getLastMessageAt() == null
                                 ? null
-                                : tuple.getT3().getLastMessageAt().toInstant()));
+                                : tuple.getT3().getLastMessageAt().toInstant(),
+                        tuple.getT4().inputTokens(),
+                        tuple.getT4().outputTokens(),
+                        tuple.getT4().totalTokens()));
     }
 
     // 按归属读取会话详情。
     public Mono<AgentSession> view(RequestIdentity identity, UUID sessionId) {
-        return require(identity, sessionId).map(AgentSessionEntity::toContract);
+        return require(identity, sessionId)
+                .flatMap(session -> records
+                        .latestActivityStatuses(List.of(session.getId()))
+                        .map(statuses -> session.toContract(statuses.get(session.getId()))));
     }
 
     // 创建归属于当前身份的新会话。
@@ -120,7 +156,7 @@ public class AgentSessions {
                     body.defaultModelId(),
                     projectId,
                     now());
-            return sessions.save(entity).map(AgentSessionEntity::toContract);
+            return records.insertSession(entity).map(AgentSessionEntity::toContract);
         }));
     }
 
@@ -141,9 +177,51 @@ public class AgentSessions {
             if (request.defaultModelId() != null) {
                 session.setDefaultModelId(request.defaultModelId());
             }
+            if (request.pinned() != null) {
+                session.setPinnedAt(Boolean.TRUE.equals(request.pinned()) ? now() : null);
+            }
             session.setUpdatedAt(now());
             return sessions.save(session);
         }).map(AgentSessionEntity::toContract);
+    }
+
+    // 删除只隐藏会话，保留消息、运行和审计记录。
+    public Mono<AgentSession> delete(RequestIdentity identity, UUID sessionId) {
+        return require(identity, sessionId).flatMap(session -> {
+            session.setStatus(DELETED_STATUS);
+            session.setPinnedAt(null);
+            session.setUpdatedAt(now());
+            return sessions.save(session);
+        }).map(AgentSessionEntity::toContract);
+    }
+
+    // 批量删除逐项返回结果，失败项不阻断其余会话。
+    public Mono<AgentSessionBatchDeleteResult> batchDelete(
+            RequestIdentity identity, AgentSessionBatchDeleteRequest request) {
+        if (request == null || request.sessionIds() == null || request.sessionIds().isEmpty()) {
+            return Mono.error(new ApiException(
+                    HttpStatus.BAD_REQUEST, "agent-session-batch-required", "请选择要删除的会话。"));
+        }
+        var sessionIds = new ArrayList<>(new LinkedHashSet<>(request.sessionIds()));
+        if (sessionIds.size() > MAX_BATCH_DELETE) {
+            return Mono.error(new ApiException(
+                    HttpStatus.BAD_REQUEST, "agent-session-batch-too-large", "单次最多删除 100 个会话。"));
+        }
+        return Flux.fromIterable(sessionIds)
+                .concatMap(sessionId -> delete(identity, sessionId)
+                        .map(session -> new AgentSessionBatchDeleteItem(sessionId, true, null, null))
+                        .onErrorResume(ApiException.class, error -> Mono.just(new AgentSessionBatchDeleteItem(
+                                sessionId, false, error.getCode(), error.getMessage())))
+                        .onErrorResume(error -> Mono.just(new AgentSessionBatchDeleteItem(
+                                sessionId, false, "agent-session-delete-failed", "删除会话失败。"))))
+                .collectList()
+                .map(AgentSessionBatchDeleteResult::new);
+    }
+
+    // 分享返回需登录访问的会话深链，不生成匿名令牌。
+    public Mono<AgentSessionShare> share(RequestIdentity identity, UUID sessionId) {
+        return require(identity, sessionId).map(session -> new AgentSessionShare(
+                "/workspace/index?index=conversation&session=" + session.getId() + "&active=" + session.getId()));
     }
 
     // 归档会话但不删除历史消息与运行记录。
@@ -185,7 +263,8 @@ public class AgentSessions {
     // 读取并校验会话归属。
     public Mono<AgentSessionEntity> require(RequestIdentity identity, UUID sessionId) {
         return sessions
-                .findByIdAndOwnerIdAndWorkspaceId(sessionId, identity.ownerId(), identity.workspaceId())
+                .findByIdAndOwnerIdAndWorkspaceIdAndStatusNot(
+                        sessionId, identity.ownerId(), identity.workspaceId(), DELETED_STATUS)
                 .switchIfEmpty(Mono.error(new ApiException(
                         HttpStatus.NOT_FOUND, "agent-session-not-found", "Agent 会话不存在。")));
     }

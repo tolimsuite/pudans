@@ -21,9 +21,17 @@ import {
     type AgentMessage,
     type AgentSession,
     getAgentSessionSummary,
+    getMyAgentSessionSummary,
     listAgentMessages,
     listAgentSessions,
+    listMyAgentSessions,
 } from "../composables/_dans";
+import {
+    DANS_AGENT_SESSIONS_KEY,
+    DANS_AGENT_SESSION_SUMMARY_KEY,
+    DANS_MY_AGENT_SESSIONS_KEY,
+    DANS_MY_AGENT_SESSION_SUMMARY_KEY,
+} from "../composables/_query-keys";
 
 const ROLE_LABELS: Record<string, string> = {
     assistant: "助手",
@@ -42,18 +50,31 @@ function sessionStatusMeta(status?: string): { label: string; theme: "default" |
     return SESSION_STATUSES[status ?? ""] ?? { label: status || "未知", theme: "default" };
 }
 
-// 平台列表展示全部账号的会话元数据，消息内容仅允许所属账号在当前工作区读取。
-export function AgentSessionsView() {
+type AgentSessionsViewProps = {
+    scope?: "all" | "mine";
+};
+
+// 平台范围展示全部账号，用户范围只展示本人会话。
+export function AgentSessionsView({ scope = "all" }: AgentSessionsViewProps) {
+    const isMine = scope === "mine";
     const [selectedSession, setSelectedSession] = useState<AgentSession>();
     const sessionsQuery = useQuery({
-        queryFn: () => listAgentSessions(100),
-        queryKey: ["dans", "agent", "sessions"],
+        queryFn: () => (isMine ? listMyAgentSessions(100) : listAgentSessions(100)),
+        queryKey: isMine ? DANS_MY_AGENT_SESSIONS_KEY : DANS_AGENT_SESSIONS_KEY,
+        refetchInterval: 15000,
     });
     const summaryQuery = useQuery({
-        queryFn: getAgentSessionSummary,
-        queryKey: ["dans", "agent", "session-summary"],
+        queryFn: isMine ? getMyAgentSessionSummary : getAgentSessionSummary,
+        queryKey: isMine ? DANS_MY_AGENT_SESSION_SUMMARY_KEY : DANS_AGENT_SESSION_SUMMARY_KEY,
+        refetchInterval: 10000,
     });
     const sessions = sessionsQuery.data?.items ?? [];
+    const ownershipColumns: NonNullable<TableProps<AgentSession>["columns"]> = isMine
+        ? []
+        : [
+              { cell: ({ row }) => row.ownerId ?? <EmptyValue />, colKey: "ownerId", title: "所属账号" },
+              { cell: ({ row }) => row.workspaceId ?? <EmptyValue />, colKey: "workspaceId", title: "工作区" },
+          ];
     const columns: TableProps<AgentSession>["columns"] = [
         {
             cell: ({ row }) => (
@@ -69,8 +90,7 @@ export function AgentSessionsView() {
             colKey: "title",
             title: "会话",
         },
-        { cell: ({ row }) => row.ownerId ?? <EmptyValue />, colKey: "ownerId", title: "所属账号" },
-        { cell: ({ row }) => row.workspaceId ?? <EmptyValue />, colKey: "workspaceId", title: "工作区" },
+        ...ownershipColumns,
         {
             cell: ({ row }) => {
                 const statusMeta = sessionStatusMeta(row.status);
@@ -116,16 +136,26 @@ export function AgentSessionsView() {
                         刷新
                     </Button>
                 }
-                description="平台会话数据用于查看全部账号的消息入口、运行状态和最近活动。运行事件与审批由 Agent 运行接口按会话关联。"
+                breadcrumbParents={isMine ? ["Agent"] : undefined}
+                description={
+                    isMine
+                        ? "仅展示本人会话的消息入口、运行状态和最近活动，Token 汇总来自真实助手消息用量，每 10 秒自动刷新。"
+                        : "平台会话数据用于查看全部账号的消息入口、运行状态和最近活动，Token 汇总来自真实助手消息用量，每 10 秒自动刷新。"
+                }
                 icon={<TerminalIcon size={22} />}
                 metrics={[
                     { label: "会话总数", value: formatCountOrDash(summaryQuery.data?.total) },
                     { label: "活跃会话", value: formatCountOrDash(summaryQuery.data?.active) },
+                    { label: "Token 总量", value: formatCountOrDash(summaryQuery.data?.totalTokens) },
                     { label: "最后消息", value: formatDateTime(summaryQuery.data?.latestMessageAt) },
                 ]}
                 section="Agent"
-                scopeNote="权限说明：平台列表可查看全部账号的会话元数据；消息内容接口仅允许会话所属账号在当前工作区读取。"
-                title="会话与运行"
+                scopeNote={
+                    isMine
+                        ? undefined
+                        : "权限说明：平台列表可查看全部账号的会话元数据；消息内容接口仅允许会话所属账号在当前工作区读取。"
+                }
+                title={isMine ? "我的会话" : "会话与运行"}
             >
                 <ConsoleTable
                     columns={columns}
@@ -138,7 +168,11 @@ export function AgentSessionsView() {
                 />
             </DansPage>
             {selectedSession ? (
-                <SessionDetailDrawer onClose={() => setSelectedSession(undefined)} session={selectedSession} />
+                <SessionDetailDrawer
+                    onClose={() => setSelectedSession(undefined)}
+                    scope={scope}
+                    session={selectedSession}
+                />
             ) : null}
         </>
     );
@@ -146,25 +180,29 @@ export function AgentSessionsView() {
 
 type SessionDetailDrawerProps = {
     onClose: () => void;
+    scope?: "all" | "mine";
     session: AgentSession;
 };
 
-// 消息查询只在所属账号与当前工作区匹配时启用，跨账号会话保持只读元数据。
-function SessionDetailDrawer({ onClose, session }: SessionDetailDrawerProps) {
+// 平台范围校验账号和工作区，用户范围直接读取本人消息并由后端校验归属。
+function SessionDetailDrawer({ onClose, scope = "all", session }: SessionDetailDrawerProps) {
     const sessionQuery = useConsoleSession();
     const { workspace } = useParams<{ workspace: string }>();
+    const isMine = scope === "mine";
     const username = sessionQuery.data?.username;
     const activeWorkspace = workspace ? formatPath(workspace) : undefined;
-    const canReadMessages = Boolean(
-        username &&
-        activeWorkspace &&
-        session.ownerId &&
-        session.workspaceId &&
-        session.ownerId === username &&
-        session.workspaceId === activeWorkspace,
-    );
-    const checkingAccess = sessionQuery.isPending;
-    const accessCheckFailed = sessionQuery.isError;
+    const canReadMessages =
+        isMine ||
+        Boolean(
+            username &&
+            activeWorkspace &&
+            session.ownerId &&
+            session.workspaceId &&
+            session.ownerId === username &&
+            session.workspaceId === activeWorkspace,
+        );
+    const checkingAccess = !isMine && sessionQuery.isPending;
+    const accessCheckFailed = !isMine && sessionQuery.isError;
     const messagesQuery = useQuery({
         enabled: canReadMessages,
         queryFn: () => listAgentMessages(session.id),

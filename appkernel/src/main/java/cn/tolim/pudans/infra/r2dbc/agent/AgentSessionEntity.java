@@ -25,12 +25,18 @@ public class AgentSessionEntity {
     private UUID defaultModelId;
     private UUID projectId;
     private String status;
+    private OffsetDateTime pinnedAt;
     private OffsetDateTime lastMessageAt;
     private OffsetDateTime createdAt;
     private OffsetDateTime updatedAt;
 
     // 将仓储实体转换为对外会话视图。
     public AgentSession toContract() {
+        return toContract(null);
+    }
+
+    // 列表补上当前会话最新一次运行状态。
+    public AgentSession toContract(String lastRunStatus) {
         return new AgentSession(
                 id,
                 ownerId,
@@ -40,6 +46,8 @@ public class AgentSessionEntity {
                 defaultModelId,
                 projectId,
                 status,
+                lastRunStatus,
+                instant(pinnedAt),
                 instant(lastMessageAt),
                 instant(createdAt),
                 instant(updatedAt));

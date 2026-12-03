@@ -61,6 +61,7 @@ class GenerateMediaToolTest {
         var quote = quote(modelId);
         var summary = new GenerationTaskSummary(
                 UUID.randomUUID(),
+                sessionId,
                 "image",
                 "text",
                 modelId,

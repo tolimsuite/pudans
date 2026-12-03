@@ -54,6 +54,13 @@ rules:
       - "agentsessions/create"
     verbs:
       - "create"
+      - "delete"
+  - apiGroups:
+      - "api.pudans.tolim.cn"
+    resources:
+      - "agentsessions/batch-delete"
+    verbs:
+      - "create"
   - apiGroups:
       - "api.pudans.tolim.cn"
     resources:
