@@ -14,7 +14,13 @@ import { consoleErrorMessage } from "../../../../composables/_errors";
 import { formatCount, formatDateTime } from "../../../../composables/_format";
 import { ProviderMark } from "../../components/provider-mark";
 import { type AiChannelModel, type AiDefaultModel, type AiModel, putAiDefaultModel } from "../../composables/_dans";
-import { formatTokenLimit, modelCapabilityCodes, modelLabel, modelProvider } from "../../composables/_model-meta";
+import {
+    formatTokenLimit,
+    modelAdaptationStatus,
+    modelCapabilityCodes,
+    modelLabel,
+    modelProvider,
+} from "../../composables/_model-meta";
 
 const SERVICE_SECTIONS = [
     { capability: "chat", description: "创作、推理等看重质量的任务", title: "主模型" },
@@ -66,6 +72,7 @@ export function DefaultRouting({
         for (const section of SERVICE_SECTIONS) {
             const matched = models
                 .filter((model) => modelCapabilityCodes(model).includes(section.capability))
+                .filter((model) => modelAdaptationStatus(model)?.toUpperCase() !== "RETIRED")
                 .sort((left, right) => {
                     const statusOrder = Number(right.status === "active") - Number(left.status === "active");
 

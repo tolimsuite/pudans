@@ -2,6 +2,9 @@ package cn.tolim.pudans.core.ai.provider;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import cn.tolim.pudans.core.ai.provider.dashscope.DashScopeProvider;
+import cn.tolim.pudans.core.ai.provider.deepseek.DeepSeekProvider;
+import cn.tolim.pudans.core.ai.provider.minimax.MiniMaxProvider;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -24,6 +27,37 @@ class AiProvidersTest {
         assertThat(provider.descriptor().defaultProtocol()).isEqualTo("chat-completions");
         assertThat(provider.resolveBaseUrl("https://api.example.com/v1"))
                 .isEqualTo("https://api.example.com/v1");
+    }
+
+    @Test
+    void aggregatesOnlyDocumentedModelsDeclaredByBuiltInProviders() {
+        var providers = new AiProviders(
+                List.of(
+                        new DeepSeekProvider(http),
+                        new MiniMaxProvider(http),
+                        new DashScopeProvider(http)),
+                http);
+
+        var models = providers.documentedModels();
+
+        assertThat(models).hasSize(13);
+        assertThat(models).extracting(model -> model.provider() + "/" + model.modelId())
+                .containsExactlyInAnyOrder(
+                        "minimax/MiniMax-M3.1-Flash",
+                        "minimax/MiniMax-H3",
+                        "minimax/MiniMax-H3-Highspeed",
+                        "minimax/MiniMax-H3-Lite",
+                        "minimax/MiniMax-H3-Max",
+                        "minimax/MiniMax-H3-Image",
+                        "minimax/MiniMax-H3-Image-Highspeed",
+                        "dashscope/wan3.0-video",
+                        "dashscope/wan3.0-video-prime",
+                        "dashscope/qwen-image-2.0-pro",
+                        "dashscope/qwen-image-3.0-pro",
+                        "dashscope/qwen-audio-3.1-tts-plus",
+                        "dashscope/qwen-audio-3.1-tts-flash");
+        assertThat(models).extracting(model -> model.provider()).containsOnly("minimax", "dashscope");
+        assertThat(models).allSatisfy(model -> assertThat(model.enabled()).isTrue());
     }
 
 }

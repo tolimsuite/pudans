@@ -4,6 +4,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import cn.tolim.pudans.contract.ai.dto.AiChatCatalog;
 import cn.tolim.pudans.contract.ai.dto.AiCreationCatalog;
 import cn.tolim.pudans.contract.ai.dto.AiModelCapability;
 import cn.tolim.pudans.contract.ai.dto.AiToolDescriptor;
@@ -141,7 +142,7 @@ class AiCatalogEndpointTest {
     @Test
     void returnsAnEmptyCreationCatalogWithoutConfiguredEntries() {
         when(identity.resolve(any())).thenReturn(Mono.just(new RequestIdentity("alice", "workspace-a")));
-        when(catalogs.creation(GenerationTask.Operation.TEXT))
+        when(catalogs.creation(GenerationTask.Operation.TEXT, "workspace-a"))
                 .thenReturn(Mono.just(new AiCreationCatalog(List.of())));
 
         client.get()
@@ -152,6 +153,23 @@ class AiCatalogEndpointTest {
                 .expectBody()
                 .jsonPath("$.mediaModes.length()")
                 .isEqualTo(0);
+    }
+
+    @Test
+    void returnsTheConfiguredDefaultChatModel() {
+        var modelId = UUID.randomUUID();
+        when(identity.resolve(any())).thenReturn(Mono.just(new RequestIdentity("alice", "workspace-a")));
+        when(catalogs.chat("workspace-a"))
+                .thenReturn(Mono.just(new AiChatCatalog(List.of(), modelId, List.of(), List.of(), List.of())));
+
+        client.get()
+                .uri("/catalogs/-/chat")
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .jsonPath("$.defaultModelId")
+                .isEqualTo(modelId.toString());
     }
 
     @Test
@@ -179,7 +197,7 @@ class AiCatalogEndpointTest {
     @Test
     void filtersCreationModelsByModeQueryParameter() {
         when(identity.resolve(any())).thenReturn(Mono.just(new RequestIdentity("alice", "workspace-a")));
-        when(catalogs.creation(GenerationTask.Operation.EDIT))
+        when(catalogs.creation(GenerationTask.Operation.EDIT, "workspace-a"))
                 .thenReturn(Mono.just(new AiCreationCatalog(List.of())));
 
         client.get()

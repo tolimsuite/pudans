@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 
 final class MiniMaxCatalog {
 
@@ -278,6 +279,18 @@ final class MiniMaxCatalog {
                     "asr"));
 
     private MiniMaxCatalog() {}
+
+    // 目录接口只返回能力矩阵中启用的模型。
+    static List<AiProviderModel> documentedModels() {
+        return Stream.concat(LANGUAGE_MODELS.stream(), MEDIA_MODELS.stream())
+                .filter(MiniMaxCatalog::available)
+                .toList();
+    }
+
+    // 发现结果与文档目录共用同一启用判定，退役模型不进入渠道。
+    static boolean available(AiProviderModel model) {
+        return !Boolean.FALSE.equals(model.catalog().get("enabled"));
+    }
 
     // 模型列表接口只返回语言模型，媒体模型按官方模型清单补充。
     static List<AiProviderModel> mediaModels() {

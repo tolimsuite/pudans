@@ -2,8 +2,10 @@
 
 import { useState } from "react";
 
-import { Switch } from "tdesign-react";
+import { DeleteIcon } from "tdesign-icons-react";
+import { Button, Switch } from "tdesign-react";
 
+import { confirmGlobalDialog } from "@/components/ui";
 import { useMessagePrompt } from "@/hooks/ui/use-message-prompt";
 import { consoleErrorMessage } from "@/modules/_workspace/_console/composables/_errors";
 
@@ -12,20 +14,25 @@ import { type ProviderEntry, isProviderEnabled, matchesProviderSearch } from "./
 
 type ProviderOverviewProps = {
     entries: ProviderEntry[];
+    onDelete: (entry: ProviderEntry) => Promise<void>;
     onSelect: (provider: string) => void;
     onToggle: (entry: ProviderEntry, enabled: boolean) => Promise<void>;
+    routeCounts: Map<string, number>;
     search: string;
 };
 
 type ProviderCardProps = {
     entry: ProviderEntry;
+    onDelete: (entry: ProviderEntry) => Promise<void>;
     onSelect: (provider: string) => void;
     onToggle: (entry: ProviderEntry, enabled: boolean) => Promise<void>;
+    routeCount: number;
 };
 
-function ProviderCard({ entry, onSelect, onToggle }: ProviderCardProps) {
+function ProviderCard({ entry, onDelete, onSelect, onToggle, routeCount }: ProviderCardProps) {
     const prompt = useMessagePrompt();
     const [pending, setPending] = useState(false);
+    const [deleting, setDeleting] = useState(false);
     const enabled = isProviderEnabled(entry);
     const configured = Boolean(entry.channel);
     const displayName = entry.descriptor.displayName;
@@ -44,6 +51,42 @@ function ProviderCard({ entry, onSelect, onToggle }: ProviderCardProps) {
         }
     };
 
+    const remove = async () => {
+        setDeleting(true);
+        try {
+            await onDelete(entry);
+        } catch (error) {
+            prompt.error({ content: consoleErrorMessage(error, "服务商配置删除失败。") });
+        } finally {
+            setDeleting(false);
+        }
+    };
+
+    const confirmDelete = () => {
+        if (!configured || pending || deleting) {
+            return;
+        }
+
+        confirmGlobalDialog({
+            cancelText: "取消",
+            confirmText: "删除服务商",
+            content: (
+                <div className="grid gap-2">
+                    <p className="m-0">
+                        将删除当前工作区的「{displayName}」渠道配置
+                        {routeCount > 0 ? `，并移除 ${routeCount} 条模型路由` : ""}。
+                    </p>
+                    <p className="m-0 text-xs text-[var(--td-text-color-secondary)]">
+                        模型广场会同步移除这些路由对应的模型选项；内置服务商只会删除当前工作区的配置，已有历史调用记录时服务端可能拒绝删除渠道配置。
+                    </p>
+                </div>
+            ),
+            danger: true,
+            onConfirm: () => void remove(),
+            title: "删除服务商配置",
+        });
+    };
+
     return (
         <article className="group relative flex min-h-[176px] min-w-0 flex-col overflow-hidden rounded-xl border border-[var(--td-border-level-1-color)] bg-[var(--td-bg-color-container)] transition-colors hover:border-[var(--td-brand-color)]">
             <button
@@ -59,7 +102,23 @@ function ProviderCard({ entry, onSelect, onToggle }: ProviderCardProps) {
                     </span>
                 </span>
             </button>
-            <footer className="mt-auto flex items-center justify-end border-t border-[var(--td-border-level-1-color)] px-4 py-3">
+            <footer className="mt-auto flex items-center justify-between border-t border-[var(--td-border-level-1-color)] px-4 py-3">
+                {configured ? (
+                    <Button
+                        aria-label={`删除 ${displayName}`}
+                        disabled={pending || deleting}
+                        icon={<DeleteIcon />}
+                        loading={deleting}
+                        onClick={confirmDelete}
+                        size="small"
+                        theme="danger"
+                        variant="text"
+                    >
+                        删除服务商
+                    </Button>
+                ) : (
+                    <span />
+                )}
                 {configured ? (
                     <span onClick={(event) => event.stopPropagation()}>
                         <Switch
@@ -88,14 +147,18 @@ function ProviderSection({
     emptyText,
     entries,
     label,
+    onDelete,
     onSelect,
     onToggle,
+    routeCounts,
 }: {
     emptyText: string;
     entries: ProviderEntry[];
     label: string;
+    onDelete: (entry: ProviderEntry) => Promise<void>;
     onSelect: (provider: string) => void;
     onToggle: (entry: ProviderEntry, enabled: boolean) => Promise<void>;
+    routeCounts: Map<string, number>;
 }) {
     return (
         <section className="flex min-w-0 flex-col gap-3">
@@ -115,8 +178,10 @@ function ProviderSection({
                         <ProviderCard
                             entry={entry}
                             key={entry.descriptor.provider}
+                            onDelete={onDelete}
                             onSelect={onSelect}
                             onToggle={onToggle}
+                            routeCount={entry.channel ? (routeCounts.get(entry.channel.id) ?? 0) : 0}
                         />
                     ))}
                 </div>
@@ -125,7 +190,14 @@ function ProviderSection({
     );
 }
 
-export function ProviderOverview({ entries, onSelect, onToggle, search }: ProviderOverviewProps) {
+export function ProviderOverview({
+    entries,
+    onDelete,
+    onSelect,
+    onToggle,
+    routeCounts,
+    search,
+}: ProviderOverviewProps) {
     const filteredEntries = entries.filter((entry) => matchesProviderSearch(entry, search));
     const enabledEntries = filteredEntries.filter(isProviderEnabled);
     const disabledEntries = filteredEntries.filter((entry) => !isProviderEnabled(entry));
@@ -136,15 +208,19 @@ export function ProviderOverview({ entries, onSelect, onToggle, search }: Provid
                 emptyText={search.trim() ? "没有匹配的已启用服务商" : "暂无已启用服务商"}
                 entries={enabledEntries}
                 label="已启用服务商"
+                onDelete={onDelete}
                 onSelect={onSelect}
                 onToggle={onToggle}
+                routeCounts={routeCounts}
             />
             <ProviderSection
                 emptyText={search.trim() ? "没有匹配的未启用服务商" : "暂无未启用服务商"}
                 entries={disabledEntries}
                 label="未启用服务商"
+                onDelete={onDelete}
                 onSelect={onSelect}
                 onToggle={onToggle}
+                routeCounts={routeCounts}
             />
         </div>
     );

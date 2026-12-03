@@ -119,6 +119,12 @@ public class MiniMaxProvider implements AiProvider {
                 AiProviderCapabilities.available(CAPABILITIES));
     }
 
+    // 目录接口返回官方能力矩阵中的启用模型。
+    @Override
+    public List<AiProviderModel> documentedModels() {
+        return MiniMaxCatalog.documentedModels();
+    }
+
     @Override
     public Mono<List<AiProviderModel>> discover(
             AiChannelEntity channel, Map<String, String> credentials) {

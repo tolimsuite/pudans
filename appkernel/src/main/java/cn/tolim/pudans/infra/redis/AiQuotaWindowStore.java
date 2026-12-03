@@ -115,33 +115,35 @@ public class AiQuotaWindowStore {
         var weeklyExpiry = scope.weeklyPeriodStart().plus(Duration.ofDays(7));
         var hashTtl = HASH_RETENTION.toMillis();
         var amount = amount(demand);
+        // 字符串序列化器只接受 String，脚本内部再 tonumber 转换
+        var scriptArgs = List.of(
+                Long.toString(now.toEpochMilli()),
+                Long.toString(fiveExpiry.toEpochMilli()),
+                Long.toString(weeklyExpiry.toEpochMilli()),
+                Long.toString(amount.credits()),
+                Integer.toString(demand.toolCalls()),
+                Integer.toString(demand.mcpCalls()),
+                Long.toString(micros(fiveHourLimit.credits())),
+                Integer.toString(fiveHourLimit.toolCalls()),
+                Integer.toString(fiveHourLimit.mcpCalls()),
+                Long.toString(micros(weeklyLimit.credits())),
+                Integer.toString(weeklyLimit.toolCalls()),
+                Integer.toString(weeklyLimit.mcpCalls()),
+                Long.toString(micros(settledFiveHour.credits())),
+                Integer.toString(settledFiveHour.toolCalls()),
+                Integer.toString(settledFiveHour.mcpCalls()),
+                Long.toString(micros(settledWeekly.credits())),
+                Integer.toString(settledWeekly.toolCalls()),
+                Integer.toString(settledWeekly.mcpCalls()),
+                reservationId.toString(),
+                amount.serialized(),
+                Long.toString(hashTtl),
+                Long.toString(hashTtl));
         return redisTemplate
                 .execute(
                         RESERVE_SCRIPT,
                         keys,
-                        List.of(
-                                now.toEpochMilli(),
-                                fiveExpiry.toEpochMilli(),
-                                weeklyExpiry.toEpochMilli(),
-                                amount.credits(),
-                                demand.toolCalls(),
-                                demand.mcpCalls(),
-                                micros(fiveHourLimit.credits()),
-                                fiveHourLimit.toolCalls(),
-                                fiveHourLimit.mcpCalls(),
-                                micros(weeklyLimit.credits()),
-                                weeklyLimit.toolCalls(),
-                                weeklyLimit.mcpCalls(),
-                                micros(settledFiveHour.credits()),
-                                settledFiveHour.toolCalls(),
-                                settledFiveHour.mcpCalls(),
-                                micros(settledWeekly.credits()),
-                                settledWeekly.toolCalls(),
-                                settledWeekly.mcpCalls(),
-                                reservationId.toString(),
-                                amount.serialized(),
-                                hashTtl,
-                                hashTtl))
+                        scriptArgs)
                 .next()
                 .map(value -> value != null && value > 0
                         ? ReservationResult.RESERVED

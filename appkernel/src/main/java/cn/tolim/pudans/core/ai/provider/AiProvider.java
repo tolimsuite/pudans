@@ -16,6 +16,11 @@ public interface AiProvider {
 
     AiProviderDescriptor descriptor();
 
+    // 供应商官方模型目录，未实现的供应商返回空列表。
+    default List<AiProviderModel> documentedModels() {
+        return List.of();
+    }
+
     Mono<List<AiProviderModel>> discover(
             AiChannelEntity channel, Map<String, String> credentials);
 

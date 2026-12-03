@@ -24,6 +24,13 @@ rules:
       - "catalogs/explore"
     verbs:
       - "get"
+  - apiGroups:
+      - "api.pudans.tolim.cn"
+    resources:
+      - "capabilities"
+    verbs:
+      - "get"
+      - "list"
 ---
 apiVersion: pudans.tolim.cn/v1alpha1
 kind: Role
@@ -70,6 +77,13 @@ rules:
       - "api.pudans.tolim.cn"
     resources:
       - "aichannels/-"
+    verbs:
+      - "get"
+      - "list"
+  - apiGroups:
+      - "api.pudans.tolim.cn"
+    resources:
+      - "aiproviders/models"
     verbs:
       - "get"
       - "list"
@@ -176,3 +190,16 @@ rules:
       - "update"
       - "patch"
       - "delete"
+  - apiGroups:
+      - "api.pudans.tolim.cn"
+    resources:
+      - "capabilities"
+    verbs:
+      - "get"
+      - "list"
+  - apiGroups:
+      - "api.pudans.tolim.cn"
+    resources:
+      - "capabilities/status"
+    verbs:
+      - "update"

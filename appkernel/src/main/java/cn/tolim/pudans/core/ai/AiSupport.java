@@ -1,5 +1,6 @@
 package cn.tolim.pudans.core.ai;
 
+import cn.tolim.pudans.contract.ai.AiModel;
 import cn.tolim.pudans.infra.exception.ApiException;
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -95,6 +96,11 @@ public enum AiSupport {
                     "不支持的模型能力。");
         }
         return capability;
+    }
+
+    // 只有未设置状态元数据的模型才可出现在目录。
+    public static boolean catalogAvailable(AiModel model) {
+        return catalogMetadata(model.capabilities()).status() == null;
     }
 
     // 供应商目录状态以未公开或已淘汰优先，避免手工改库绕过能力限制。

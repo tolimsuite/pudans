@@ -76,6 +76,12 @@ public class DashScopeProvider implements AiProvider {
                 AiProviderCapabilities.available(CAPABILITIES));
     }
 
+    // 目录接口返回官方文档声明的媒体模型。
+    @Override
+    public List<AiProviderModel> documentedModels() {
+        return DashScopeCatalog.documentedModels();
+    }
+
     // 发现结果与文档目录合并，文档模型补足接口未返回的条目。
     @Override
     public Mono<List<AiProviderModel>> discover(

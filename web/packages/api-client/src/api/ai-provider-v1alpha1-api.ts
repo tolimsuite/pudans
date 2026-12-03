@@ -23,11 +23,50 @@ import { DUMMY_BASE_URL, assertParamExists, setApiKeyToObject, setBasicAuthToObj
 import { BASE_PATH, COLLECTION_FORMATS, type RequestArgs, BaseAPI, RequiredError, operationServerMap } from '../base';
 // @ts-ignore
 import type { AiProviderDescriptor } from '../models';
+// @ts-ignore
+import type { AiProviderModelDescriptor } from '../models';
 /**
  * AiProviderV1alpha1Api - axios parameter creator
  */
 export const AiProviderV1alpha1ApiAxiosParamCreator = function (configuration?: Configuration) {
     return {
+        /**
+         * List models documented by built-in AI providers.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        listAiProviderModels: async (options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            const localVarPath = `/apis/api.pudans.tolim.cn/v1alpha1/aiproviders/-/models`;
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'GET', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            // authentication basicAuth required
+            // http basic authentication required
+            setBasicAuthToObject(localVarRequestOptions, configuration)
+
+            // authentication bearerAuth required
+            // http bearer authentication required
+            await setBearerAuthToObject(localVarHeaderParameter, configuration)
+
+            localVarHeaderParameter['Accept'] = '*/*';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
         /**
          * List built-in AI providers, protocols and default endpoints.
          * @param {*} [options] Override http request option.
@@ -75,6 +114,17 @@ export const AiProviderV1alpha1ApiFp = function(configuration?: Configuration) {
     const localVarAxiosParamCreator = AiProviderV1alpha1ApiAxiosParamCreator(configuration)
     return {
         /**
+         * List models documented by built-in AI providers.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async listAiProviderModels(options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<Array<AiProviderModelDescriptor>>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.listAiProviderModels(options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['AiProviderV1alpha1Api.listAiProviderModels']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
          * List built-in AI providers, protocols and default endpoints.
          * @param {*} [options] Override http request option.
          * @throws {RequiredError}
@@ -95,6 +145,14 @@ export const AiProviderV1alpha1ApiFactory = function (configuration?: Configurat
     const localVarFp = AiProviderV1alpha1ApiFp(configuration)
     return {
         /**
+         * List models documented by built-in AI providers.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        listAiProviderModels(options?: RawAxiosRequestConfig): AxiosPromise<Array<AiProviderModelDescriptor>> {
+            return localVarFp.listAiProviderModels(options).then((request) => request(axios, basePath));
+        },
+        /**
          * List built-in AI providers, protocols and default endpoints.
          * @param {*} [options] Override http request option.
          * @throws {RequiredError}
@@ -109,6 +167,15 @@ export const AiProviderV1alpha1ApiFactory = function (configuration?: Configurat
  * AiProviderV1alpha1Api - object-oriented interface
  */
 export class AiProviderV1alpha1Api extends BaseAPI {
+    /**
+     * List models documented by built-in AI providers.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public listAiProviderModels(options?: RawAxiosRequestConfig) {
+        return AiProviderV1alpha1ApiFp(this.configuration).listAiProviderModels(options).then((request) => request(this.axios, this.basePath));
+    }
+
     /**
      * List built-in AI providers, protocols and default endpoints.
      * @param {*} [options] Override http request option.

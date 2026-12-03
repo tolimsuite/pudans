@@ -49,18 +49,6 @@ export const MODEL_FEATURE_LABELS: Record<string, string> = {
     asr: "语音识别",
 };
 
-const MODALITY_LABELS: Record<string, string> = {
-    audio: "音频",
-    file: "文件",
-    image: "图片",
-    text: "文本",
-    video: "视频",
-};
-
-export function modalityLabel(code: string): string {
-    return MODALITY_LABELS[code] ?? code;
-}
-
 type UnknownRecord = Record<string, unknown>;
 
 function isRecord(value: unknown): value is UnknownRecord {
@@ -124,20 +112,18 @@ export function modelDescription(model?: AiModel): string | undefined {
     return typeof catalogDescription === "string" && catalogDescription.trim() ? catalogDescription.trim() : undefined;
 }
 
-export function modelFeatures(model?: AiModel): string[] {
-    return stringList(modelCapabilityDetails(model).features);
+export function modelAdaptationStatus(model?: AiModel): string | undefined {
+    const catalog = modelCapabilityDetails(model).catalog;
+    if (!isRecord(catalog)) {
+        return undefined;
+    }
+    const status = catalog.adaptationStatus;
+
+    return typeof status === "string" && status.trim() ? status.trim() : undefined;
 }
 
-export function modelModalities(model?: AiModel): { input: string[]; output: string[] } {
-    const modalities = modelCapabilityDetails(model).modalities;
-    if (!isRecord(modalities)) {
-        return { input: [], output: [] };
-    }
-
-    return {
-        input: stringList(modalities.input),
-        output: stringList(modalities.output),
-    };
+export function modelFeatures(model?: AiModel): string[] {
+    return stringList(modelCapabilityDetails(model).features);
 }
 
 export function modelParameters(model?: AiModel): string[] {

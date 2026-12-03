@@ -241,6 +241,13 @@ CREATE TABLE IF NOT EXISTS ai_models (
     CHECK (max_output_tokens IS NULL OR max_output_tokens > 0)
 );
 @
+CREATE TABLE IF NOT EXISTS ai_capability_states (
+    capability_key VARCHAR(64) NOT NULL PRIMARY KEY,
+    enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CHECK (btrim(capability_key) <> '')
+);
+@
 CREATE INDEX IF NOT EXISTS idx_ai_models_status ON ai_models (status);
 @
 CREATE TABLE IF NOT EXISTS ai_channel_models (
@@ -281,6 +288,8 @@ CREATE TABLE IF NOT EXISTS ai_default_models (
         'video',
         'audio',
         'embedding',
+        'rerank',
+        '3d',
         'transcription',
         'memory_extraction'
     ))
@@ -288,6 +297,23 @@ CREATE TABLE IF NOT EXISTS ai_default_models (
 @
 CREATE INDEX IF NOT EXISTS idx_ai_default_models_model
     ON ai_default_models (model_id);
+@
+ALTER TABLE ai_default_models
+    DROP CONSTRAINT IF EXISTS ai_default_models_capability_check;
+@
+ALTER TABLE ai_default_models
+    ADD CONSTRAINT ai_default_models_capability_check
+        CHECK (capability IN (
+            'chat',
+            'image',
+            'video',
+            'audio',
+            'embedding',
+            'rerank',
+            '3d',
+            'transcription',
+            'memory_extraction'
+        ));
 @
 CREATE TABLE IF NOT EXISTS ai_price_rules (
     id UUID NOT NULL PRIMARY KEY,
@@ -435,7 +461,7 @@ CREATE TABLE IF NOT EXISTS ai_quota_reservations (
     expires_at TIMESTAMPTZ NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     settled_at TIMESTAMPTZ,
-    CHECK (subject_type IN ('user', 'workspace', 'role')),
+    CHECK (subject_type IN ('user', 'user_group', 'workspace', 'role')),
     CHECK (btrim(subject_id) <> ''),
     CHECK (btrim(idempotency_key) <> ''),
     CHECK (reserved_credits >= 0),
@@ -445,6 +471,13 @@ CREATE TABLE IF NOT EXISTS ai_quota_reservations (
     CHECK (reserved_mcp_calls >= 0),
     CHECK (actual_mcp_calls >= 0)
 );
+@
+ALTER TABLE ai_quota_reservations
+    DROP CONSTRAINT IF EXISTS ai_quota_reservations_subject_type_check;
+@
+ALTER TABLE ai_quota_reservations
+    ADD CONSTRAINT ai_quota_reservations_subject_type_check
+        CHECK (subject_type IN ('user', 'user_group', 'workspace', 'role'));
 @
 CREATE INDEX IF NOT EXISTS idx_ai_quota_reservations_subject
     ON ai_quota_reservations (subject_type, subject_id, status, weekly_period_start DESC);
@@ -495,6 +528,7 @@ CREATE TABLE IF NOT EXISTS agent_sessions (
     default_model_id UUID REFERENCES ai_models (id),
     project_id UUID,
     status VARCHAR(32) NOT NULL DEFAULT 'active',
+    pinned_at TIMESTAMPTZ,
     last_message_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -512,6 +546,11 @@ ALTER TABLE agent_sessions ADD COLUMN IF NOT EXISTS project_id UUID;
 @
 CREATE INDEX IF NOT EXISTS idx_agent_sessions_project
     ON agent_sessions (project_id, updated_at DESC) WHERE project_id IS NOT NULL;
+@
+ALTER TABLE agent_sessions ADD COLUMN IF NOT EXISTS pinned_at TIMESTAMPTZ;
+@
+CREATE INDEX IF NOT EXISTS idx_agent_sessions_owner_workspace_pinned
+    ON agent_sessions (owner_id, workspace_id, pinned_at DESC NULLS LAST, updated_at DESC);
 @
 CREATE TABLE IF NOT EXISTS agent_projects (
     id UUID NOT NULL PRIMARY KEY,

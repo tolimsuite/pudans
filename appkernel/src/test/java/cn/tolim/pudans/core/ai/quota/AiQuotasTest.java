@@ -421,6 +421,68 @@ class AiQuotasTest {
     }
 
     @Test
+    void surfacesTheOriginalInsertFailureForAnAgentReservation() {
+        var assignment = assignment(NOW.minus(Duration.ofDays(2)));
+        var failure = new IllegalStateException("database unavailable");
+        when(reservations.findByIdempotencyKey("reserve-1")).thenReturn(Mono.empty());
+        when(assignments.findForIdentity("alice", "workspace-a", Set.of()))
+                .thenReturn(Mono.just(resolved(assignment)));
+        when(reservations.settledFiveHourUsage(anyString(), anyString(), any()))
+                .thenReturn(Mono.just(AiQuotaUsage.empty()));
+        when(reservations.settledWeeklyUsage(anyString(), anyString(), any()))
+                .thenReturn(Mono.just(AiQuotaUsage.empty()));
+        when(windows.reserve(any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(Mono.just(AiQuotaWindowStore.ReservationResult.RESERVED));
+        when(windows.release(any(), any())).thenReturn(Mono.empty());
+        when(reservations.insert(any())).thenReturn(Mono.error(failure));
+
+        var request = new AiQuotas.ReservationRequest(
+                RUN_ID, null, BigDecimal.TEN, 1, 0, "reserve-1");
+
+        StepVerifier.create(service.reserve(IDENTITY, Set.of(), request))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(503);
+                            assertThat(api.getCode()).isEqualTo("ai-quota-unavailable");
+                            assertThat(api.getCause()).isSameAs(failure);
+                        }))
+                .verify();
+
+        verify(windows).release(any(), any());
+        verify(reservations, never()).insertWithinGenerationBudget(any(), any());
+    }
+
+    @Test
+    void surfacesTheOriginalInsertFailureForABudgetedReservation() {
+        var assignment = assignment(NOW.minus(Duration.ofDays(2)));
+        var failure = new IllegalStateException("database unavailable");
+        when(reservations.findByIdempotencyKey("reserve-1")).thenReturn(Mono.empty());
+        when(assignments.findForIdentity("alice", "workspace-a", Set.of()))
+                .thenReturn(Mono.just(resolved(assignment)));
+        when(reservations.settledFiveHourUsage(anyString(), anyString(), any()))
+                .thenReturn(Mono.just(AiQuotaUsage.empty()));
+        when(reservations.settledWeeklyUsage(anyString(), anyString(), any()))
+                .thenReturn(Mono.just(AiQuotaUsage.empty()));
+        when(windows.reserve(any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(Mono.just(AiQuotaWindowStore.ReservationResult.RESERVED));
+        when(windows.release(any(), any())).thenReturn(Mono.empty());
+        when(reservations.insertWithinGenerationBudget(any(), any()))
+                .thenReturn(Mono.error(failure));
+
+        StepVerifier.create(service.reserve(IDENTITY, Set.of(), request()))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(503);
+                            assertThat(api.getCode()).isEqualTo("ai-quota-unavailable");
+                            assertThat(api.getCause()).isSameAs(failure);
+                        }))
+                .verify();
+
+        verify(windows).release(any(), any());
+        verify(reservations, never()).insert(any());
+    }
+
+    @Test
     void allowsOnlyOneOfTwoConcurrentGenerationReservationsToUseTheRunBudget() {
         var assignment = assignment(NOW.minus(Duration.ofDays(2)));
         var first = new AiQuotas.ReservationRequest(

@@ -332,19 +332,39 @@ public class AiQuotas {
             RequestIdentity identity,
             Collection<String> roles,
             ReservationRequest request) {
-        var inserted = generationBudget == null
-                ? reservations.insert(reservation)
-                : reservations.insertWithinGenerationBudget(reservation, generationBudget);
-        return inserted
-                .onErrorResume(error -> windows
-                        .release(scope, reservation.id())
-                        .then(reservations.findByIdempotencyKey(idempotencyKey))
-                        .flatMap(existing -> existing == null
-                                ? Mono.error(error)
-                                : validateExistingReservation(
-                                        identity, roles, request, existing)))
+        if (generationBudget == null) {
+            return reservations
+                    .insert(reservation)
+                    .onErrorResume(error -> releaseAndRethrow(
+                            scope, reservation.id(), idempotencyKey, identity, roles, request, error))
+                    .switchIfEmpty(Mono.error(quotaUnavailable(
+                            new IllegalStateException("配额预扣写入未返回记录。"))));
+        }
+        return reservations
+                .insertWithinGenerationBudget(reservation, generationBudget)
+                .onErrorResume(error -> releaseAndRethrow(
+                        scope, reservation.id(), idempotencyKey, identity, roles, request, error))
                 .switchIfEmpty(Mono.defer(() -> rejectGenerationBudget(
                         scope, reservation.id(), idempotencyKey, identity, roles, request)));
+    }
+
+    // 释放热窗口后优先复用幂等记录，否则保留原始落库错误。
+    private Mono<AiQuotaReservation> releaseAndRethrow(
+            AiQuotaWindowStore.Scope scope,
+            UUID reservationId,
+            String idempotencyKey,
+            RequestIdentity identity,
+            Collection<String> roles,
+            ReservationRequest request,
+            Throwable error) {
+        return windows
+                .release(scope, reservationId)
+                .then(reservations.findByIdempotencyKey(idempotencyKey))
+                .flatMap(existing -> validateExistingReservation(identity, roles, request, existing))
+                .switchIfEmpty(Mono.defer(() -> {
+                    log.warn("配额预扣写入失败：reservation={}", reservationId, error);
+                    return Mono.error(error);
+                }));
     }
 
     // 生成预算不足时释放预扣，幂等命中则复用已有记录。

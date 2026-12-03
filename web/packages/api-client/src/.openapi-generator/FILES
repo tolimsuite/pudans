@@ -166,6 +166,7 @@ models/ai-price-rule.ts
 models/ai-protocol-descriptor.ts
 models/ai-provider-capability.ts
 models/ai-provider-descriptor.ts
+models/ai-provider-model-descriptor.ts
 models/ai-quota-assignment-create-request.ts
 models/ai-quota-assignment-update-request.ts
 models/ai-quota-assignment.ts

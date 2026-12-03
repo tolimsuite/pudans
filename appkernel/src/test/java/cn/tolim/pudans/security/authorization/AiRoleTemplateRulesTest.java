@@ -152,6 +152,10 @@ class AiRoleTemplateRulesTest {
         assertAllowed(
                 "role-template-view-ai-config",
                 HttpMethod.GET,
+                API_PREFIX + "/aiproviders/-/models");
+        assertAllowed(
+                "role-template-view-ai-config",
+                HttpMethod.GET,
                 API_PREFIX + "/aiprotocols");
         assertDenied(role, HttpMethod.POST, API_PREFIX + "/aiquotaplans");
     }
@@ -178,6 +182,22 @@ class AiRoleTemplateRulesTest {
                 "role-template-manage-ai-catalogs",
                 HttpMethod.DELETE,
                 API_PREFIX + "/catalogentries/00000000-0000-0000-0000-000000000001");
+        assertAllowed(
+                "role-template-manage-ai-catalogs",
+                HttpMethod.GET,
+                API_PREFIX + "/capabilities");
+        assertAllowed(
+                "role-template-manage-ai-catalogs",
+                HttpMethod.PUT,
+                API_PREFIX + "/capabilities/video/status");
+        assertAllowed(
+                "role-template-view-ai-catalog",
+                HttpMethod.GET,
+                API_PREFIX + "/capabilities");
+        assertDenied(
+                "role-template-view-ai-catalog",
+                HttpMethod.PUT,
+                API_PREFIX + "/capabilities/video/status");
         assertDenied(
                 "role-template-manage-ai-quota",
                 HttpMethod.POST,
@@ -215,7 +235,8 @@ class AiRoleTemplateRulesTest {
                 "aiquotaassignments",
                 "quotas",
                 "catalogentries",
-                "catalogs");
+                "catalogs",
+                "capabilities");
     }
 
     private static void assertAllowed(String roleName, HttpMethod method, String path)

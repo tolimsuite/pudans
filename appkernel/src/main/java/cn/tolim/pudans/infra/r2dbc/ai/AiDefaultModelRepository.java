@@ -5,6 +5,7 @@ import static cn.tolim.pudans.infra.r2dbc.ai.AiSqlSupport.instant;
 import static cn.tolim.pudans.infra.r2dbc.ai.AiSqlSupport.utc;
 
 import cn.tolim.pudans.contract.ai.AiDefaultModel;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -48,6 +49,14 @@ public class AiDefaultModelRepository {
                 .one();
     }
 
+    public Flux<AiDefaultModel> findAllByCapability(String capability) {
+        return databaseClient
+                .sql(COLUMNS + " WHERE capability = :capability ORDER BY workspace_id")
+                .bind("capability", capability)
+                .map((row, metadata) -> map(row))
+                .all();
+    }
+
     public Mono<AiDefaultModel> insert(AiDefaultModel model) {
         return duplicateAs(
                 databaseClient
@@ -81,6 +90,21 @@ public class AiDefaultModelRepository {
                 .bind("updatedAt", utc(model.updatedAt()))
                 .then()
                 .thenReturn(model);
+    }
+
+    // 平台默认模型同步到该能力下所有已存在的工作区配置。
+    public Mono<Void> updateByCapability(String capability, UUID modelId, Instant updatedAt) {
+        return databaseClient
+                .sql("""
+                        UPDATE ai_default_models
+                           SET model_id = :modelId,
+                               updated_at = :updatedAt
+                         WHERE capability = :capability
+                        """)
+                .bind("modelId", modelId)
+                .bind("updatedAt", utc(updatedAt))
+                .bind("capability", capability)
+                .then();
     }
 
     public Mono<Void> delete(UUID id) {

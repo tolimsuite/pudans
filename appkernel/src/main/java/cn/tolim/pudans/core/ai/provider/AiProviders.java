@@ -1,6 +1,7 @@
 package cn.tolim.pudans.core.ai.provider;
 
 import cn.tolim.pudans.contract.ai.dto.AiProviderDescriptor;
+import cn.tolim.pudans.contract.ai.dto.AiProviderModelDescriptor;
 import cn.tolim.pudans.infra.exception.ApiException;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -38,6 +39,54 @@ public class AiProviders {
                 .distinct()
                 .sorted(Comparator.comparing(AiProviderDescriptor::provider))
                 .toList();
+    }
+
+    // 聚合内置供应商的官方模型目录并按供应商、类型与名称排序。
+    public List<AiProviderModelDescriptor> documentedModels() {
+        var models = new LinkedHashMap<String, AiProviderModelDescriptor>();
+        for (var provider : aliases.values()) {
+            var descriptor = provider.descriptor();
+            for (var model : provider.documentedModels()) {
+                var key = descriptor.provider() + "/" + model.modelId().toLowerCase(Locale.ROOT);
+                models.putIfAbsent(key, documented(descriptor, model));
+            }
+        }
+        return models.values().stream()
+                .sorted(Comparator.comparing(AiProviderModelDescriptor::provider)
+                        .thenComparing(AiProviderModelDescriptor::modelType)
+                        .thenComparing(AiProviderModelDescriptor::displayName))
+                .toList();
+    }
+
+    // 官方目录状态以能力矩阵为准，占位与退役模型默认停用。
+    private static AiProviderModelDescriptor documented(
+            AiProviderDescriptor provider, AiProviderModel model) {
+        var status = text(model.catalog().get("adaptationStatus"));
+        var enabled = !Boolean.FALSE.equals(model.catalog().get("enabled"))
+                && !"RETIRED".equalsIgnoreCase(status)
+                && !"PLACEHOLDER".equalsIgnoreCase(status);
+        return new AiProviderModelDescriptor(
+                provider.provider(),
+                provider.displayName(),
+                model.modelId(),
+                model.displayName(),
+                text(model.catalog().get("description")),
+                model.modelType().value(),
+                model.source(),
+                enabled,
+                status,
+                model.contextWindow(),
+                model.maxOutputTokens(),
+                model.inputModalities(),
+                model.outputModalities(),
+                model.features(),
+                model.parameterSchema(),
+                model.catalog());
+    }
+
+    // 目录值只接受非空字符串。
+    private static String text(Object value) {
+        return value instanceof String string && !string.isBlank() ? string.trim() : null;
     }
 
     public Optional<AiProvider> find(String provider) {

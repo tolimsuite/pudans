@@ -2547,6 +2547,30 @@
         ]
       }
     },
+    "/apis/api.pudans.tolim.cn/v1alpha1/aiproviders/-/models": {
+      "get": {
+        "description": "List models documented by built-in AI providers.",
+        "operationId": "listAiProviderModels",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AiProviderModelDescriptor"
+                  }
+                }
+              }
+            },
+            "description": "AI provider models"
+          }
+        },
+        "tags": [
+          "AiProviderV1alpha1"
+        ]
+      }
+    },
     "/apis/api.pudans.tolim.cn/v1alpha1/aiquotaassignments": {
       "get": {
         "description": "List AI quota assignments.",
@@ -4436,6 +4460,61 @@
         },
         "tags": [
           "AvatarV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/capabilities": {
+      "get": {
+        "description": "List platform capabilities derived from available models and runtime tools.",
+        "operationId": "listAiCapabilities",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AiCapabilityDescriptor"
+                  }
+                }
+              }
+            },
+            "description": "AI capabilities"
+          }
+        },
+        "tags": [
+          "AiCapabilityV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/capabilities/{key}/status": {
+      "put": {
+        "description": "Enable or disable a platform capability for every workspace.",
+        "operationId": "updateAiCapabilityStatus",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiCapabilityStatusRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiCapabilityDescriptor"
+                }
+              }
+            },
+            "description": "Updated AI capability"
+          }
+        },
+        "tags": [
+          "AiCapabilityV1alpha1"
         ]
       }
     },
@@ -13100,6 +13179,37 @@
         ]
       }
     },
+    "/apis/api.pudans.tolim.cn/v1alpha1/works/-/self-publish": {
+      "post": {
+        "description": "Publish a succeeded generation result as a public work owned by the current identity.",
+        "operationId": "selfPublishWork",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkPublishRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/Work"
+                }
+              }
+            },
+            "description": "Published work"
+          }
+        },
+        "tags": [
+          "CreationContentV1alpha1"
+        ]
+      }
+    },
     "/apis/api.pudans.tolim.cn/v1alpha1/works/{name}/-/favorite": {
       "post": {
         "description": "Set or toggle an idempotent work favorite.",
@@ -14425,6 +14535,9 @@
             "type": "string",
             "format": "date-time"
           },
+          "lastRunStatus": {
+            "type": "string"
+          },
           "ownerId": {
             "type": "string"
           },
@@ -15459,6 +15572,9 @@
             "additionalProperties": {
               "type": "object"
             }
+          },
+          "supportsReasoning": {
+            "type": "boolean"
           }
         }
       },
@@ -15907,6 +16023,10 @@
             "items": {
               "$ref": "#/components/schemas/AiCatalogItem"
             }
+          },
+          "defaultModelId": {
+            "type": "string",
+            "format": "uuid"
           },
           "models": {
             "type": "array",
@@ -16625,6 +16745,10 @@
           "content": {
             "type": "string"
           },
+          "maxOutputTokens": {
+            "type": "integer",
+            "format": "int32"
+          },
           "modelId": {
             "type": "string",
             "format": "uuid"
@@ -16635,6 +16759,10 @@
           "sessionId": {
             "type": "string",
             "format": "uuid"
+          },
+          "temperature": {
+            "type": "number",
+            "format": "double"
           },
           "toolIds": {
             "type": "array",
@@ -17510,6 +17638,10 @@
             "items": {
               "type": "string"
             }
+          },
+          "sessionId": {
+            "type": "string",
+            "format": "uuid"
           },
           "startedAt": {
             "type": "string",
@@ -19662,6 +19794,45 @@
           }
         }
       },
+      "AiCapabilityDescriptor": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "modelCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "source": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "AiCapabilityStatusRequest": {
+        "required": [
+          "enabled"
+        ],
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        }
+      },
       "AiChannelCreateRequest": {
         "type": "object",
         "properties": {
@@ -20037,6 +20208,10 @@
       "AiCreationMediaMode": {
         "type": "object",
         "properties": {
+          "defaultModelId": {
+            "type": "string",
+            "format": "uuid"
+          },
           "id": {
             "type": "string"
           },
@@ -23221,6 +23396,18 @@
           "total": {
             "type": "integer",
             "format": "int64"
+          },
+          "totalInputTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalOutputTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalTokens": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -24128,6 +24315,76 @@
           }
         }
       },
+      "AiProviderModelDescriptor": {
+        "type": "object",
+        "properties": {
+          "adaptationStatus": {
+            "type": "string"
+          },
+          "catalog": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object"
+            }
+          },
+          "contextWindow": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "description": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "features": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "inputModalities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "maxOutputTokens": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "modelId": {
+            "type": "string"
+          },
+          "modelType": {
+            "type": "string"
+          },
+          "outputModalities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "parameterSchema": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object"
+            }
+          },
+          "provider": {
+            "type": "string"
+          },
+          "providerDisplayName": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          }
+        }
+      },
       "Webhook": {
         "required": [
           "apiVersion",
@@ -24785,6 +25042,9 @@
             "type": "string"
           },
           "redirectUrl": {
+            "type": "string"
+          },
+          "role": {
             "type": "string"
           },
           "uiPermissions": {
@@ -25557,6 +25817,34 @@
           "generatedAt": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "WorkPublishRequest": {
+        "type": "object",
+        "properties": {
+          "generationTaskId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "resultAssetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "categoryKey": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },

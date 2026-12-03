@@ -65,6 +65,9 @@ public class MessagesProtocol implements AiChatProtocol {
                 .sendThinking(true);
         var maxTokens = resolved.maxOutputTokens(request.maxOutputTokens());
         builder.maxTokens(maxTokens != null && maxTokens > 0 ? maxTokens : DEFAULT_MAX_TOKENS);
+        if (request.temperature() != null) {
+            builder.temperature(request.temperature());
+        }
         resolved.customize(builder);
         return builder.build();
     }

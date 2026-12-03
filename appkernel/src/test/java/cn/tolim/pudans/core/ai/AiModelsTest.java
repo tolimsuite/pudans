@@ -2,6 +2,7 @@ package cn.tolim.pudans.core.ai;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -13,6 +14,7 @@ import cn.tolim.pudans.contract.ai.dto.AiModelUpdateRequest;
 import cn.tolim.pudans.core.ai.catalog.AiCapabilityRegistry;
 import cn.tolim.pudans.core.ai.catalog.AiCatalogs;
 import cn.tolim.pudans.contract.creation.GenerationTask;
+import cn.tolim.pudans.core.ai.catalog.AiCapabilities;
 import cn.tolim.pudans.infra.exception.ApiException;
 import cn.tolim.pudans.infra.r2dbc.ai.AiChannelModelRepository;
 import cn.tolim.pudans.infra.r2dbc.ai.AiDefaultModelRepository;
@@ -58,6 +60,9 @@ class AiModelsTest {
 
     @Mock
     ObjectProvider<AiCapabilityRegistry> registryProvider;
+
+    @Mock
+    AiCapabilities capabilities;
 
     @Test
     void rejectsAnInvalidParameterSchemaBeforeInserting() {
@@ -165,7 +170,9 @@ class AiModelsTest {
         });
         when(models.findAvailable()).thenAnswer(invocation -> Flux.defer(() -> Flux.just(stored.get())));
         when(catalogEntries.findActiveByKind(any(), any())).thenReturn(Flux.empty());
-        var catalogs = new AiCatalogs(catalogEntries, models, priceRules, registryProvider);
+        lenient().when(capabilities.disabledKeys()).thenReturn(Mono.just(java.util.Set.of()));
+        var catalogs = new AiCatalogs(
+                catalogEntries, models, priceRules, defaultModels, registryProvider, capabilities);
 
         assertThat(creationModelIds(catalogs, GenerationTask.Operation.TEXT))
                 .containsExactly(existing.id());
