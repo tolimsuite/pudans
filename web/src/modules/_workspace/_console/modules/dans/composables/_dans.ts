@@ -19,6 +19,7 @@ import {
     type AiModelImportResult as ApiAiModelImportResult,
     type AiPriceRule as ApiAiPriceRule,
     type AiProviderDescriptor as ApiAiProviderDescriptor,
+    type AiProviderModelDescriptor as ApiAiProviderModelDescriptor,
     type AiQuotaAssignment as ApiAiQuotaAssignment,
     type AiQuotaPlan as ApiAiQuotaPlan,
     type AiToolDescriptor as ApiAiToolDescriptor,
@@ -66,10 +67,39 @@ export type AiProviderDescriptor = ApiAiProviderDescriptor & {
     logoUrl?: string;
     provider: string;
 };
+export type AiProviderModelDescriptor = Omit<
+    ApiAiProviderModelDescriptor,
+    "catalog" | "modelId" | "parameterSchema" | "provider"
+> & {
+    catalog?: JsonObject;
+    modelId: string;
+    parameterSchema?: JsonObject;
+    provider: string;
+};
 export type AiChannelTestResult = ApiAiChannelTestResult & { success: boolean };
 export type AiModelImportResult = ApiAiModelImportResult & { channelId: string };
 export type AiDefaultModel = ApiAiDefaultModel & { id: string };
 export type AiToolDescriptor = ApiAiToolDescriptor & { key: string };
+export type AiCapability = {
+    description?: string;
+    enabled: boolean;
+    key: string;
+    label?: string;
+    modelCount?: number;
+    source?: string;
+    updatedAt?: string;
+};
+export type AiCatalogModel = {
+    capabilities?: string[];
+    contextWindow?: number;
+    description?: string;
+    displayName?: string;
+    id: string;
+    logicalName?: string;
+    maxOutputTokens?: number;
+    parameterSchema?: Record<string, unknown>;
+    supportsReasoning?: boolean;
+};
 export type AiPriceRule = ApiAiPriceRule & { id: string };
 export type AiQuotaPlan = ApiAiQuotaPlan & { id: string };
 export type AiQuotaAssignment = ApiAiQuotaAssignment & { id: string };
@@ -117,6 +147,9 @@ export type AgentSessionSummary = {
     active?: number;
     latestMessageAt?: string;
     total?: number;
+    totalInputTokens?: number;
+    totalOutputTokens?: number;
+    totalTokens?: number;
 };
 
 export type Sandbox = {
@@ -185,17 +218,6 @@ export type SandboxOperation = {
     stdoutRef?: string;
     timeoutSeconds?: number;
 };
-// 为 DANS 概览提供“适配模型数 + 沙箱状态汇总”的数据结构
-type SandboxStatusSummary = {
-    statuses?: Record<string, number>;
-    total?: number;
-};
-
-export type DansOverview = {
-    adaptedModels?: number;
-    sandboxes?: SandboxStatusSummary;
-};
-
 export type MemoryPoolItem = {
     confidence?: number;
     createdAt?: string;
@@ -460,6 +482,13 @@ export type Template = {
     workspaceId?: string;
 };
 
+export type TemplateUpdateInput = {
+    categoryKey?: string;
+    description?: string;
+    tags?: string[];
+    title?: string;
+};
+
 export type Activity = {
     categoryKey?: string;
     coverAssetId?: string;
@@ -490,10 +519,6 @@ async function getPage<T>(path: string, params?: Record<string, unknown>): Promi
     return (await axiosInstance.get<PageResponse<T>>(`${API_ROOT}${path}`, { params })).data;
 }
 
-export async function listAiChannels(): Promise<AiChannel[]> {
-    return (await apiClient.aiChannel.listAllAiChannels()).data as AiChannel[];
-}
-
 export async function listWorkspaceAiChannels(): Promise<AiChannel[]> {
     return (await apiClient.aiChannel.listAiChannels()).data as AiChannel[];
 }
@@ -513,6 +538,10 @@ export async function updateAiChannel(name: string, input: AiChannelUpdateInput)
             name,
         })
     ).data as AiChannel;
+}
+
+export async function deleteAiChannel(name: string): Promise<void> {
+    await apiClient.aiChannel.deleteAiChannel({ name });
 }
 
 export async function testAiChannel(name: string, model?: string): Promise<AiChannelTestResult> {
@@ -535,6 +564,10 @@ export async function importAiChannelModels(name: string, modelKeys?: string[]):
 
 export async function listAiProviders(): Promise<AiProviderDescriptor[]> {
     return (await apiClient.aiProvider.listAiProviders()).data as AiProviderDescriptor[];
+}
+
+export async function listAiProviderModels(): Promise<AiProviderModelDescriptor[]> {
+    return (await apiClient.aiProvider.listAiProviderModels()).data as AiProviderModelDescriptor[];
 }
 
 export async function listAiModels(): Promise<AiModel[]> {
@@ -581,6 +614,10 @@ export async function updateAiChannelModel(name: string, input: AiChannelModelUp
             name,
         })
     ).data as AiChannelModel;
+}
+
+export async function deleteAiChannelModel(name: string): Promise<void> {
+    await apiClient.aiChannelModel.deleteAiChannelModel({ name });
 }
 
 export async function listAiDefaultModels(): Promise<AiDefaultModel[]> {
@@ -695,6 +732,23 @@ export async function listAiTools(): Promise<AiToolDescriptor[]> {
     return getCollection<AiToolDescriptor>("/catalogs/-/tools");
 }
 
+export async function listAiCapabilities(): Promise<AiCapability[]> {
+    return getCollection<AiCapability>("/capabilities");
+}
+
+// 用户模型目录只返回有启用渠道的模型，普通账号可直接读取。
+export async function listAiCatalogModels(): Promise<AiCatalogModel[]> {
+    return getCollection<AiCatalogModel>("/catalogs/-/models");
+}
+
+export async function updateAiCapabilityStatus(key: string, enabled: boolean): Promise<AiCapability> {
+    return (
+        await axiosInstance.put<AiCapability>(`${API_ROOT}/capabilities/${encodeURIComponent(key)}/status`, {
+            enabled,
+        })
+    ).data;
+}
+
 export async function getAgentSessionSummary(): Promise<AgentSessionSummary> {
     return (await axiosInstance.get<AgentSessionSummary>(`${API_ROOT}/agentsessions/-/all-summary`)).data;
 }
@@ -703,16 +757,27 @@ export async function listAgentMessages(id: string): Promise<AgentMessagePage> {
     return (await axiosInstance.get<AgentMessagePage>(`${API_ROOT}/agentsessions/${id}/messages`)).data;
 }
 
-export async function getDansOverview(): Promise<DansOverview> {
-    return (await axiosInstance.get<DansOverview>(`${API_ROOT}/dans/-/overview`)).data;
-}
-
 export async function listAgentSessions(limit = 100): Promise<PageResponse<AgentSession>> {
     return getPage<AgentSession>("/agentsessions/-/all", { limit });
 }
 
+// 普通用户只读取自己的会话列表，避免命中平台管理接口。
+export async function listMyAgentSessions(limit = 100): Promise<PageResponse<AgentSession>> {
+    return getPage<AgentSession>("/agentsessions/-/mine", { limit });
+}
+
+// 用户范围汇总与本人会话口径保持一致。
+export async function getMyAgentSessionSummary(): Promise<AgentSessionSummary> {
+    return (await axiosInstance.get<AgentSessionSummary>(`${API_ROOT}/agentsessions/-/summary`)).data;
+}
+
 export async function listSandboxes(limit = 100): Promise<PageResponse<Sandbox>> {
     return getPage<Sandbox>("/sandboxes/-/all", { limit });
+}
+
+// 普通用户只读取自己的沙箱，详情接口继续按 owner 校验。
+export async function listMySandboxes(limit = 100): Promise<PageResponse<Sandbox>> {
+    return getPage<Sandbox>("/sandboxes/-/mine", { limit });
 }
 
 export async function getSandbox(id: string): Promise<Sandbox> {
@@ -779,6 +844,11 @@ export async function listGenerationTasks(limit = 100): Promise<PageResponse<Gen
     return getPage<GenerationTask>("/generationtasks/-/all", { limit });
 }
 
+// 用户范围任务列表只返回当前身份发起的生成任务。
+export async function listMyGenerationTasks(limit = 100): Promise<PageResponse<GenerationTask>> {
+    return getPage<GenerationTask>("/generationtasks/-/mine", { limit });
+}
+
 export async function getGenerationTaskStatus(id: string): Promise<GenerationTaskStatus> {
     return (await axiosInstance.get<GenerationTaskStatus>(`${API_ROOT}/generationtasks/${id}/status`)).data;
 }
@@ -791,8 +861,8 @@ export async function getAssetFacets(): Promise<AssetFacets> {
     return (await axiosInstance.get<AssetFacets>(`${API_ROOT}/assets/-/all-facets`)).data;
 }
 
-export async function listAssets(limit = 100): Promise<PageResponse<Asset>> {
-    return getPage<Asset>("/assets/-/all", { limit });
+export async function listAssets(limit = 100, kind?: string, source?: string): Promise<PageResponse<Asset>> {
+    return getPage<Asset>("/assets/-/all", { kind, limit, source });
 }
 
 export async function getAsset(id: string): Promise<Asset> {
@@ -815,12 +885,20 @@ export async function listTemplates(limit = 100, category?: string | null): Prom
     return getPage<Template>("/templates/-/all", { category: category ?? undefined, limit });
 }
 
+export async function updateTemplate(id: string, input: TemplateUpdateInput): Promise<Template> {
+    return (await axiosInstance.put<Template>(`${API_ROOT}/templates/${encodeURIComponent(id)}`, input)).data;
+}
+
 export async function listActivities(limit = 100): Promise<PageResponse<Activity>> {
     return getPage<Activity>("/activities/-/all", { limit });
 }
 
 export async function createActivity(input: ActivityUpsertInput): Promise<Activity> {
     return (await axiosInstance.post<Activity>(`${API_ROOT}/activities/-/create`, input)).data;
+}
+
+export async function updateActivity(id: string, input: ActivityUpsertInput): Promise<Activity> {
+    return (await axiosInstance.put<Activity>(`${API_ROOT}/activities/${encodeURIComponent(id)}`, input)).data;
 }
 
 export async function listActivitySubmissions(
@@ -859,6 +937,11 @@ export async function changeContentStatus(kind: ContentKind, id: string, action:
     await axiosInstance.post(`${API_ROOT}/${kind}/${id}/${action}`);
 }
 
+// 软删除作品，删除后从全部读取路径隐藏。
+export async function deleteWork(id: string): Promise<void> {
+    await axiosInstance.delete(`${API_ROOT}/works/${encodeURIComponent(id)}`);
+}
+
 // 管理端音色列表包含归档和停用记录，供巡检与恢复使用。
 export async function listAllVoices(limit = 100): Promise<VoiceProfilePage> {
     return (await axiosInstance.get<VoiceProfilePage>(`${API_ROOT}/voices/-/all`, { params: { limit } })).data;
@@ -883,6 +966,11 @@ export async function updateManagedVoice(id: string, input: VoiceProfileUpdateIn
     return (await axiosInstance.put<VoiceProfile>(`${API_ROOT}/voices/${id}/manage`, input)).data;
 }
 
+// 普通用户只能编辑本人音色，后端仍会校验 owner。
+export async function updateVoice(id: string, input: VoiceProfileUpdateInput): Promise<VoiceProfile> {
+    return (await axiosInstance.put<VoiceProfile>(`${API_ROOT}/voices/${id}`, input)).data;
+}
+
 export async function publishVoice(id: string): Promise<VoiceProfile> {
     return (await axiosInstance.post<VoiceProfile>(`${API_ROOT}/voices/${id}/publish`)).data;
 }
@@ -890,6 +978,11 @@ export async function publishVoice(id: string): Promise<VoiceProfile> {
 // 管理端归档用于违规下架，与用户自助归档分开审计。
 export async function archiveManagedVoice(id: string): Promise<VoiceProfile> {
     return (await axiosInstance.post<VoiceProfile>(`${API_ROOT}/voices/${id}/manage/archive`)).data;
+}
+
+// 用户自助归档仅处理本人音色，与管理端违规下架分开审计。
+export async function archiveVoice(id: string): Promise<VoiceProfile> {
+    return (await axiosInstance.post<VoiceProfile>(`${API_ROOT}/voices/${id}/archive`)).data;
 }
 
 // 停用只关闭试听和选择入口，不删除音色数据。

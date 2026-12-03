@@ -41,7 +41,7 @@ export function ConsoleTable<T extends TableRowData>({
     toolbar,
 }: ConsoleTableProps<T>) {
     const prompt = useMessagePrompt();
-    const canRetry = Boolean(onRetry);
+    const canRetry = Boolean(error) && Boolean(onRetry);
 
     useEffect(() => {
         if (!error) {
@@ -73,7 +73,7 @@ export function ConsoleTable<T extends TableRowData>({
                 columns={columns}
                 data={data}
                 disableDataPage
-                empty={empty ?? <Empty description="暂无数据" />}
+                empty={empty ?? <Empty />}
                 loading={loading}
                 pagination={pagination === false ? undefined : pagination}
                 rowKey={rowKey}
