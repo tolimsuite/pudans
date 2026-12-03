@@ -93,6 +93,16 @@ class DansAdminRoleTemplateRulesTest {
     void contentButtonRolesCoverOperationsAndActivityManagement() throws Exception {
         assertAllowed(
                 BUTTON_TEMPLATE,
+                "role-template-edit-creation-content",
+                HttpMethod.PUT,
+                API_PREFIX + "/templates/template-a");
+        assertDenied(
+                BUTTON_TEMPLATE,
+                "role-template-edit-creation-content",
+                HttpMethod.GET,
+                API_PREFIX + "/templates/-/all");
+        assertAllowed(
+                BUTTON_TEMPLATE,
                 "role-template-archive-creation-content",
                 HttpMethod.POST,
                 API_PREFIX + "/activities/activity-a/archive");

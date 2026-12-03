@@ -1,19 +1,21 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 
-import { useQuery } from "@tanstack/react-query";
-import { Alert, Button, DatePicker, Form, Input, Select, Textarea } from "tdesign-react";
+import { Alert, DatePicker, Form, Input, Textarea } from "tdesign-react";
 
 import { GlobalDialog } from "@/components/ui";
 import { useMessagePrompt } from "@/hooks/ui/use-message-prompt";
 import { consoleErrorMessage } from "@/modules/_workspace/_console/composables/_errors";
 import { IdentityDialogFooter } from "@/modules/_workspace/_console/modules/identity/components/identity-dialog-footer";
 
-import { instantValue } from "../../composables/_billing-meta";
-import { type ActivityUpsertInput, createActivity, listCatalogEntries } from "../../composables/_dans";
+import { dateTimeInputValue, instantValue } from "../../composables/_billing-meta";
+import { type Activity, type ActivityUpsertInput, createActivity, updateActivity } from "../../composables/_dans";
+import { useExploreCategoryOptions } from "../composables/_explore-categories";
+import { ExploreCategoryField } from "./explore-category-field";
 
 type ActivityCreateDialogProps = {
+    activity?: Activity;
     onClose: () => void;
     onSaved: () => void;
 };
@@ -27,38 +29,13 @@ type ActivityCreateForm = {
     title?: string;
 };
 
-// 创建私有活动草稿并从平台分类目录选择分类。
-export function ActivityCreateDialog({ onClose, onSaved }: ActivityCreateDialogProps) {
+// 创建或编辑活动草稿，并从平台分类目录选择分类。
+export function ActivityCreateDialog({ activity, onClose, onSaved }: ActivityCreateDialogProps) {
     const prompt = useMessagePrompt();
     const [form] = Form.useForm();
     const [pending, setPending] = useState(false);
-    const categoriesQuery = useQuery({
-        queryFn: () => listCatalogEntries("explore_category"),
-        queryKey: ["dans", "creation", "explore-categories"],
-    });
-    const categoryOptions = useMemo(
-        () =>
-            (categoriesQuery.data ?? [])
-                .filter((entry) => Boolean(entry.entryKey) && entry.enabled !== false)
-                .sort((left, right) => {
-                    const order =
-                        (left.sortOrder ?? Number.MAX_SAFE_INTEGER) - (right.sortOrder ?? Number.MAX_SAFE_INTEGER);
-
-                    if (order !== 0) {
-                        return order;
-                    }
-
-                    return (left.label ?? left.entryKey ?? "").localeCompare(
-                        right.label ?? right.entryKey ?? "",
-                        "zh-CN",
-                    );
-                })
-                .map((entry) => ({
-                    label: entry.label ?? entry.entryKey ?? "未命名分类",
-                    value: entry.entryKey ?? "",
-                })),
-        [categoriesQuery.data],
-    );
+    const editing = Boolean(activity);
+    const categoriesQuery = useExploreCategoryOptions();
 
     const submit = async (values: ActivityCreateForm) => {
         const title = values.title?.trim();
@@ -70,22 +47,30 @@ export function ActivityCreateDialog({ onClose, onSaved }: ActivityCreateDialogP
 
         const input: ActivityUpsertInput = {
             categoryKey: values.categoryKey || undefined,
+            coverAssetId: activity?.coverAssetId,
             description: values.description?.trim() || undefined,
             endsAt: instantValue(values.endsAt),
+            official: activity?.official,
             rules: values.rules?.trim() || undefined,
             startsAt: instantValue(values.startsAt),
+            templateId: activity?.templateId,
             title,
         };
 
         setPending(true);
         try {
-            await createActivity(input);
-            prompt.success({ content: "活动已创建。" });
+            if (activity) {
+                await updateActivity(activity.id, input);
+                prompt.success({ content: "活动已更新。" });
+            } else {
+                await createActivity(input);
+                prompt.success({ content: "活动已创建。" });
+            }
             onSaved();
             onClose();
         } catch (error) {
             prompt.error({
-                content: consoleErrorMessage(error, "活动创建失败。"),
+                content: consoleErrorMessage(error, activity ? "活动更新失败。" : "活动创建失败。"),
             });
         } finally {
             setPending(false);
@@ -106,23 +91,23 @@ export function ActivityCreateDialog({ onClose, onSaved }: ActivityCreateDialogP
                     onCancel={close}
                     onSubmit={() => form.submit()}
                     pending={pending}
-                    submitLabel="创建"
+                    submitLabel={editing ? "保存" : "创建"}
                 />
             }
             onClose={close}
             open
-            title="新建活动"
+            title={editing ? "编辑活动" : "新建活动"}
             width={760}
         >
             <Form
                 form={form}
                 initialData={{
-                    categoryKey: undefined,
-                    description: "",
-                    endsAt: undefined,
-                    rules: "",
-                    startsAt: undefined,
-                    title: "",
+                    categoryKey: activity?.categoryKey,
+                    description: activity?.description ?? "",
+                    endsAt: dateTimeInputValue(activity?.endsAt),
+                    rules: activity?.rules ?? "",
+                    startsAt: dateTimeInputValue(activity?.startsAt),
+                    title: activity?.title ?? "",
                 }}
                 labelAlign="top"
                 layout="vertical"
@@ -132,7 +117,15 @@ export function ActivityCreateDialog({ onClose, onSaved }: ActivityCreateDialogP
                     }
                 }}
             >
-                <Alert className="mb-4" message="新建活动先保存为私有草稿，审核通过并上架后公开。" theme="info" />
+                <Alert
+                    className="mb-4"
+                    message={
+                        editing
+                            ? "活动审核通过、上架或归档后不能编辑。"
+                            : "新建活动先保存为私有草稿，审核通过并上架后公开。"
+                    }
+                    theme="info"
+                />
 
                 <Form.FormItem
                     label="活动标题"
@@ -145,28 +138,15 @@ export function ActivityCreateDialog({ onClose, onSaved }: ActivityCreateDialogP
                     <Input maxlength={512} placeholder="请输入活动标题" />
                 </Form.FormItem>
 
-                <Form.FormItem help="分类来自平台的活动分类目录。" label="活动分类" name="categoryKey">
-                    <Select
-                        clearable
-                        filterable
-                        loading={categoriesQuery.isPending}
-                        options={categoryOptions}
-                        placeholder="可选，选择一个活动分类"
-                    />
-                </Form.FormItem>
-
-                {categoriesQuery.error ? (
-                    <Alert
-                        className="mb-4"
-                        message={`活动分类加载失败：${consoleErrorMessage(categoriesQuery.error)}。仍可不选分类创建活动。`}
-                        operation={
-                            <Button onClick={() => void categoriesQuery.refetch()} size="small" variant="text">
-                                重试
-                            </Button>
-                        }
-                        theme="error"
-                    />
-                ) : null}
+                <ExploreCategoryField
+                    error={categoriesQuery.error}
+                    help="分类来自平台的活动分类目录。"
+                    label="活动分类"
+                    loading={categoriesQuery.isPending}
+                    onRetry={() => void categoriesQuery.refetch()}
+                    options={categoriesQuery.options}
+                    placeholder="可选，选择一个活动分类"
+                />
 
                 <Form.FormItem label="活动描述" name="description">
                     <Textarea autosize={{ maxRows: 5, minRows: 3 }} placeholder="说明活动主题和参与方式" />

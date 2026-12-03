@@ -13,11 +13,15 @@ import static org.mockito.Mockito.when;
 
 import cn.tolim.pudans.contract.creation.Asset;
 import cn.tolim.pudans.contract.creation.CreationValues;
+import cn.tolim.pudans.contract.creation.GenerationTask;
 import cn.tolim.pudans.contract.creation.Work;
 import cn.tolim.pudans.contract.user.User;
 import cn.tolim.pudans.contract.creation.dto.ExploreItem;
 import cn.tolim.pudans.contract.creation.dto.WorkReportRequest;
 import cn.tolim.pudans.contract.creation.dto.WorkRemixRequest;
+import cn.tolim.pudans.contract.creation.dto.WorkPublishRequest;
+import cn.tolim.pudans.core.creation.archive.Assets;
+import cn.tolim.pudans.core.creation.task.GenerationTasks;
 import cn.tolim.pudans.core.storage.StorageTransfer;
 import cn.tolim.pudans.core.storage.download.DownloadUrl;
 import cn.tolim.pudans.core.user.Accounts;
@@ -41,6 +45,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 
@@ -69,11 +74,25 @@ class WorksTest {
     @Mock
     Accounts accounts;
 
+    @Mock
+    GenerationTasks generationTasks;
+
+    @Mock
+    Assets assetArchive;
+
     private Works service;
 
     @BeforeEach
     void setUp() {
-        service = new Works(works, interactions, assets, storageTransfer, categories, accounts);
+        service = new Works(
+                works,
+                interactions,
+                assets,
+                storageTransfer,
+                categories,
+                accounts,
+                generationTasks,
+                assetArchive);
         service.setClock(Clock.fixed(NOW, ZoneOffset.UTC));
         lenient().when(accounts.getUser(anyString())).thenReturn(Mono.empty());
         lenient().when(storageTransfer.downloadUrl(anyString(), isNull())).thenReturn(Mono.empty());
@@ -1759,6 +1778,306 @@ class WorksTest {
                 .verifyComplete();
     }
 
+    @Test
+    void selfPublishCreatesAPublicWorkFromASucceededGeneration() {
+        var taskId = UUID.randomUUID();
+        var assetId = UUID.randomUUID();
+        var task = generationTask(taskId, assetId, GenerationTask.Status.SUCCEEDED, " 根据提示词生成 ");
+        var asset = generatedAsset(assetId, taskId, "结果图");
+        when(generationTasks.requireOwned(ALICE, taskId)).thenReturn(Mono.just(task));
+        when(assetArchive.require(ALICE, assetId)).thenReturn(Mono.just(asset));
+        when(works.findByPrimaryAssetId(assetId, "alice", "workspace-a")).thenReturn(Mono.empty());
+        when(works.insert(any())).thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
+        when(categories.validate("image-design")).thenReturn(Mono.empty());
+
+        StepVerifier.create(service.selfPublish(
+                        ALICE,
+                        new WorkPublishRequest(
+                                taskId,
+                                assetId,
+                                " 我的海报 ",
+                                " 描述 ",
+                                " image-design ",
+                                List.of(" 海报 ", "海报", "设计"))))
+                .assertNext(work -> {
+                    assertThat(work.status()).isEqualTo(CreationValues.CONTENT_STATUS_PUBLISHED);
+                    assertThat(work.visibility()).isEqualTo(CreationValues.VISIBILITY_PUBLIC);
+                    assertThat(work.publishedAt()).isEqualTo(NOW);
+                    assertThat(work.coverAssetId()).isEqualTo(assetId);
+                    assertThat(work.primaryAssetId()).isEqualTo(assetId);
+                    assertThat(work.categoryKey()).isEqualTo("image-design");
+                    assertThat(work.title()).isEqualTo("我的海报");
+                    assertThat(work.description()).isEqualTo("描述");
+                    assertThat(work.tags()).containsExactly("海报", "设计");
+                    assertThat(work.metadata())
+                            .containsEntry("generationTaskId", taskId.toString())
+                            .containsEntry("resultAssetId", assetId.toString())
+                            .containsEntry("modelId", task.modelId().toString());
+                })
+                .verifyComplete();
+    }
+
+    @Test
+    void selfPublishFallsBackThroughPromptAssetNameAndDefaultTitle() {
+        var promptTaskId = UUID.randomUUID();
+        var promptAssetId = UUID.randomUUID();
+        var nameTaskId = UUID.randomUUID();
+        var nameAssetId = UUID.randomUUID();
+        var defaultTaskId = UUID.randomUUID();
+        var defaultAssetId = UUID.randomUUID();
+        when(generationTasks.requireOwned(ALICE, promptTaskId))
+                .thenReturn(Mono.just(generationTask(
+                        promptTaskId, promptAssetId, GenerationTask.Status.SUCCEEDED, " 提示词标题 ")));
+        when(generationTasks.requireOwned(ALICE, nameTaskId))
+                .thenReturn(Mono.just(generationTask(
+                        nameTaskId, nameAssetId, GenerationTask.Status.SUCCEEDED, "   ")));
+        when(generationTasks.requireOwned(ALICE, defaultTaskId))
+                .thenReturn(Mono.just(generationTask(
+                        defaultTaskId, defaultAssetId, GenerationTask.Status.SUCCEEDED, "   ")));
+        when(assetArchive.require(ALICE, promptAssetId))
+                .thenReturn(Mono.just(generatedAsset(promptAssetId, promptTaskId, "结果图")));
+        when(assetArchive.require(ALICE, nameAssetId))
+                .thenReturn(Mono.just(generatedAsset(nameAssetId, nameTaskId, " 资产名称 ")));
+        when(assetArchive.require(ALICE, defaultAssetId))
+                .thenReturn(Mono.just(generatedAsset(defaultAssetId, defaultTaskId, "   ")));
+        when(works.findByPrimaryAssetId(any(), eq("alice"), eq("workspace-a")))
+                .thenReturn(Mono.empty());
+        when(works.insert(any())).thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
+
+        StepVerifier.create(service.selfPublish(
+                        ALICE, new WorkPublishRequest(promptTaskId, promptAssetId, " ", null, null, null)))
+                .assertNext(work -> assertThat(work.title()).isEqualTo("提示词标题"))
+                .verifyComplete();
+        StepVerifier.create(service.selfPublish(
+                        ALICE, new WorkPublishRequest(nameTaskId, nameAssetId, null, null, null, null)))
+                .assertNext(work -> assertThat(work.title()).isEqualTo("资产名称"))
+                .verifyComplete();
+        StepVerifier.create(service.selfPublish(
+                        ALICE, new WorkPublishRequest(defaultTaskId, defaultAssetId, null, null, null, null)))
+                .assertNext(work -> assertThat(work.title()).isEqualTo("未命名作品"))
+                .verifyComplete();
+    }
+
+    @Test
+    void selfPublishTruncatesAnExplicitTitleToTheStoredMaximum() {
+        var taskId = UUID.randomUUID();
+        var assetId = UUID.randomUUID();
+        when(generationTasks.requireOwned(ALICE, taskId)).thenReturn(Mono.just(generationTask(
+                taskId, assetId, GenerationTask.Status.SUCCEEDED, "prompt")));
+        when(assetArchive.require(ALICE, assetId))
+                .thenReturn(Mono.just(generatedAsset(assetId, taskId, "asset")));
+        when(works.findByPrimaryAssetId(assetId, "alice", "workspace-a")).thenReturn(Mono.empty());
+        when(works.insert(any())).thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
+
+        StepVerifier.create(service.selfPublish(
+                        ALICE,
+                        new WorkPublishRequest(taskId, assetId, "x".repeat(600), null, null, null)))
+                .assertNext(work -> assertThat(work.title()).hasSize(512))
+                .verifyComplete();
+    }
+
+    @Test
+    void selfPublishRejectsANonSucceededTask() {
+        var taskId = UUID.randomUUID();
+        var assetId = UUID.randomUUID();
+        when(generationTasks.requireOwned(ALICE, taskId)).thenReturn(Mono.just(generationTask(
+                taskId, assetId, GenerationTask.Status.FAILED, "prompt")));
+
+        StepVerifier.create(service.selfPublish(
+                        ALICE, new WorkPublishRequest(taskId, assetId, "title", null, null, null)))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(409);
+                            assertThat(api.getCode()).isEqualTo("work-generation-not-succeeded");
+                        }))
+                .verify();
+    }
+
+    @Test
+    void selfPublishRejectsAnAssetOutsideTheTaskResults() {
+        var taskId = UUID.randomUUID();
+        var assetId = UUID.randomUUID();
+        var otherAssetId = UUID.randomUUID();
+        when(generationTasks.requireOwned(ALICE, taskId)).thenReturn(Mono.just(generationTask(
+                taskId, otherAssetId, GenerationTask.Status.SUCCEEDED, "prompt")));
+
+        StepVerifier.create(service.selfPublish(
+                        ALICE, new WorkPublishRequest(taskId, assetId, "title", null, null, null)))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(400);
+                            assertThat(api.getCode()).isEqualTo("work-result-asset-invalid");
+                        }))
+                .verify();
+
+        verify(assetArchive, never()).require(any(), any());
+    }
+
+    @Test
+    void selfPublishReturnsAnExistingPublicWorkIdempotently() {
+        var taskId = UUID.randomUUID();
+        var assetId = UUID.randomUUID();
+        var existing = work(
+                UUID.randomUUID(), "alice", "workspace-a", "published", "public", NOW, 0, 0, assetId);
+        when(generationTasks.requireOwned(ALICE, taskId)).thenReturn(Mono.just(generationTask(
+                taskId, assetId, GenerationTask.Status.SUCCEEDED, "prompt")));
+        when(assetArchive.require(ALICE, assetId))
+                .thenReturn(Mono.just(generatedAsset(assetId, taskId, "asset")));
+        when(works.findByPrimaryAssetId(assetId, "alice", "workspace-a"))
+                .thenReturn(Mono.just(existing));
+
+        StepVerifier.create(service.selfPublish(
+                        ALICE, new WorkPublishRequest(taskId, assetId, "title", null, null, null)))
+                .assertNext(work -> assertThat(work.id()).isEqualTo(existing.id()))
+                .verifyComplete();
+
+        verify(works, never()).insert(any());
+        verify(works, never()).updateStatus(any(), anyString(), anyString(), any(), any());
+    }
+
+    @Test
+    void selfPublishPromotesAnExistingDraft() {
+        var taskId = UUID.randomUUID();
+        var assetId = UUID.randomUUID();
+        var existing = work(
+                UUID.randomUUID(), "alice", "workspace-a", "draft", "private", null, 0, 0, assetId);
+        var published = work(
+                existing.id(), "alice", "workspace-a", "published", "public", NOW, 0, 0, assetId);
+        when(generationTasks.requireOwned(ALICE, taskId)).thenReturn(Mono.just(generationTask(
+                taskId, assetId, GenerationTask.Status.SUCCEEDED, "prompt")));
+        when(assetArchive.require(ALICE, assetId))
+                .thenReturn(Mono.just(generatedAsset(assetId, taskId, "asset")));
+        when(works.findByPrimaryAssetId(assetId, "alice", "workspace-a"))
+                .thenReturn(Mono.just(existing));
+        when(works.updateStatus(
+                        existing.id(),
+                        CreationValues.CONTENT_STATUS_PUBLISHED,
+                        CreationValues.VISIBILITY_PUBLIC,
+                        NOW,
+                        NOW))
+                .thenReturn(Mono.just(published));
+
+        StepVerifier.create(service.selfPublish(
+                        ALICE, new WorkPublishRequest(taskId, assetId, "title", null, null, null)))
+                .assertNext(work -> assertThat(work.status())
+                        .isEqualTo(CreationValues.CONTENT_STATUS_PUBLISHED))
+                .verifyComplete();
+
+        verify(works).updateStatus(
+                existing.id(),
+                CreationValues.CONTENT_STATUS_PUBLISHED,
+                CreationValues.VISIBILITY_PUBLIC,
+                NOW,
+                NOW);
+    }
+
+    @Test
+    void selfPublishRejectsAnArchivedExistingWork() {
+        var taskId = UUID.randomUUID();
+        var assetId = UUID.randomUUID();
+        var existing = work(
+                UUID.randomUUID(), "alice", "workspace-a", "archived", "private", null, 0, 0, assetId);
+        when(generationTasks.requireOwned(ALICE, taskId)).thenReturn(Mono.just(generationTask(
+                taskId, assetId, GenerationTask.Status.SUCCEEDED, "prompt")));
+        when(assetArchive.require(ALICE, assetId))
+                .thenReturn(Mono.just(generatedAsset(assetId, taskId, "asset")));
+        when(works.findByPrimaryAssetId(assetId, "alice", "workspace-a"))
+                .thenReturn(Mono.just(existing));
+
+        StepVerifier.create(service.selfPublish(
+                        ALICE, new WorkPublishRequest(taskId, assetId, "title", null, null, null)))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(409);
+                            assertThat(api.getCode()).isEqualTo("work-publish-conflict");
+                        }))
+                .verify();
+    }
+
+    @Test
+    void selfPublishRequiresGenerationTaskAndResultAssetIdentifiers() {
+        StepVerifier.create(service.selfPublish(ALICE, null))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(400);
+                            assertThat(api.getCode()).isEqualTo("work-publish-body-required");
+                        }))
+                .verify();
+        StepVerifier.create(service.selfPublish(
+                        ALICE, new WorkPublishRequest(null, UUID.randomUUID(), "title", null, null, null)))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(400);
+                            assertThat(api.getCode()).isEqualTo("work-generation-task-required");
+                        }))
+                .verify();
+        StepVerifier.create(service.selfPublish(
+                        ALICE, new WorkPublishRequest(UUID.randomUUID(), null, "title", null, null, null)))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(400);
+                            assertThat(api.getCode()).isEqualTo("work-result-asset-required");
+                        }))
+                .verify();
+    }
+
+    @Test
+    void selfPublishPropagatesMissingTaskOrAssetAsNotFound() {
+        var taskId = UUID.randomUUID();
+        var assetId = UUID.randomUUID();
+        when(generationTasks.requireOwned(ALICE, taskId))
+                .thenReturn(Mono.error(new ApiException(
+                        HttpStatus.NOT_FOUND, "generation-task-not-found", "生成记录不存在。")));
+        StepVerifier.create(service.selfPublish(
+                        ALICE, new WorkPublishRequest(taskId, assetId, "title", null, null, null)))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(404);
+                            assertThat(api.getCode()).isEqualTo("generation-task-not-found");
+                        }))
+                .verify();
+
+        var ownedTaskId = UUID.randomUUID();
+        when(generationTasks.requireOwned(ALICE, ownedTaskId)).thenReturn(Mono.just(generationTask(
+                ownedTaskId, assetId, GenerationTask.Status.SUCCEEDED, "prompt")));
+        when(assetArchive.require(ALICE, assetId))
+                .thenReturn(Mono.error(new ApiException(
+                        HttpStatus.NOT_FOUND, "asset-not-found", "资产不存在。")));
+        StepVerifier.create(service.selfPublish(
+                        ALICE, new WorkPublishRequest(ownedTaskId, assetId, "title", null, null, null)))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(404);
+                            assertThat(api.getCode()).isEqualTo("asset-not-found");
+                        }))
+                .verify();
+    }
+
+    @Test
+    void ownedPublishedFeedUsesTheCurrentIdentityAndPublishedCursor() {
+        var newest = work(
+                UUID.randomUUID(), "alice", "workspace-a", "published", "public", NOW, 0, 0);
+        var older = work(
+                UUID.randomUUID(),
+                "alice",
+                "workspace-a",
+                "published",
+                "public",
+                NOW.minusSeconds(10),
+                0,
+                0);
+        when(works.ownedPublishedFeed("alice", "workspace-a", null, 2))
+                .thenReturn(Mono.just(List.of(newest, older)));
+
+        StepVerifier.create(service.ownedPublishedFeed(ALICE, null, 1))
+                .assertNext(page -> {
+                    assertThat(page.items()).containsExactly(newest);
+                    assertThat(page.nextCursor()).isNotBlank();
+                    assertThat(page.emptyState()).isNull();
+                })
+                .verifyComplete();
+    }
+
     private static Asset asset(
             UUID id, String owner, String workspace, String storageFileId) {
         return new Asset(
@@ -1782,6 +2101,61 @@ class WorksTest {
                 List.of(),
                 Map.of(),
                 CreationValues.ASSET_STATUS_ACTIVE,
+                NOW,
+                NOW);
+    }
+
+    private static Asset generatedAsset(UUID id, UUID generationTaskId, String name) {
+        return new Asset(
+                id,
+                "alice",
+                "workspace-a",
+                "image",
+                "creation",
+                "file-" + id,
+                generationTaskId,
+                null,
+                name,
+                null,
+                "prompt",
+                Map.of(),
+                "image/png",
+                1L,
+                1024,
+                1024,
+                null,
+                List.of(),
+                Map.of(),
+                CreationValues.ASSET_STATUS_ACTIVE,
+                NOW,
+                NOW);
+    }
+
+    private static GenerationTask generationTask(
+            UUID id, UUID resultAssetId, GenerationTask.Status status, String prompt) {
+        return new GenerationTask(
+                id,
+                "alice",
+                "workspace-a",
+                null,
+                null,
+                null,
+                null,
+                GenerationTask.MediaType.IMAGE,
+                GenerationTask.Operation.TEXT,
+                UUID.randomUUID(),
+                prompt,
+                Map.of(),
+                List.of(),
+                status,
+                true,
+                "provider-task",
+                List.of(resultAssetId.toString()),
+                null,
+                null,
+                null,
+                "idempotency",
+                NOW,
                 NOW,
                 NOW);
     }

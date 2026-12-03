@@ -2,6 +2,7 @@ package cn.tolim.pudans.core.creation.content;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.lenient;
@@ -17,10 +18,14 @@ import cn.tolim.pudans.contract.creation.GenerationTask;
 import cn.tolim.pudans.contract.creation.Template;
 import cn.tolim.pudans.contract.creation.dto.TemplateDraftRequest;
 import cn.tolim.pudans.contract.creation.dto.TemplateReviewRequest;
+import cn.tolim.pudans.contract.creation.dto.TemplateUpdateRequest;
 import cn.tolim.pudans.core.creation.archive.Assets;
 import cn.tolim.pudans.core.creation.provider.GenerationModelCatalog;
 import cn.tolim.pudans.core.creation.task.GenerationTasks;
+import cn.tolim.pudans.core.storage.StorageTransfer;
+import cn.tolim.pudans.core.storage.download.DownloadUrl;
 import cn.tolim.pudans.infra.exception.ApiException;
+import cn.tolim.pudans.infra.r2dbc.creation.AssetRepository;
 import cn.tolim.pudans.infra.r2dbc.creation.CreationCursor;
 import cn.tolim.pudans.infra.r2dbc.creation.TemplateRepository;
 import cn.tolim.pudans.infra.utils.RequestIdentity;
@@ -61,11 +66,18 @@ class TemplatesTest {
     @Mock
     GenerationModelCatalog models;
 
+    @Mock
+    AssetRepository assetRepository;
+
+    @Mock
+    StorageTransfer storageTransfer;
+
     private Templates service;
 
     @BeforeEach
     void setUp() {
-        service = new Templates(templates, generationTasks, assets, categories, models);
+        service = new Templates(
+                templates, generationTasks, assets, categories, models, assetRepository, storageTransfer);
         service.setClock(Clock.fixed(NOW, ZoneOffset.UTC));
         lenient().when(categories.validate(isNull())).thenReturn(Mono.empty());
     }
@@ -116,6 +128,142 @@ class TemplatesTest {
                     assertThat(item.metadata()).isEmpty();
                     assertThat(item.prompt()).isEqualTo("prompt");
                 })
+                .verifyComplete();
+    }
+
+    @Test
+    void publicTemplateFeedExposesSignedImageCoverPreview() {
+        var coverAssetId = UUID.randomUUID();
+        var published = template(
+                UUID.randomUUID(),
+                "bob",
+                "published",
+                "public",
+                NOW,
+                null,
+                NOW,
+                Map.<String, Object>of(
+                        "generationTaskId", "task-1", "reviewNote", "内部审核意见"),
+                "image",
+                coverAssetId);
+        when(templates.feed(isNull(), isNull(), isNull(), isNull(), eq(21)))
+                .thenReturn(Mono.just(List.of(published)));
+        when(assetRepository.findById(coverAssetId))
+                .thenReturn(Mono.just(asset(
+                        coverAssetId, UUID.randomUUID(), "image", "cover-file")));
+        when(storageTransfer.downloadUrl("cover-file", null))
+                .thenReturn(Mono.just(downloadUrl("https://storage.example/cover-file")));
+
+        StepVerifier.create(service.feed(ALICE, null, null, null, null, null))
+                .assertNext(feed -> assertThat(feed.items().getFirst().metadata())
+                        .isEqualTo(Map.of(
+                                "previewUrl", "https://storage.example/cover-file")))
+                .verifyComplete();
+    }
+
+    @Test
+    void publicTemplateFeedExposesSignedVideoCoverPreview() {
+        var coverAssetId = UUID.randomUUID();
+        var published = template(
+                UUID.randomUUID(),
+                "bob",
+                "published",
+                "public",
+                NOW,
+                null,
+                NOW,
+                Map.of(),
+                "video",
+                coverAssetId);
+        when(templates.feed(isNull(), isNull(), isNull(), isNull(), eq(21)))
+                .thenReturn(Mono.just(List.of(published)));
+        when(assetRepository.findById(coverAssetId))
+                .thenReturn(Mono.just(asset(
+                        coverAssetId, UUID.randomUUID(), "video", "video-file")));
+        when(storageTransfer.downloadUrl("video-file", null))
+                .thenReturn(Mono.just(downloadUrl("https://storage.example/video-file")));
+
+        StepVerifier.create(service.feed(ALICE, null, null, null, null, null))
+                .assertNext(feed -> assertThat(feed.items().getFirst().metadata())
+                        .isEqualTo(Map.of(
+                                "previewVideoUrl", "https://storage.example/video-file")))
+                .verifyComplete();
+    }
+
+    @Test
+    void publicTemplateFeedOmitsPreviewWhenTheCoverAssetIsMissing() {
+        var coverAssetId = UUID.randomUUID();
+        var published = template(
+                UUID.randomUUID(),
+                "bob",
+                "published",
+                "public",
+                NOW,
+                null,
+                NOW,
+                Map.of(),
+                "image",
+                coverAssetId);
+        when(templates.feed(isNull(), isNull(), isNull(), isNull(), eq(21)))
+                .thenReturn(Mono.just(List.of(published)));
+        when(assetRepository.findById(coverAssetId)).thenReturn(Mono.empty());
+
+        StepVerifier.create(service.feed(ALICE, null, null, null, null, null))
+                .assertNext(feed -> assertThat(feed.items().getFirst().metadata())
+                        .isEmpty())
+                .verifyComplete();
+    }
+
+    @Test
+    void publicTemplateFeedOmitsPreviewWhenTheCoverAssetHasNoStorageFile() {
+        var coverAssetId = UUID.randomUUID();
+        var published = template(
+                UUID.randomUUID(),
+                "bob",
+                "published",
+                "public",
+                NOW,
+                null,
+                NOW,
+                Map.of(),
+                "image",
+                coverAssetId);
+        when(templates.feed(isNull(), isNull(), isNull(), isNull(), eq(21)))
+                .thenReturn(Mono.just(List.of(published)));
+        when(assetRepository.findById(coverAssetId))
+                .thenReturn(Mono.just(asset(coverAssetId, UUID.randomUUID(), "image", "")));
+
+        StepVerifier.create(service.feed(ALICE, null, null, null, null, null))
+                .assertNext(feed -> assertThat(feed.items().getFirst().metadata())
+                        .isEmpty())
+                .verifyComplete();
+    }
+
+    @Test
+    void publicTemplateFeedOmitsPreviewWhenSigningFails() {
+        var coverAssetId = UUID.randomUUID();
+        var published = template(
+                UUID.randomUUID(),
+                "bob",
+                "published",
+                "public",
+                NOW,
+                null,
+                NOW,
+                Map.of(),
+                "image",
+                coverAssetId);
+        when(templates.feed(isNull(), isNull(), isNull(), isNull(), eq(21)))
+                .thenReturn(Mono.just(List.of(published)));
+        when(assetRepository.findById(coverAssetId))
+                .thenReturn(Mono.just(asset(
+                        coverAssetId, UUID.randomUUID(), "image", "cover-file")));
+        when(storageTransfer.downloadUrl("cover-file", null))
+                .thenReturn(Mono.error(new IllegalStateException("storage unavailable")));
+
+        StepVerifier.create(service.feed(ALICE, null, null, null, null, null))
+                .assertNext(feed -> assertThat(feed.items().getFirst().metadata())
+                        .isEmpty())
                 .verifyComplete();
     }
 
@@ -586,6 +734,35 @@ class TemplatesTest {
     }
 
     @Test
+    void publicTemplateViewExposesTheSignedCoverPreview() {
+        var templateId = UUID.randomUUID();
+        var coverAssetId = UUID.randomUUID();
+        when(templates.findById(templateId))
+                .thenReturn(Mono.just(template(
+                        templateId,
+                        "bob",
+                        "published",
+                        "public",
+                        NOW,
+                        null,
+                        NOW,
+                        Map.of(),
+                        "image",
+                        coverAssetId)));
+        when(assetRepository.findById(coverAssetId))
+                .thenReturn(Mono.just(asset(
+                        coverAssetId, UUID.randomUUID(), "image", "cover-file")));
+        when(storageTransfer.downloadUrl("cover-file", null))
+                .thenReturn(Mono.just(downloadUrl("https://storage.example/cover-file")));
+
+        StepVerifier.create(service.view(ALICE, templateId))
+                .assertNext(template -> assertThat(template.metadata())
+                        .isEqualTo(Map.of(
+                                "previewUrl", "https://storage.example/cover-file")))
+                .verifyComplete();
+    }
+
+    @Test
     void keepsInternalMetadataWhenTheOwnerViewsAPublicTemplate() {
         var templateId = UUID.randomUUID();
         var metadata = Map.<String, Object>of("generationTaskId", "task-1");
@@ -896,6 +1073,69 @@ class TemplatesTest {
                 .verifyComplete();
     }
 
+    @Test
+    void updatesTheContentOfAnEditableTemplate() {
+        var templateId = UUID.randomUUID();
+        var draft = template(templateId, "bob", "draft", "private", null);
+        var request = new TemplateUpdateRequest(
+                "  新标题  ",
+                "  新描述  ",
+                List.of("poster", " poster ", " "),
+                "video-cinema");
+        when(templates.findById(templateId)).thenReturn(Mono.just(draft));
+        when(categories.validate("video-cinema")).thenReturn(Mono.empty());
+        when(templates.updateContent(any(Template.class), eq(NOW)))
+                .thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
+
+        StepVerifier.create(service.update(templateId, request))
+                .assertNext(updated -> {
+                    assertThat(updated.title()).isEqualTo("新标题");
+                    assertThat(updated.description()).isEqualTo("新描述");
+                    assertThat(updated.tags()).containsExactly("poster");
+                    assertThat(updated.categoryKey()).isEqualTo("video-cinema");
+                    assertThat(updated.status()).isEqualTo("draft");
+                    assertThat(updated.updatedAt()).isEqualTo(NOW);
+                })
+                .verifyComplete();
+        verify(templates).updateContent(
+                argThat(template -> template.id().equals(templateId)
+                        && template.ownerId().equals("bob")
+                        && template.prompt().equals("prompt")),
+                eq(NOW));
+    }
+
+    @Test
+    void rejectsEditingAPublishedTemplate() {
+        var templateId = UUID.randomUUID();
+        var published = template(templateId, "bob", "published", "public", NOW);
+        when(templates.findById(templateId)).thenReturn(Mono.just(published));
+
+        StepVerifier.create(service.update(
+                        templateId,
+                        new TemplateUpdateRequest("新标题", null, List.of(), null)))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(409);
+                            assertThat(api.getCode()).isEqualTo("template-not-editable");
+                        }))
+                .verify();
+        verify(templates, never()).updateContent(any(), any());
+    }
+
+    @Test
+    void rejectsAnUpdateWithoutATitle() {
+        StepVerifier.create(service.update(
+                        UUID.randomUUID(),
+                        new TemplateUpdateRequest(" ", null, null, null)))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(400);
+                            assertThat(api.getCode()).isEqualTo("template-title-required");
+                        }))
+                .verify();
+        verifyNoInteractions(templates);
+    }
+
     private static Template template(
             UUID id, String owner, String status, String visibility, Instant publishedAt) {
         return template(id, owner, status, visibility, publishedAt, null);
@@ -920,6 +1160,21 @@ class TemplatesTest {
             String categoryKey,
             Instant updatedAt,
             Map<String, Object> metadata) {
+        return template(
+                id, owner, status, visibility, publishedAt, categoryKey, updatedAt, metadata, "image", null);
+    }
+
+    private static Template template(
+            UUID id,
+            String owner,
+            String status,
+            String visibility,
+            Instant publishedAt,
+            String categoryKey,
+            Instant updatedAt,
+            Map<String, Object> metadata,
+            String mediaType,
+            UUID coverAssetId) {
         return new Template(
                 id,
                 owner,
@@ -927,12 +1182,12 @@ class TemplatesTest {
                 "template-" + id,
                 "title",
                 "description",
-                "image",
+                mediaType,
                 categoryKey,
                 "prompt",
                 Map.of(),
                 Map.of(),
-                null,
+                coverAssetId,
                 List.of(),
                 metadata,
                 status,
@@ -976,13 +1231,17 @@ class TemplatesTest {
     }
 
     private static Asset asset(UUID assetId, UUID taskId) {
+        return asset(assetId, taskId, "image", "file-1");
+    }
+
+    private static Asset asset(UUID assetId, UUID taskId, String kind, String storageFileId) {
         return new Asset(
                 assetId,
                 "alice",
                 "workspace-a",
-                "image",
+                kind,
                 "creation",
-                "file-1",
+                storageFileId,
                 taskId,
                 null,
                 "result",
@@ -999,5 +1258,9 @@ class TemplatesTest {
                 CreationValues.ASSET_STATUS_ACTIVE,
                 NOW,
                 NOW);
+    }
+
+    private static DownloadUrl downloadUrl(String url) {
+        return new DownloadUrl(url, NOW.plusSeconds(300));
     }
 }

@@ -6,11 +6,14 @@ import cn.tolim.pudans.contract.creation.Template;
 import cn.tolim.pudans.contract.creation.dto.TemplateFeed;
 import cn.tolim.pudans.contract.creation.dto.TemplateDraftRequest;
 import cn.tolim.pudans.contract.creation.dto.TemplateReviewRequest;
+import cn.tolim.pudans.contract.creation.dto.TemplateUpdateRequest;
 import cn.tolim.pudans.core.creation.archive.Assets;
 import cn.tolim.pudans.core.creation.provider.GenerationModelCatalog;
 import cn.tolim.pudans.core.creation.provider.GenerationParameterSchema;
 import cn.tolim.pudans.core.creation.task.GenerationTasks;
+import cn.tolim.pudans.core.storage.StorageTransfer;
 import cn.tolim.pudans.infra.exception.ApiException;
+import cn.tolim.pudans.infra.r2dbc.creation.AssetRepository;
 import cn.tolim.pudans.infra.r2dbc.creation.CreationCursor;
 import cn.tolim.pudans.infra.r2dbc.creation.TemplateRepository;
 import cn.tolim.pudans.infra.utils.RequestIdentity;
@@ -20,13 +23,14 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 @Service
@@ -37,7 +41,11 @@ public class Templates {
 
     private static final String ALL_EMPTY_STATE = "暂无模板。";
 
+    private static final int TITLE_MAX_LENGTH = 512;
+
     private static final int REVIEW_NOTE_MAX_LENGTH = 2000;
+
+    private static final int TEMPLATE_PREVIEW_CONCURRENCY = 8;
 
     private static final Set<String> TEMPLATE_STATUSES = Set.of(
             CreationValues.CONTENT_STATUS_DRAFT,
@@ -46,6 +54,16 @@ public class Templates {
             CreationValues.CONTENT_STATUS_REJECTED,
             CreationValues.CONTENT_STATUS_PUBLISHED,
             CreationValues.CONTENT_STATUS_ARCHIVED);
+
+    private static final GeneratedResultGuard.Messages RESULT_MESSAGES =
+            new GeneratedResultGuard.Messages(
+                    "template-generation-not-succeeded",
+                    "只有成功完成的生成记录可以创建模板。",
+                    "template-generation-results-missing",
+                    "生成记录尚未登记可用的结果资产。",
+                    "template-result-asset-invalid",
+                    "所选资产不是该生成记录的结果。",
+                    "所选资产不是该生成记录的有效结果。");
 
     private final TemplateRepository templates;
 
@@ -56,6 +74,10 @@ public class Templates {
     private final ContentCategories categories;
 
     private final GenerationModelCatalog models;
+
+    private final AssetRepository assetRepository;
+
+    private final StorageTransfer storageTransfer;
 
     private Clock clock = Clock.systemUTC();
 
@@ -79,20 +101,22 @@ public class Templates {
                             normalizedMediaType,
                             position,
                             limit + 1)
-                    .map(fetched -> {
+                    .flatMap(fetched -> {
                         var publicItems = fetched.stream()
                                 .filter(template -> ContentVisibility.isPublicPublished(
                                         template.status(),
                                         template.visibility(),
                                         template.publishedAt()))
-                                .map(Templates::publicView)
                                 .toList();
-                        return page(
-                                publicItems,
-                                fetched.size() > limit,
-                                limit,
-                                Template::publishedAt,
-                                EMPTY_STATE);
+                        return Flux.fromIterable(publicItems)
+                                .flatMapSequential(this::publicView, TEMPLATE_PREVIEW_CONCURRENCY)
+                                .collectList()
+                                .map(items -> page(
+                                        items,
+                                        fetched.size() > limit,
+                                        limit,
+                                        Template::publishedAt,
+                                        EMPTY_STATE));
                     });
         });
     }
@@ -168,9 +192,9 @@ public class Templates {
                                 template.publishedAt())
                         || ContentVisibility.owns(
                                 template.ownerId(), template.workspaceId(), identity))
-                .map(template -> ContentVisibility.owns(
+                .flatMap(template -> ContentVisibility.owns(
                                 template.ownerId(), template.workspaceId(), identity)
-                        ? template
+                        ? Mono.just(template)
                         : publicView(template))
                 .switchIfEmpty(Mono.error(new ApiException(
                         HttpStatus.NOT_FOUND, "template-not-found", "模板不存在。")));
@@ -201,7 +225,7 @@ public class Templates {
                     HttpStatus.BAD_REQUEST, "template-title-required", "模板标题不能为空。"));
         }
         var title = request.title().trim();
-        if (title.length() > 512) {
+        if (title.length() > TITLE_MAX_LENGTH) {
             return Mono.error(new ApiException(
                     HttpStatus.BAD_REQUEST, "template-title-too-long", "模板标题不能超过 512 个字符。"));
         }
@@ -209,9 +233,8 @@ public class Templates {
         return categories
                 .validate(categoryKey)
                 .then(Mono.defer(() -> generationTasks.requireOwned(identity, request.generationTaskId())))
-                .flatMap(task -> requireSucceeded(task)
-                        .then(Mono.defer(() -> requireResultAsset(
-                                identity, task, request.resultAssetId())))
+                .flatMap(task -> GeneratedResultGuard.require(
+                                assets, identity, task, request.resultAssetId(), RESULT_MESSAGES)
                         .then(Mono.defer(() -> requireParameterSchema(task)))
                         .flatMap(schema -> templates.insert(draft(
                                 identity, task, request, title, categoryKey, schema))));
@@ -333,6 +356,63 @@ public class Templates {
                 .flatMap(template -> templates.updateCategory(template.id(), categoryKey, now()));
     }
 
+    // 管理端编辑模板只改内容字段，审核与上下架仍走独立操作。
+    public Mono<Template> update(UUID templateId, TemplateUpdateRequest request) {
+        if (request == null) {
+            return Mono.error(new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "template-update-body-required",
+                    "模板更新内容不能为空。"));
+        }
+        if (!org.springframework.util.StringUtils.hasText(request.title())) {
+            return Mono.error(new ApiException(
+                    HttpStatus.BAD_REQUEST, "template-title-required", "模板标题不能为空。"));
+        }
+        var title = request.title().trim();
+        if (title.length() > TITLE_MAX_LENGTH) {
+            return Mono.error(new ApiException(
+                    HttpStatus.BAD_REQUEST, "template-title-too-long", "模板标题不能超过 512 个字符。"));
+        }
+        var categoryKey = ContentCategories.normalize(request.categoryKey());
+        var validation = categoryKey == null
+                ? Mono.<Void>empty()
+                : categories.validate(categoryKey);
+        return validation
+                .then(Mono.defer(() -> require(templateId)))
+                .flatMap(template -> {
+                    if (CreationValues.CONTENT_STATUS_PUBLISHED.equals(template.status())
+                            || CreationValues.CONTENT_STATUS_APPROVED.equals(template.status())
+                            || CreationValues.CONTENT_STATUS_ARCHIVED.equals(template.status())) {
+                        return Mono.error(reviewConflict(
+                                "template-not-editable", "已审核、上架或归档中的模板不能编辑。"));
+                    }
+                    var updated = new Template(
+                            template.id(),
+                            template.ownerId(),
+                            template.workspaceId(),
+                            template.name(),
+                            title,
+                            ContentText.normalizeNullable(request.description()),
+                            template.mediaType(),
+                            categoryKey,
+                            template.prompt(),
+                            template.settings(),
+                            template.parameterSchema(),
+                            template.coverAssetId(),
+                            ContentText.normalizedTags(request.tags()),
+                            template.metadata(),
+                            template.status(),
+                            template.visibility(),
+                            template.publishedAt(),
+                            template.createdAt(),
+                            now());
+                    return templates
+                            .updateContent(updated, updated.updatedAt())
+                            .switchIfEmpty(Mono.error(reviewConflict(
+                                    "template-not-editable", "模板状态已变更，无法编辑。")));
+                });
+    }
+
     // 前台模板操作要求同空间归属，越权按不存在处理。
     private Mono<Template> requireOwned(RequestIdentity identity, UUID templateId) {
         return templates
@@ -390,9 +470,9 @@ public class Templates {
                 now());
     }
 
-    // 公开视图抹除归属与元数据，避免泄露模板所有者。
-    private static Template publicView(Template template) {
-        return new Template(
+    // 公开视图抹除归属与内部元数据，只补充签名后的封面预览。
+    private Mono<Template> publicView(Template template) {
+        return publicPreviewMetadata(template).map(metadata -> new Template(
                 template.id(),
                 null,
                 null,
@@ -406,53 +486,44 @@ public class Templates {
                 template.parameterSchema(),
                 template.coverAssetId(),
                 template.tags(),
-                Map.of(),
+                metadata,
                 template.status(),
                 template.visibility(),
                 template.publishedAt(),
                 template.createdAt(),
-                template.updatedAt());
+                template.updatedAt()));
     }
 
-    // 只有成功且已登记结果的生成记录可以转模板。
-    private static Mono<Void> requireSucceeded(GenerationTask task) {
-        if (task.status() != GenerationTask.Status.SUCCEEDED) {
-            return Mono.error(new ApiException(
-                    HttpStatus.CONFLICT,
-                    "template-generation-not-succeeded",
-                    "只有成功完成的生成记录可以创建模板。"));
+    // 封面预览只从有效资产签名生成，失败时不影响模板列表。
+    private Mono<Map<String, Object>> publicPreviewMetadata(Template template) {
+        if (template.coverAssetId() == null) {
+            return Mono.just(Map.of());
         }
-        if (task.resultAssetIds().isEmpty()) {
-            return Mono.error(new ApiException(
-                    HttpStatus.CONFLICT,
-                    "template-generation-results-missing",
-                    "生成记录尚未登记可用的结果资产。"));
-        }
-        return Mono.empty();
+        return assetRepository
+                .findById(template.coverAssetId())
+                .flatMap(asset -> {
+                    if (!StringUtils.hasText(asset.storageFileId())) {
+                        return Mono.<Map<String, Object>>just(Map.of());
+                    }
+                    return storageTransfer
+                            .downloadUrl(asset.storageFileId(), null)
+                            .map(url -> previewEntry(asset.kind(), url.url()))
+                            .onErrorResume(error -> Mono.<Map<String, Object>>empty())
+                            .defaultIfEmpty(Map.of());
+                })
+                .onErrorResume(error -> Mono.<Map<String, Object>>empty())
+                .defaultIfEmpty(Map.of());
     }
 
-    // 结果资产必须属于该任务且有效，防止跨任务引用。
-    private Mono<Void> requireResultAsset(
-            RequestIdentity identity, GenerationTask task, UUID resultAssetId) {
-        var belongsToTask = task.resultAssetIds().stream()
-                .map(Templates::parseUuid)
-                .anyMatch(resultAssetId::equals);
-        if (!belongsToTask) {
-            return Mono.error(new ApiException(
-                    HttpStatus.BAD_REQUEST,
-                    "template-result-asset-invalid",
-                    "所选资产不是该生成记录的结果。"));
+    private static Map<String, Object> previewEntry(String kind, String url) {
+        if (!StringUtils.hasText(kind) || !StringUtils.hasText(url)) {
+            return Map.of();
         }
-        return assets.require(identity, resultAssetId).flatMap(asset -> {
-            if (!Objects.equals(asset.generationTaskId(), task.id())
-                    || !CreationValues.ASSET_STATUS_ACTIVE.equals(asset.status())) {
-                return Mono.error(new ApiException(
-                        HttpStatus.BAD_REQUEST,
-                        "template-result-asset-invalid",
-                        "所选资产不是该生成记录的有效结果。"));
-            }
-            return Mono.empty();
-        });
+        return switch (kind) {
+            case "image" -> Map.of("previewUrl", url);
+            case "video" -> Map.of("previewVideoUrl", url);
+            default -> Map.of();
+        };
     }
 
     // 模型缺少参数能力或不支持该模式时拒绝建模板。
@@ -499,34 +570,13 @@ public class Templates {
                 task.settings(),
                 parameterSchema,
                 request.resultAssetId(),
-                normalizedTags(request.tags()),
+                ContentText.normalizedTags(request.tags()),
                 Map.copyOf(metadata),
                 CreationValues.CONTENT_STATUS_DRAFT,
                 CreationValues.VISIBILITY_PRIVATE,
                 null,
                 now,
                 now);
-    }
-
-    // 标签去空白去重并保持输入顺序。
-    private static List<String> normalizedTags(List<String> tags) {
-        if (tags == null) {
-            return List.of();
-        }
-        return tags.stream()
-                .filter(org.springframework.util.StringUtils::hasText)
-                .map(String::trim)
-                .distinct()
-                .toList();
-    }
-
-    // 历史脏数据可能不是合法 UUID，解析失败按缺失处理。
-    private static UUID parseUuid(String value) {
-        try {
-            return UUID.fromString(value);
-        } catch (RuntimeException error) {
-            return null;
-        }
     }
 
     void setClock(Clock clock) {

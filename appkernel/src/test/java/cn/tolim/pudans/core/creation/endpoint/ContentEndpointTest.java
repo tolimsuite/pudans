@@ -20,10 +20,12 @@ import cn.tolim.pudans.contract.creation.dto.ExploreFeed;
 import cn.tolim.pudans.contract.creation.dto.ExploreItem;
 import cn.tolim.pudans.contract.creation.dto.TemplateFeed;
 import cn.tolim.pudans.contract.creation.dto.TemplateDraftRequest;
+import cn.tolim.pudans.contract.creation.dto.TemplateUpdateRequest;
 import cn.tolim.pudans.contract.creation.dto.WorkDetail;
 import cn.tolim.pudans.contract.creation.dto.WorkInteractionResult;
 import cn.tolim.pudans.contract.creation.dto.WorkPage;
 import cn.tolim.pudans.contract.creation.dto.WorkPlay;
+import cn.tolim.pudans.contract.creation.dto.WorkPublishRequest;
 import cn.tolim.pudans.contract.creation.dto.WorkReportRequest;
 import cn.tolim.pudans.contract.creation.dto.WorkReportResult;
 import cn.tolim.pudans.core.creation.archive.AssetCatalog;
@@ -33,6 +35,8 @@ import cn.tolim.pudans.core.creation.content.Templates;
 import cn.tolim.pudans.core.creation.content.Works;
 import cn.tolim.pudans.core.creation.provider.GenerationModelCatalog;
 import cn.tolim.pudans.core.creation.task.GenerationTasks;
+import cn.tolim.pudans.core.storage.StorageTransfer;
+import cn.tolim.pudans.infra.r2dbc.creation.AssetRepository;
 import cn.tolim.pudans.infra.r2dbc.creation.TemplateRepository;
 import cn.tolim.pudans.infra.utils.ReactiveRequestIdentity;
 import cn.tolim.pudans.infra.utils.RequestIdentity;
@@ -266,6 +270,29 @@ class ContentEndpointTest {
                 .isEmpty()
                 .jsonPath("$.generatedAt")
                 .isEqualTo("2026-11-25T08:00:00Z");
+    }
+
+    @Test
+    void listsTheCurrentOwnersPublishedWorksForSubmissionCandidates() {
+        var work = work(UUID.randomUUID());
+        when(identity.resolve(any())).thenReturn(Mono.just(ALICE));
+        when(works.ownedPublishedFeed(ALICE, "cursor-1", 100))
+                .thenReturn(Mono.just(new WorkPage(List.of(work), null, 100, null, NOW)));
+
+        client.get()
+                .uri(uriBuilder -> uriBuilder
+                        .path("/works/-/mine")
+                        .queryParam("cursor", "cursor-1")
+                        .queryParam("limit", "100")
+                        .build())
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .jsonPath("$.items[0].id")
+                .isEqualTo(work.id().toString());
+
+        verify(works).ownedPublishedFeed(ALICE, "cursor-1", 100);
     }
 
     @Test
@@ -532,6 +559,38 @@ class ContentEndpointTest {
     }
 
     @Test
+    void selfPublishesAGeneratedResultAndRecordsAnAudit() {
+        var work = work(UUID.randomUUID());
+        var request = new WorkPublishRequest(
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                "title",
+                "description",
+                "image-design",
+                List.of("poster"));
+        when(identity.resolve(any())).thenReturn(Mono.just(ALICE));
+        when(works.selfPublish(ALICE, request)).thenReturn(Mono.just(work));
+
+        client.post()
+                .uri("/works/-/self-publish")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(request)
+                .exchange()
+                .expectStatus()
+                .isCreated()
+                .expectBody()
+                .jsonPath("$.id")
+                .isEqualTo(work.id().toString());
+
+        verify(audits).record(
+                any(),
+                eq("PUBLISH_GENERATED_WORK"),
+                eq("Work"),
+                eq(work.id().toString()),
+                anyMap());
+    }
+
+    @Test
     void submitsTemplateForReviewAndRecordsAnAudit() {
         var template = template(UUID.randomUUID());
         when(templates.submit(ALICE, template.id())).thenReturn(Mono.just(template));
@@ -559,7 +618,13 @@ class ContentEndpointTest {
         var categories = mock(ContentCategories.class);
         var models = mock(GenerationModelCatalog.class);
         var service = new Templates(
-                templateRepository, generationTasks, assetArchive, categories, models);
+                templateRepository,
+                generationTasks,
+                assetArchive,
+                categories,
+                models,
+                mock(AssetRepository.class),
+                mock(StorageTransfer.class));
         var flowClient = WebTestClient.bindToRouterFunction(
                         new ContentEndpoint(works, service, catalog, identity, audits).endpoint())
                 .build();
@@ -696,6 +761,32 @@ class ContentEndpointTest {
         verify(audits).record(
                 any(),
                 eq("MOVE_TEMPLATE_CATEGORY"),
+                eq("Template"),
+                eq(template.id().toString()),
+                anyMap());
+    }
+
+    @Test
+    void updatesTemplateAndRecordsAnAudit() {
+        var template = template(UUID.randomUUID());
+        var request = new TemplateUpdateRequest(
+                "新标题", "新描述", List.of("poster"), "video-cinema");
+        when(templates.update(template.id(), request)).thenReturn(Mono.just(template));
+
+        client.put()
+                .uri("/templates/{id}", template.id())
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(request)
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .jsonPath("$.id")
+                .isEqualTo(template.id().toString());
+
+        verify(audits).record(
+                any(),
+                eq("UPDATE_TEMPLATE"),
                 eq("Template"),
                 eq(template.id().toString()),
                 anyMap());

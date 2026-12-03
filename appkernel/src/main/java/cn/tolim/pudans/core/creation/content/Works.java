@@ -10,6 +10,7 @@ import cn.tolim.pudans.contract.creation.dto.WorkDetail;
 import cn.tolim.pudans.contract.creation.dto.WorkInteractionResult;
 import cn.tolim.pudans.contract.creation.dto.WorkPage;
 import cn.tolim.pudans.contract.creation.dto.WorkPlay;
+import cn.tolim.pudans.contract.creation.dto.WorkPublishRequest;
 import cn.tolim.pudans.contract.creation.dto.WorkRelated;
 import cn.tolim.pudans.contract.creation.dto.WorkRemixRequest;
 import cn.tolim.pudans.contract.creation.dto.WorkRemixResult;
@@ -17,6 +18,8 @@ import cn.tolim.pudans.contract.creation.dto.WorkReportRequest;
 import cn.tolim.pudans.contract.creation.dto.WorkReportResult;
 import cn.tolim.pudans.contract.creation.dto.WorkShareResult;
 import cn.tolim.pudans.contract.user.User;
+import cn.tolim.pudans.core.creation.archive.Assets;
+import cn.tolim.pudans.core.creation.task.GenerationTasks;
 import cn.tolim.pudans.core.storage.StorageTransfer;
 import cn.tolim.pudans.core.user.Accounts;
 import cn.tolim.pudans.infra.exception.ApiException;
@@ -34,6 +37,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -55,11 +59,23 @@ public class Works {
 
     private static final String ALL_EMPTY_STATE = "暂无作品。";
 
+    private static final String OWNED_PUBLISHED_EMPTY_STATE = "暂无已发布作品。";
+
     private static final String ACTIVITY_WORKS_EMPTY_STATE = "暂无公开作品。";
 
     private static final String EXPLORE_SORT_LATEST = "latest";
 
     private static final int EXPLORE_URL_CONCURRENCY = 8;
+
+    private static final GeneratedResultGuard.Messages RESULT_MESSAGES =
+            new GeneratedResultGuard.Messages(
+                    "work-generation-not-succeeded",
+                    "只有成功完成的生成记录可以发布作品。",
+                    "work-generation-results-missing",
+                    "生成记录尚未登记可用的结果资产。",
+                    "work-result-asset-invalid",
+                    "所选资产不是该生成记录的结果。",
+                    "所选资产不是该生成记录的有效结果。");
 
     private static final String EXPLORE_STATUS_COMPLETED = "completed";
 
@@ -82,6 +98,10 @@ public class Works {
     private final ContentCategories categories;
 
     private final Accounts accounts;
+
+    private final GenerationTasks generationTasks;
+
+    private final Assets assetArchive;
 
     private Clock clock = Clock.systemUTC();
 
@@ -176,19 +196,24 @@ public class Works {
         var position = CreationCursor.decode(cursor, "explore-cursor-invalid");
         return works
                 .allFeed(q, templateId, activityId, creator, category, position, limit + 1)
-                .map(fetched -> {
-                    var hasMore = fetched.size() > limit;
-                    var items = hasMore ? fetched.subList(0, limit) : fetched;
-                    var nextCursor = hasMore && !items.isEmpty()
-                            ? CreationCursor.encode(items.getLast().updatedAt(), items.getLast().id())
-                            : null;
-                    return new WorkPage(
-                            List.copyOf(items),
-                            nextCursor,
-                            limit,
-                            items.isEmpty() ? ALL_EMPTY_STATE : null,
-                            now());
-                });
+                .map(fetched -> page(fetched, limit, Work::updatedAt, ALL_EMPTY_STATE));
+    }
+
+    // 投稿候选只返回当前用户在本空间内已发布的公开作品。
+    public Mono<WorkPage> ownedPublishedFeed(
+            RequestIdentity identity, String cursor, Integer requestedLimit) {
+        if (identity == null) {
+            return Mono.error(new ApiException(
+                    HttpStatus.UNAUTHORIZED,
+                    "request-owner-missing",
+                    "当前请求没有已认证用户。"));
+        }
+        var limit = CreationCursor.limit(requestedLimit);
+        var position = CreationCursor.decode(cursor, "works-cursor-invalid");
+        return works
+                .ownedPublishedFeed(
+                        identity.ownerId(), identity.workspaceId(), position, limit + 1)
+                .map(fetched -> page(fetched, limit, Work::publishedAt, OWNED_PUBLISHED_EMPTY_STATE));
     }
 
     // 活动作品列表只展示公开上架内容，避免活动页泄露私有草稿。
@@ -198,20 +223,27 @@ public class Works {
         var position = CreationCursor.decode(cursor, "activity-work-cursor-invalid");
         return works
                 .publicByActivity(activityId, position, limit + 1)
-                .map(fetched -> {
-                    var hasMore = fetched.size() > limit;
-                    var items = hasMore ? fetched.subList(0, limit) : fetched;
-                    var nextCursor = hasMore && !items.isEmpty()
-                            ? CreationCursor.encode(
-                                    items.getLast().publishedAt(), items.getLast().id())
-                            : null;
-                    return new WorkPage(
-                            List.copyOf(items),
-                            nextCursor,
-                            limit,
-                            items.isEmpty() ? ACTIVITY_WORKS_EMPTY_STATE : null,
-                            now());
-                });
+                .map(fetched ->
+                        page(fetched, limit, Work::publishedAt, ACTIVITY_WORKS_EMPTY_STATE));
+    }
+
+    // 作品分页共用游标与空态生成，排序时间由各列表指定。
+    private WorkPage page(
+            List<Work> fetched,
+            int limit,
+            Function<Work, Instant> cursorTime,
+            String emptyState) {
+        var hasMore = fetched.size() > limit;
+        var items = hasMore ? fetched.subList(0, limit) : fetched;
+        var nextCursor = hasMore && !items.isEmpty()
+                ? CreationCursor.encode(cursorTime.apply(items.getLast()), items.getLast().id())
+                : null;
+        return new WorkPage(
+                List.copyOf(items),
+                nextCursor,
+                limit,
+                items.isEmpty() ? emptyState : null,
+                now());
     }
 
     public Mono<WorkDetail> view(RequestIdentity identity, UUID workId) {
@@ -355,6 +387,117 @@ public class Works {
                     .switchIfEmpty(Mono.just(source.remixCount() + 1))
                     .map(count -> new WorkRemixResult(created, count)));
         });
+    }
+
+    // 从成功生成结果直接发布为公开作品，重复请求按主资产幂等。
+    public Mono<Work> selfPublish(RequestIdentity identity, WorkPublishRequest request) {
+        if (request == null) {
+            return Mono.error(new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "work-publish-body-required",
+                    "发布内容不能为空。"));
+        }
+        if (request.generationTaskId() == null) {
+            return Mono.error(new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "work-generation-task-required",
+                    "必须选择一条已完成的生成记录。"));
+        }
+        if (request.resultAssetId() == null) {
+            return Mono.error(new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "work-result-asset-required",
+                    "必须选择一个生成结果。"));
+        }
+        var categoryKey = ContentCategories.normalize(request.categoryKey());
+        var validation = categoryKey == null
+                ? Mono.<Void>empty()
+                : categories.validate(categoryKey);
+        return validation
+                .then(Mono.defer(() -> generationTasks.requireOwned(identity, request.generationTaskId())))
+                .flatMap(task -> GeneratedResultGuard.require(
+                                assetArchive, identity, task, request.resultAssetId(), RESULT_MESSAGES)
+                        .flatMap(asset -> works
+                                .findByPrimaryAssetId(
+                                        request.resultAssetId(),
+                                        identity.ownerId(),
+                                        identity.workspaceId())
+                                .flatMap(this::publishExisting)
+                                .switchIfEmpty(Mono.defer(
+                                        () -> works.insert(newPublishedWork(
+                                                identity, request, task, asset, categoryKey))))));
+    }
+
+    // 已发布作品直接返回，草稿与审核通过作品转为公开上架。
+    private Mono<Work> publishExisting(Work existing) {
+        if (ContentVisibility.isPublicPublished(
+                existing.status(), existing.visibility(), existing.publishedAt())) {
+            return Mono.just(existing);
+        }
+        if (CreationValues.CONTENT_STATUS_DRAFT.equals(existing.status())
+                || CreationValues.CONTENT_STATUS_APPROVED.equals(existing.status())) {
+            var now = now();
+            return works.updateStatus(
+                    existing.id(),
+                    CreationValues.CONTENT_STATUS_PUBLISHED,
+                    CreationValues.VISIBILITY_PUBLIC,
+                    now,
+                    now);
+        }
+        return Mono.error(reviewConflict("work-publish-conflict", "该作品当前状态不能发布到探索。"));
+    }
+
+    // 新作品以结果资产同时作为封面与主资产，并记录来源生成信息。
+    private Work newPublishedWork(
+            RequestIdentity identity,
+            WorkPublishRequest request,
+            GenerationTask task,
+            Asset asset,
+            String categoryKey) {
+        var now = now();
+        var metadata = new LinkedHashMap<String, Object>();
+        metadata.put("generationTaskId", task.id().toString());
+        metadata.put("resultAssetId", request.resultAssetId().toString());
+        metadata.put("modelId", task.modelId().toString());
+        return new Work(
+                UUID.randomUUID(),
+                identity.ownerId(),
+                identity.workspaceId(),
+                publishTitle(request, task, asset),
+                ContentText.normalizeNullable(request.description()),
+                categoryKey,
+                request.resultAssetId(),
+                request.resultAssetId(),
+                null,
+                null,
+                null,
+                ContentText.normalizedTags(request.tags()),
+                Map.copyOf(metadata),
+                CreationValues.CONTENT_STATUS_PUBLISHED,
+                CreationValues.VISIBILITY_PUBLIC,
+                0,
+                0,
+                0,
+                0,
+                0,
+                now,
+                now,
+                now);
+    }
+
+    // 标题按请求、提示词、资产名称顺序回退，并限制在存储上限内。
+    private static String publishTitle(
+            WorkPublishRequest request, GenerationTask task, Asset asset) {
+        if (StringUtils.hasText(request.title())) {
+            return truncate(request.title().trim());
+        }
+        if (StringUtils.hasText(task.prompt())) {
+            return truncate(task.prompt().trim());
+        }
+        if (StringUtils.hasText(asset.name())) {
+            return truncate(asset.name().trim());
+        }
+        return "未命名作品";
     }
 
     public Mono<Work> findById(UUID workId) {

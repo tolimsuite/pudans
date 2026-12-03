@@ -84,6 +84,7 @@ metadata:
         "role-template-force-cancel-generation-tasks",
         "role-template-view-dans-creation-assets",
         "role-template-view-dans-creation-content",
+        "role-template-edit-creation-content",
         "role-template-approve-creation-content",
         "role-template-reject-creation-content",
         "role-template-publish-creation-content",

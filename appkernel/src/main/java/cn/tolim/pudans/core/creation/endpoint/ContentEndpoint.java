@@ -1,14 +1,19 @@
 package cn.tolim.pudans.core.creation.endpoint;
 
 import static org.springdoc.core.fn.builders.apiresponse.Builder.responseBuilder;
+import static org.springdoc.core.fn.builders.content.Builder.contentBuilder;
 import static org.springdoc.core.fn.builders.parameter.Builder.parameterBuilder;
+import static org.springdoc.core.fn.builders.requestbody.Builder.requestBodyBuilder;
+import static org.springdoc.core.fn.builders.schema.Builder.schemaBuilder;
 
 import cn.tolim.pudans.contract.creation.Template;
 import cn.tolim.pudans.contract.creation.Work;
 import cn.tolim.pudans.contract.creation.dto.ContentCategoryRequest;
 import cn.tolim.pudans.contract.creation.dto.TemplateDraftRequest;
 import cn.tolim.pudans.contract.creation.dto.TemplateReviewRequest;
+import cn.tolim.pudans.contract.creation.dto.TemplateUpdateRequest;
 import cn.tolim.pudans.contract.creation.dto.WorkInteractionRequest;
+import cn.tolim.pudans.contract.creation.dto.WorkPublishRequest;
 import cn.tolim.pudans.contract.creation.dto.WorkRemixRequest;
 import cn.tolim.pudans.contract.creation.dto.WorkReportRequest;
 import cn.tolim.pudans.core.creation.archive.AssetCatalog;
@@ -25,6 +30,7 @@ import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springdoc.webflux.core.fn.SpringdocRouteBuilder;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import org.springframework.web.reactive.function.server.RouterFunction;
@@ -129,6 +135,23 @@ public class ContentEndpoint implements CustomEndpoint {
                         .description("List all works with cursor pagination for administration.")
                         .tag(TAG)
                         .response(responseBuilder().responseCode("200").description("Work feed")))
+                .GET("/works/-/mine", this::myWorks, builder -> builder.operationId("listMyWorks")
+                        .description("List published public works owned by the current identity and workspace.")
+                        .tag(TAG)
+                        .response(responseBuilder().responseCode("200").description("Owned work feed")))
+                .POST("/works/-/self-publish", this::selfPublishWork, builder -> builder
+                        .operationId("selfPublishWork")
+                        .description("Publish a succeeded generation result as a public work owned by the current identity.")
+                        .tag(TAG)
+                        .requestBody(requestBodyBuilder()
+                                .required(true)
+                                .content(contentBuilder()
+                                        .mediaType(MediaType.APPLICATION_JSON_VALUE)
+                                        .schema(schemaBuilder().implementation(WorkPublishRequest.class))))
+                        .response(responseBuilder()
+                                .responseCode("201")
+                                .description("Published work")
+                                .implementation(Work.class)))
                 .GET("/works/{name}/view", this::viewWork, builder -> builder.operationId("viewWork")
                         .description("View a public published work or a work owned by the current identity.")
                         .tag(TAG)
@@ -321,6 +344,11 @@ public class ContentEndpoint implements CustomEndpoint {
                         .description("Move a template to an active content category.")
                         .tag(TAG)
                         .response(responseBuilder().implementation(Template.class)))
+                .PUT("/templates/{name}", this::updateTemplate, builder -> builder
+                        .operationId("updateTemplate")
+                        .description("Update template content that is not approved, published or archived.")
+                        .tag(TAG)
+                        .response(responseBuilder().implementation(Template.class)))
                 .POST("/templates/{name}/approve", this::approveTemplate, builder -> builder
                         .operationId("approveTemplate")
                         .description("Approve a template for publication.")
@@ -375,6 +403,17 @@ public class ContentEndpoint implements CustomEndpoint {
                 .flatMap(feed -> ServerResponse.ok().bodyValue(feed));
     }
 
+    // 我的作品只按当前身份返回已发布公开内容。
+    private Mono<ServerResponse> myWorks(ServerRequest request) {
+        return identity
+                .resolve(request)
+                .flatMap(owner -> works.ownedPublishedFeed(
+                        owner,
+                        query(request, "cursor"),
+                        integerQuery(request, "limit")))
+                .flatMap(page -> ServerResponse.ok().bodyValue(page));
+    }
+
     // 全部作品支持模板、活动、作者与分类组合筛选。
     private Mono<ServerResponse> allWorks(ServerRequest request) {
         return works
@@ -422,6 +461,26 @@ public class ContentEndpoint implements CustomEndpoint {
                 works.publish(uuidPath(request, "work-not-found", "作品不存在。")),
                 "PUBLISH_WORK",
                 "Work");
+    }
+
+    // 个人创作结果直接发布为公开作品，来源任务写入审计。
+    private Mono<ServerResponse> selfPublishWork(ServerRequest request) {
+        return identity.resolve(request).flatMap(owner -> request
+                .bodyToMono(WorkPublishRequest.class)
+                .switchIfEmpty(Mono.error(new ServerWebInputException("请求体不能为空。")))
+                .flatMap(body -> works.selfPublish(owner, body)
+                        .flatMap(work -> audits
+                                .record(
+                                        request,
+                                        "PUBLISH_GENERATED_WORK",
+                                        "Work",
+                                        work.id().toString(),
+                                        generatedSnapshot(
+                                                body.generationTaskId(),
+                                                body.resultAssetId(),
+                                                work.categoryKey()))
+                                .thenReturn(work))))
+                .flatMap(work -> ServerResponse.status(HttpStatus.CREATED).bodyValue(work));
     }
 
     // 下架保留审核状态，等待再次上架。
@@ -692,6 +751,24 @@ public class ContentEndpoint implements CustomEndpoint {
                 .flatMap(template -> ServerResponse.ok().bodyValue(template));
     }
 
+    // 管理端编辑模板内容，状态流转仍由审核接口控制。
+    private Mono<ServerResponse> updateTemplate(ServerRequest request) {
+        var templateId = uuidPath(request, "template-not-found", "模板不存在。");
+        return request
+                .bodyToMono(TemplateUpdateRequest.class)
+                .switchIfEmpty(Mono.error(new ServerWebInputException("请求体不能为空。")))
+                .flatMap(body -> templates.update(templateId, body)
+                        .flatMap(template -> audits
+                                .record(
+                                        request,
+                                        "UPDATE_TEMPLATE",
+                                        "Template",
+                                        template.id().toString(),
+                                        templateSnapshot(template))
+                                .thenReturn(template)))
+                .flatMap(template -> ServerResponse.ok().bodyValue(template));
+    }
+
     // 审核成功统一记审计，资源标识取自路径参数。
     private Mono<ServerResponse> auditedReview(
             ServerRequest request, Mono<?> result, String operation, String resourceType) {
@@ -710,15 +787,22 @@ public class ContentEndpoint implements CustomEndpoint {
     // 审计快照只记录来源任务、结果资产与分类。
     private static Map<String, Object> draftSnapshot(
             TemplateDraftRequest request, Template template) {
+        return generatedSnapshot(
+                request.generationTaskId(), request.resultAssetId(), template.categoryKey());
+    }
+
+    // 生成结果快照只写入实际存在的来源字段。
+    private static Map<String, Object> generatedSnapshot(
+            UUID generationTaskId, UUID resultAssetId, String categoryKey) {
         var snapshot = new LinkedHashMap<String, Object>();
-        if (request.generationTaskId() != null) {
-            snapshot.put("generationTaskId", request.generationTaskId().toString());
+        if (generationTaskId != null) {
+            snapshot.put("generationTaskId", generationTaskId.toString());
         }
-        if (request.resultAssetId() != null) {
-            snapshot.put("resultAssetId", request.resultAssetId().toString());
+        if (resultAssetId != null) {
+            snapshot.put("resultAssetId", resultAssetId.toString());
         }
-        if (template.categoryKey() != null) {
-            snapshot.put("categoryKey", template.categoryKey());
+        if (categoryKey != null) {
+            snapshot.put("categoryKey", categoryKey);
         }
         return Map.copyOf(snapshot);
     }
@@ -727,6 +811,16 @@ public class ContentEndpoint implements CustomEndpoint {
     private static Map<String, Object> categorySnapshot(String categoryKey) {
         var normalized = ContentCategories.normalize(categoryKey);
         return normalized == null ? Map.of() : Map.of("categoryKey", normalized);
+    }
+
+    // 模板编辑快照记录状态与分类，不写入完整提示词。
+    private static Map<String, Object> templateSnapshot(Template template) {
+        var snapshot = new LinkedHashMap<String, Object>();
+        snapshot.put("status", template.status());
+        if (template.categoryKey() != null) {
+            snapshot.put("categoryKey", template.categoryKey());
+        }
+        return Map.copyOf(snapshot);
     }
 
     // 拒绝原因存在 metadata 中，快照只取该字段。

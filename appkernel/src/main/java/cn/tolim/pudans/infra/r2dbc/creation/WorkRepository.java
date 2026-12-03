@@ -53,6 +53,22 @@ public class WorkRepository {
                 AND deleted_at IS NULL
             """;
 
+    private static final String FIND_BY_PRIMARY_ASSET_SQL = """
+            SELECT id, owner_id, workspace_id, title, description, category_key, cover_asset_id,
+                primary_asset_id, template_id, activity_id, remixed_from_work_id,
+                tags_jsonb::text AS tags_json, metadata_jsonb::text AS metadata_json,
+                status, visibility, view_count,
+                like_count, favorite_count, share_count, remix_count, published_at,
+                created_at, updated_at
+            FROM works
+            WHERE primary_asset_id = :primaryAssetId
+                AND owner_id = :ownerId
+                AND workspace_id = :workspaceId
+                AND deleted_at IS NULL
+            ORDER BY created_at DESC, id DESC
+            LIMIT 1
+            """;
+
     private static final String UPDATE_STATUS_SQL = """
             UPDATE works
                SET status = :status,
@@ -109,6 +125,27 @@ public class WorkRepository {
                 AND (CAST(:cursorTime AS timestamptz) IS NULL
                     OR (updated_at, id) < (CAST(:cursorTime AS timestamptz), CAST(:cursorId AS uuid)))
             ORDER BY updated_at DESC, id DESC
+            LIMIT :fetchLimit
+            """;
+
+    private static final String OWNED_PUBLISHED_SQL = """
+            SELECT id, owner_id, workspace_id, title, description, category_key, cover_asset_id,
+                primary_asset_id, template_id, activity_id, remixed_from_work_id,
+                tags_jsonb::text AS tags_json, metadata_jsonb::text AS metadata_json,
+                status, visibility, view_count,
+                like_count, favorite_count, share_count, remix_count, published_at,
+                created_at, updated_at
+            FROM works
+            WHERE deleted_at IS NULL
+                AND owner_id = :ownerId
+                AND workspace_id = :workspaceId
+                AND status = :publishedStatus
+                AND visibility = :publicVisibility
+                AND published_at IS NOT NULL
+                AND (CAST(:cursorTime AS timestamptz) IS NULL
+                    OR (published_at, id) <
+                       (CAST(:cursorTime AS timestamptz), CAST(:cursorId AS uuid)))
+            ORDER BY published_at DESC, id DESC
             LIMIT :fetchLimit
             """;
 
@@ -212,6 +249,18 @@ public class WorkRepository {
                 .one();
     }
 
+    // 同一结果资产在归属范围内只取最新作品，供重复发布幂等判断。
+    public Mono<Work> findByPrimaryAssetId(
+            UUID primaryAssetId, String ownerId, String workspaceId) {
+        return databaseClient
+                .sql(FIND_BY_PRIMARY_ASSET_SQL)
+                .bind("primaryAssetId", primaryAssetId)
+                .bind("ownerId", ownerId)
+                .bind("workspaceId", workspaceId)
+                .map((row, metadata) -> map(row))
+                .one();
+    }
+
     // 发布与下架共用同一状态入口，时间戳由调用方给出。
     public Mono<Work> updateStatus(
             UUID id, String status, String visibility, Instant publishedAt, Instant updatedAt) {
@@ -257,6 +306,30 @@ public class WorkRepository {
         spec = bindNullable(
                 spec, "creator", StringUtils.hasText(creator) ? creator.trim() : null, String.class);
         spec = bindNullable(spec, "categoryKey", categoryKey, String.class);
+        if (cursor == null) {
+            spec = spec.bindNull("cursorTime", OffsetDateTime.class).bindNull("cursorId", UUID.class);
+        } else {
+            spec = spec.bind("cursorTime", CreationRows.offset(cursor.sortTime()))
+                    .bind("cursorId", cursor.id());
+        }
+        return spec.bind("fetchLimit", fetchLimit)
+                .map((row, metadata) -> map(row))
+                .all()
+                .collectList();
+    }
+
+    // 个人候选只返回本人空间内已发布的公开作品。
+    public Mono<List<Work>> ownedPublishedFeed(
+            String ownerId,
+            String workspaceId,
+            CreationCursor.Position cursor,
+            int fetchLimit) {
+        var spec = databaseClient
+                .sql(OWNED_PUBLISHED_SQL)
+                .bind("ownerId", ownerId)
+                .bind("workspaceId", workspaceId)
+                .bind("publishedStatus", CreationValues.CONTENT_STATUS_PUBLISHED)
+                .bind("publicVisibility", CreationValues.VISIBILITY_PUBLIC);
         if (cursor == null) {
             spec = spec.bindNull("cursorTime", OffsetDateTime.class).bindNull("cursorId", UUID.class);
         } else {
