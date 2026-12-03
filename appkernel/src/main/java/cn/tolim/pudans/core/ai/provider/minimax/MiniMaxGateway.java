@@ -1711,11 +1711,11 @@ public class MiniMaxGateway implements AiCapabilityGateway {
         if (!StringUtils.hasText(value)) {
             throw invalid(label + "不能为空。");
         }
-        var normalized = value.trim().toLowerCase(Locale.ROOT);
-        if (!choices.contains(normalized)) {
-            throw invalid(label + "不受支持：" + value + "。");
-        }
-        return normalized;
+        var normalized = value.trim();
+        return choices.stream()
+                .filter(choice -> choice.equalsIgnoreCase(normalized))
+                .findFirst()
+                .orElseThrow(() -> invalid(label + "不受支持：" + value + "。"));
     }
 
     private static void putIfText(Map<String, Object> body, String key, String value) {

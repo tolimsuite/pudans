@@ -1,5 +1,6 @@
 package cn.tolim.pudans.core.ai.catalog;
 
+import cn.tolim.pudans.contract.ai.AiDefaultModel;
 import cn.tolim.pudans.contract.ai.AiModel;
 import cn.tolim.pudans.contract.ai.CatalogEntry;
 import cn.tolim.pudans.contract.ai.CatalogKind;
@@ -20,6 +21,7 @@ import cn.tolim.pudans.contract.creation.GenerationTask;
 import cn.tolim.pudans.core.ai.AiSupport;
 import cn.tolim.pudans.core.creation.provider.GenerationParameterSchema;
 import cn.tolim.pudans.infra.exception.ApiException;
+import cn.tolim.pudans.infra.r2dbc.ai.AiDefaultModelRepository;
 import cn.tolim.pudans.infra.r2dbc.ai.AiModelRepository;
 import cn.tolim.pudans.infra.r2dbc.ai.AiPriceRuleRepository;
 import cn.tolim.pudans.infra.r2dbc.ai.catalog.CatalogEntryRepository;
@@ -32,18 +34,22 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 @Component
 @RequiredArgsConstructor
 public class AiCatalogs {
+
+    private static final String PLATFORM_WORKSPACE = "console";
 
     private static final List<AiProviderCapabilityCode> CREATION_MEDIA_CAPABILITIES = List.of(
             AiProviderCapabilityCode.IMAGE,
@@ -56,13 +62,20 @@ public class AiCatalogs {
 
     private final AiPriceRuleRepository priceRules;
 
+    private final AiDefaultModelRepository defaults;
+
     private final ObjectProvider<AiCapabilityRegistry> capabilityRegistry;
+
+    private final AiCapabilities capabilities;
 
     private Clock clock = Clock.systemUTC();
 
     // 只暴露未标记下线的模型，避免前台选到不可用条目。
     public Flux<AiModelCatalogItem> models() {
-        return models.findAvailable().filter(AiCatalogs::catalogAvailable).map(AiCatalogs::modelItem);
+        return capabilities.disabledKeys().flatMapMany(disabled -> models.findAvailable()
+                .filter(AiSupport::catalogAvailable)
+                .map(model -> modelItem(model, disabled))
+                .filter(item -> !item.capabilities().isEmpty()));
     }
 
     // 单模型能力直接来自可用模型、参数矩阵和当前价格规则，未知或歧义引用失败关闭。
@@ -75,8 +88,9 @@ public class AiCatalogs {
                     "必须指定模型标识。"));
         }
         var now = Instant.now(clock);
-        return models.findAvailable()
-                .filter(AiCatalogs::catalogAvailable)
+        return capabilities.disabledKeys().flatMap(disabled -> models.findAvailable()
+                .filter(AiSupport::catalogAvailable)
+                .filter(model -> !enabledCapabilities(model, disabled).isEmpty())
                 .collectList()
                 .flatMap(available -> {
                     var matches = available.stream()
@@ -97,13 +111,18 @@ public class AiCatalogs {
                     var model = matches.getFirst();
                     return priceRules
                             .findEffectiveModel(model.id(), now)
-                            .map(rule -> capability(model, rule.pricingMode(), rule.unit()))
-                            .defaultIfEmpty(capability(model, null, null));
-                });
+                            .map(rule -> capability(model, rule.pricingMode(), rule.unit(), disabled))
+                            .defaultIfEmpty(capability(model, null, null, disabled));
+                }));
     }
 
     // 模式参数只返回显式声明该模式的模型，未声明能力一律不出现在可选列表。
     public Mono<AiCreationCatalog> creation(GenerationTask.Operation mode) {
+        return creation(mode, null);
+    }
+
+    // 创作目录带回各媒体类型的平台默认模型，前端优先选中管理员配置的模型。
+    public Mono<AiCreationCatalog> creation(GenerationTask.Operation mode, String workspaceId) {
         if (mode == null) {
             return Mono.error(new ApiException(
                     HttpStatus.BAD_REQUEST,
@@ -111,12 +130,16 @@ public class AiCatalogs {
                     "必须指定生成模式。"));
         }
         var now = Instant.now(clock);
-        return Mono.zip(
-                        items(CatalogKind.CREATION_MEDIA_MODE, now).collectList(),
-                        items(CatalogKind.CREATION_OPERATION, now).collectList(),
-                        items(CatalogKind.CREATION_PARAMETER_OPTION, now).collectList(),
-                        models.findAvailable().filter(AiCatalogs::catalogAvailable).collectList())
-                .map(tuple -> {
+        return capabilities.disabledKeys().flatMap(disabled -> creationDefaults(workspaceId)
+                .flatMap(defaultsByMode -> Mono.zip(
+                                items(CatalogKind.CREATION_MEDIA_MODE, now).collectList(),
+                                items(CatalogKind.CREATION_OPERATION, now).collectList(),
+                                items(CatalogKind.CREATION_PARAMETER_OPTION, now).collectList(),
+                                models.findAvailable()
+                                        .filter(AiSupport::catalogAvailable)
+                                        .filter(model -> !enabledCapabilities(model, disabled).isEmpty())
+                                        .collectList())
+                        .map(tuple -> {
                     var mediaModes = tuple.getT1();
                     var operations = tuple.getT2();
                     var parameterOptions = tuple.getT3();
@@ -124,56 +147,82 @@ public class AiCatalogs {
                     var result = new ArrayList<AiCreationCatalog.AiCreationMediaMode>();
                     var configuredKeys = new HashSet<String>();
                     for (var catalogMode : mediaModes) {
+                        if (disabled.contains(catalogMode.key())) {
+                            continue;
+                        }
                         configuredKeys.add(catalogMode.key());
                         result.add(creationMode(
                                 catalogMode.key(),
                                 catalogMode.label(),
+                                defaultsByMode.get(catalogMode.key()),
                                 operations,
                                 parameterOptions,
                                 available,
-                                mode));
+                                mode,
+                                disabled));
                     }
                     for (var capability : CREATION_MEDIA_CAPABILITIES) {
-                        if (configuredKeys.contains(capability.code())
+                        if (disabled.contains(capability.code())
+                                || configuredKeys.contains(capability.code())
                                 || available.stream().noneMatch(model -> supports(model, capability.code()))) {
                             continue;
                         }
                         result.add(creationMode(
                                 capability.code(),
                                 capability.label(),
+                                defaultsByMode.get(capability.code()),
                                 operations,
                                 parameterOptions,
                                 available,
-                                mode));
+                                mode,
+                                disabled));
                     }
                     return new AiCreationCatalog(List.copyOf(result));
-                });
+                })));
     }
 
-    // 模型详情页一次取全回答模式、推理等级、可用模型与工具，减少多次往返。
-    public Mono<AiChatCatalog> chat() {
+    // 对话目录同时带回工作区默认模型，前端优先选中已配置的真实模型。
+    public Mono<AiChatCatalog> chat(String workspaceId) {
         var now = Instant.now(clock);
-        return Mono.zip(
-                        items(CatalogKind.CHAT_ANSWER_MODE, now).collectList(),
-                        items(CatalogKind.CHAT_REASONING_LEVEL, now).collectList(),
-                        models.findAvailable().filter(AiCatalogs::catalogAvailable).collectList(),
-                        tools().collectList())
-                .map(tuple -> new AiChatCatalog(
-                        tuple.getT1(),
-                        tuple.getT2(),
-                        tuple.getT3().stream()
-                                .filter(model -> supports(model, "chat"))
-                                .map(AiCatalogs::modelItem)
-                                .toList(),
-                        tuple.getT4()));
+        return capabilities.disabledKeys().flatMap(disabled -> defaults
+                .findByWorkspaceAndCapability(workspaceId, "chat")
+                .switchIfEmpty(Mono.defer(() -> PLATFORM_WORKSPACE.equals(workspaceId)
+                        ? Mono.empty()
+                        : defaults.findByWorkspaceAndCapability(PLATFORM_WORKSPACE, "chat")))
+                .map(AiDefaultModel::modelId)
+                .map(Optional::of)
+                .defaultIfEmpty(Optional.empty())
+                .flatMap(defaultModelId -> Mono.zip(
+                                items(CatalogKind.CHAT_ANSWER_MODE, now).collectList(),
+                                items(CatalogKind.CHAT_REASONING_LEVEL, now).collectList(),
+                                models.findAvailable()
+                                        .filter(AiSupport::catalogAvailable)
+                                        .filter(model -> supportsEnabled(model, "chat", disabled))
+                                        .collectList(),
+                                tools(disabled).collectList())
+                        .map(tuple -> new AiChatCatalog(
+                                tuple.getT1(),
+                                disabled.contains("chat") ? null : defaultModelId.orElse(null),
+                                tuple.getT2(),
+                                tuple.getT3().stream()
+                                        .map(model -> modelItem(model, disabled))
+                                        .toList(),
+                                tuple.getT4()))));
     }
 
     public Flux<AiToolDescriptor> tools() {
+        return capabilities.disabledKeys().flatMapMany(this::tools);
+    }
+
+    private Flux<AiToolDescriptor> tools(Set<String> disabled) {
         var registry = capabilityRegistry.getIfAvailable();
         if (registry == null) {
             return Flux.empty();
         }
-        return registry.tools().filter(AiToolDescriptor::enabled);
+        return registry
+                .tools()
+                .filter(AiToolDescriptor::enabled)
+                .filter(tool -> !disabled.contains(tool.key()));
     }
 
     public Flux<AiSkillDescriptor> skills() {
@@ -237,9 +286,8 @@ public class AiCatalogs {
                 entry.metadata());
     }
 
-    private static AiModelCatalogItem modelItem(AiModel model) {
-        var capabilities = new ArrayList<>(model.capabilities().keySet());
-        capabilities.sort(String::compareTo);
+    private static AiModelCatalogItem modelItem(AiModel model, Set<String> disabled) {
+        var capabilities = enabledCapabilities(model, disabled);
         return new AiModelCatalogItem(
                 model.id(),
                 model.logicalName(),
@@ -248,10 +296,32 @@ public class AiCatalogs {
                 List.copyOf(capabilities),
                 model.contextWindow(),
                 model.maxOutputTokens(),
-                model.parameterSchema());
+                model.parameterSchema(),
+                supportsReasoning(model));
+    }
+
+    // 推理能力来自能力元数据的特性列表或思考档位。
+    private static boolean supportsReasoning(AiModel model) {
+        if (model.capabilities() == null) {
+            return false;
+        }
+        for (var details : model.capabilities().values()) {
+            if (!(details instanceof Map<?, ?> values)) {
+                continue;
+            }
+            if (values.get("features") instanceof List<?> features
+                    && features.stream().anyMatch(item -> "reasoning".equalsIgnoreCase(String.valueOf(item)))) {
+                return true;
+            }
+            if (values.get("catalog") instanceof Map<?, ?> catalog && catalog.get("effort") != null) {
+                return true;
+            }
+        }
+        return false;
     }
     // 单模型能力要带参数矩阵和尺寸限制，供创作页动态渲染表单。
-    private static AiCreationCatalog.AiCreationModel creationModel(AiModel model, String mediaType) {
+    private static AiCreationCatalog.AiCreationModel creationModel(
+            AiModel model, String mediaType, Set<String> disabled) {
         var metadata = AiSupport.catalogMetadata(model.capabilities());
         return new AiCreationCatalog.AiCreationModel(
                 model.id(),
@@ -262,7 +332,7 @@ public class AiCatalogs {
                 model.parameterSchema(),
                 supportedModes(model, mediaType),
                 metadata.provider(),
-                mediaTypes(model),
+                mediaTypes(model, disabled),
                 metadata.adaptationStatus(),
                 metadata.enabled(),
                 metadata.source(),
@@ -271,9 +341,9 @@ public class AiCatalogs {
 
     // 能力详情按媒体类型展开，价格信息由当前有效规则补充。
     private static AiModelCapability capability(
-            AiModel model, String pricingMode, String pricingUnit) {
+            AiModel model, String pricingMode, String pricingUnit, Set<String> disabled) {
         var metadata = AiSupport.catalogMetadata(model.capabilities());
-        var media = mediaTypes(model).stream()
+        var media = mediaTypes(model, disabled).stream()
                 .map(type -> mediaCapability(model, type))
                 .toList();
         return new AiModelCapability(
@@ -446,33 +516,52 @@ public class AiCatalogs {
         return value.toString().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
     }
 
-    // 只有未设置状态元数据的模型才可出现在目录。
-    private static boolean catalogAvailable(AiModel model) {
-        return AiSupport.catalogMetadata(model.capabilities()).status() == null;
-    }
-
     // 媒体类型按固定枚举顺序输出，保持前端选项稳定。
-    private static List<String> mediaTypes(AiModel model) {
+    private static List<String> mediaTypes(AiModel model, Set<String> disabled) {
         if (model.capabilities() == null) {
             return List.of();
         }
         var types = new ArrayList<String>();
         for (var mediaType : GenerationTask.MediaType.values()) {
-            if (model.capabilities().containsKey(mediaType.getCode())) {
+            if (model.capabilities().containsKey(mediaType.getCode())
+                    && !disabled.contains(mediaType.getCode())) {
                 types.add(mediaType.getCode());
             }
         }
         return List.copyOf(types);
     }
 
+    // 工作区默认优先，未配置时继承管控工作区的平台默认。
+    private Mono<Map<String, UUID>> creationDefaults(String workspaceId) {
+        if (!StringUtils.hasText(workspaceId)) {
+            return Mono.just(Map.of());
+        }
+        var scoped = defaults.findAllByWorkspace(workspaceId)
+                .collectMap(AiDefaultModel::capability, AiDefaultModel::modelId);
+
+        if (PLATFORM_WORKSPACE.equals(workspaceId)) {
+            return scoped;
+        }
+
+        return scoped.flatMap(current -> defaults.findAllByWorkspace(PLATFORM_WORKSPACE)
+                .collectMap(AiDefaultModel::capability, AiDefaultModel::modelId)
+                .map(platform -> {
+                    var merged = new LinkedHashMap<String, UUID>(platform);
+                    merged.putAll(current);
+                    return Map.copyOf(merged);
+                }));
+    }
+
     // 模式过滤同时作用于操作、参数与模型，避免出现不可用组合。
     private static AiCreationCatalog.AiCreationMediaMode creationMode(
             String key,
             String label,
+            UUID defaultModelId,
             List<AiCatalogItem> operations,
             List<AiCatalogItem> parameterOptions,
             List<AiModel> available,
-            GenerationTask.Operation mode) {
+            GenerationTask.Operation mode,
+            Set<String> disabled) {
         var modeOperations = operations.stream()
                 .filter(item -> key.equals(item.parentKey()))
                 .toList();
@@ -481,12 +570,12 @@ public class AiCatalogs {
                 .toList();
         var modeModels = available.stream()
                 .filter(model -> supports(model, key))
-                .map(model -> creationModel(model, key))
+                .map(model -> creationModel(model, key, disabled))
                 .filter(model -> !model.supportedModes().isEmpty())
                 .filter(model -> mode == null || model.supportedModes().contains(mode.getCode()))
                 .toList();
         return new AiCreationCatalog.AiCreationMediaMode(
-                key, label, modeOperations, modeOptions, modeModels);
+                key, label, defaultModelId, modeOperations, modeOptions, modeModels);
     }
 
     // 未知媒体类型返回空模式，避免抛异常破坏整个目录。
@@ -508,6 +597,25 @@ public class AiCatalogs {
 
     private static boolean supports(AiModel model, String capability) {
         return model.capabilities() != null && model.capabilities().containsKey(capability);
+    }
+
+    private static boolean supportsEnabled(AiModel model, String capability, Set<String> disabled) {
+        return supports(model, capability) && !disabled.contains(capability);
+    }
+
+    // 停用能力不再出现在模型详情的可用能力列表中。
+    private static List<String> enabledCapabilities(AiModel model, Set<String> disabled) {
+        if (model.capabilities() == null) {
+            return List.of();
+        }
+        var keys = new ArrayList<String>();
+        for (var key : model.capabilities().keySet()) {
+            if (key != null && !disabled.contains(key.trim().toLowerCase(Locale.ROOT))) {
+                keys.add(key);
+            }
+        }
+        keys.sort(String::compareTo);
+        return List.copyOf(keys);
     }
 
     // 全局参数与媒体专属参数合并，同名定义以媒体配置覆盖。

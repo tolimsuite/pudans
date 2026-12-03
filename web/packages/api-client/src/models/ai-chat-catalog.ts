@@ -25,6 +25,7 @@ import type { AiToolDescriptor } from './ai-tool-descriptor';
 
 export interface AiChatCatalog {
     'answerModes'?: Array<AiCatalogItem>;
+    'defaultModelId'?: string;
     'models'?: Array<AiModelCatalogItem>;
     'reasoningLevels'?: Array<AiCatalogItem>;
     'tools'?: Array<AiToolDescriptor>;

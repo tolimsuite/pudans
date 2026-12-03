@@ -51,6 +51,9 @@ public class ResponsesProtocol implements AiChatProtocol {
         if (request.maxOutputTokens() != null && request.maxOutputTokens() > 0) {
             builder.maxOutputTokens(request.maxOutputTokens());
         }
+        if (request.temperature() != null) {
+            builder.temperature(request.temperature());
+        }
         var effort = resolved.reasoningEffort(request.reasoningSupported(), request.reasoning());
         if (StringUtils.hasText(effort)) {
             builder.reasoningEffort(effort.trim());

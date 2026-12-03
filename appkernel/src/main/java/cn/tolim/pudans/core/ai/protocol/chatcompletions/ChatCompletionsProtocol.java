@@ -47,6 +47,12 @@ public class ChatCompletionsProtocol implements AiChatProtocol {
                 .customParameters(resolved.additionalBodyParams(request.additionalBodyParams()))
                 .timeout(Duration.ofMillis(request.timeoutMs()))
                 .returnThinking(true);
+        if (request.maxOutputTokens() != null && request.maxOutputTokens() > 0) {
+            builder.maxTokens(request.maxOutputTokens());
+        }
+        if (request.temperature() != null) {
+            builder.temperature(request.temperature());
+        }
         resolved.customize(builder);
         return builder.build();
     }

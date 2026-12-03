@@ -466,6 +466,26 @@ class MiniMaxGatewayTest {
     }
 
     @Test
+    void normalizesImageAreaTierCase() {
+        when(http.postJson(any(), any(), any(), any(), any(Duration.class)))
+                .thenReturn(Mono.just("""
+                        {"created": 1, "data": [{"url": "https://example.com/output-0.jpg"}], "output_format": "jpeg"}
+                        """));
+
+        var request = new AiImageGenerationRequest(
+                "MiniMax-H3-Image", "a cat", null, 1, null, null, "1k", "jpeg", "url",
+                false, null, null, List.of());
+        StepVerifier.create(gateway.imageGenerations(channel, CREDENTIALS, request))
+                .expectNextCount(1)
+                .verifyComplete();
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, Object>> body = ArgumentCaptor.forClass(Map.class);
+        verify(http).postJson(any(), any(), any(), body.capture(), any(Duration.class));
+        assertThat(body.getValue().get("area")).isEqualTo("1K");
+    }
+
+    @Test
     void acceptsImageQuantitiesUpToTheSharedProviderLimit() {
         when(http.postJson(any(), any(), any(), any(), any(Duration.class)))
                 .thenReturn(Mono.just("""

@@ -10,6 +10,7 @@ public record AiCreationCatalog(List<AiCreationMediaMode> mediaModes) {
     public record AiCreationMediaMode(
             String id,
             String label,
+            UUID defaultModelId,
             List<AiCatalogItem> operations,
             List<AiCatalogItem> parameterOptions,
             List<AiCreationModel> models) {}

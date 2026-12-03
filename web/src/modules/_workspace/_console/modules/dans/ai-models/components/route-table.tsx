@@ -106,7 +106,7 @@ export function RouteTable({
                 return (
                     <div className="flex min-w-0 flex-col gap-1">
                         <div className="flex min-w-0 flex-wrap items-center gap-2">
-                            <span className="truncate font-medium">{modelLabel(model)}</span>
+                            <span className="min-w-0 font-medium break-words">{modelLabel(model)}</span>
                             {routeCount > 1 ? (
                                 <Tag size="small" variant="outline">
                                     共 {formatCount(routeCount)} 条
@@ -116,7 +116,7 @@ export function RouteTable({
                         <CopyableIdentifier
                             className="max-w-full text-[var(--td-text-color-secondary)]"
                             display={
-                                <span className="min-w-0 truncate" title={model?.logicalName ?? row.modelId}>
+                                <span className="min-w-0 break-words" title={model?.logicalName ?? row.modelId}>
                                     {model?.logicalName ?? row.modelId}
                                 </span>
                             }

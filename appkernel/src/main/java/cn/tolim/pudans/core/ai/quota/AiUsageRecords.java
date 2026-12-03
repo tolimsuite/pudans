@@ -32,7 +32,21 @@ public class AiUsageRecords {
                         0,
                         0,
                         quote.pricingRuleId(),
-                        "token")));
+                        "token"))
+                .flatMap(records::insert));
+    }
+
+    // 已由调用方完成计价的用量直接落库，避免重复查询价格。
+    public Mono<AiUsageRecord> recordTokens(
+            UsageContext context, AiPricing.PriceQuote quote, int toolCalls) {
+        return idempotent(context, () -> records.insert(record(
+                context,
+                BigDecimal.ZERO,
+                quote.credits(),
+                Math.max(0, toolCalls),
+                0,
+                quote.pricingRuleId(),
+                "token")));
     }
 
     public Mono<AiUsageRecord> recordUnits(
@@ -47,7 +61,8 @@ public class AiUsageRecords {
                         0,
                         0,
                         quote.pricingRuleId(),
-                        "unit")));
+                        "unit"))
+                .flatMap(records::insert));
     }
 
     public Mono<AiUsageRecord> recordMcp(
@@ -61,7 +76,8 @@ public class AiUsageRecords {
                         0,
                         calls,
                         quote.pricingRuleId(),
-                        "mcp")));
+                        "mcp"))
+                .flatMap(records::insert));
     }
 
     private Mono<AiUsageRecord> idempotent(

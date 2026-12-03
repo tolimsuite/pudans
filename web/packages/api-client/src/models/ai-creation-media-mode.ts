@@ -21,6 +21,7 @@ import type { AiCatalogItem } from './ai-catalog-item';
 import type { AiCreationModel } from './ai-creation-model';
 
 export interface AiCreationMediaMode {
+    'defaultModelId'?: string;
     'id'?: string;
     'label'?: string;
     'models'?: Array<AiCreationModel>;

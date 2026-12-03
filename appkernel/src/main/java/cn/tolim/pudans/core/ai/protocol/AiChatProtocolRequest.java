@@ -12,7 +12,8 @@ public record AiChatProtocolRequest(
         Integer maxOutputTokens,
         Map<String, Object> additionalBodyParams,
         String reasoning,
-        boolean reasoningSupported) {
+        boolean reasoningSupported,
+        Double temperature) {
 
     public AiChatProtocolRequest(
             String providerId,
@@ -33,7 +34,8 @@ public record AiChatProtocolRequest(
                 maxOutputTokens,
                 additionalBodyParams,
                 null,
-                false);
+                false,
+                null);
     }
 
     public AiChatProtocolRequest {
@@ -58,5 +60,8 @@ public record AiChatProtocolRequest(
         additionalBodyParams =
                 additionalBodyParams == null ? Map.of() : Map.copyOf(additionalBodyParams);
         reasoning = reasoning == null || reasoning.isBlank() ? null : reasoning.trim();
+        temperature = temperature == null
+                ? null
+                : Math.max(0, Math.min(2, temperature));
     }
 }

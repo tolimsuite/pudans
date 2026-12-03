@@ -94,6 +94,7 @@ export * from './ai-price-rule-update-request';
 export * from './ai-protocol-descriptor';
 export * from './ai-provider-capability';
 export * from './ai-provider-descriptor';
+export * from './ai-provider-model-descriptor';
 export * from './ai-quota-assignment';
 export * from './ai-quota-assignment-create-request';
 export * from './ai-quota-assignment-update-request';

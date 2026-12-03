@@ -13,6 +13,7 @@ import {
     type AiChannelModel,
     type AiModel,
     type AiProviderDescriptor,
+    type AiProviderModelDescriptor,
     createAiChannelModel,
     createAiModel,
     deleteAiModel,
@@ -92,6 +93,7 @@ const FEATURES = [
 ] as const;
 
 type CustomModelDialogProps = {
+    catalog?: AiProviderModelDescriptor;
     channelId: string;
     model?: AiModel;
     onClose: () => void;
@@ -107,6 +109,12 @@ type CustomModelForm = {
     modelId: string;
     modelType?: string;
 };
+
+function catalogParameters(catalog?: AiProviderModelDescriptor): string[] {
+    const parameters = catalog?.parameterSchema?.parameters;
+
+    return Array.isArray(parameters) ? parameters.filter((value): value is string => typeof value === "string") : [];
+}
 
 function contextSliderIndex(value: number): number {
     if (value <= 0) {
@@ -126,14 +134,24 @@ function contextPresetAt(index: number): number {
     return CONTEXT_PRESETS[index] ?? 0;
 }
 
-export function CustomModelDialog({ channelId, model, onClose, onSaved, provider, route }: CustomModelDialogProps) {
+export function CustomModelDialog({
+    catalog,
+    channelId,
+    model,
+    onClose,
+    onSaved,
+    provider,
+    route,
+}: CustomModelDialogProps) {
     const prompt = useMessagePrompt();
     const [form] = Form.useForm();
-    const [contextWindow, setContextWindow] = useState(model?.contextWindow ?? 0);
-    const [features, setFeatures] = useState<string[]>(() => modelFeatures(model));
+    const [contextWindow, setContextWindow] = useState(model?.contextWindow ?? catalog?.contextWindow ?? 0);
+    const [features, setFeatures] = useState<string[]>(() =>
+        model ? modelFeatures(model) : (catalog?.features ?? []),
+    );
     const [pending, setPending] = useState(false);
-    const editing = Boolean(model && route);
-    const currentModelType = modelTypeOf(model);
+    const editing = Boolean(model);
+    const currentModelType = model ? modelTypeOf(model) : (catalog?.modelType ?? "unknown");
     const modelTypeOptions = useMemo(() => {
         const supported = new Set((provider.modelTypes ?? []).filter(Boolean));
         return supported.size > 0
@@ -142,7 +160,9 @@ export function CustomModelDialog({ channelId, model, onClose, onSaved, provider
     }, [provider.modelTypes]);
     const defaultModelType = modelTypeOptions.some((option) => option.value === currentModelType)
         ? currentModelType
-        : (modelTypeOptions[0]?.value ?? "chat");
+        : modelTypeOptions.some((option) => option.value === catalog?.modelType)
+          ? (catalog?.modelType ?? "chat")
+          : (modelTypeOptions[0]?.value ?? "chat");
     const featureOptions = useMemo(() => {
         if (!provider.capabilities) {
             return FEATURES;
@@ -185,44 +205,68 @@ export function CustomModelDialog({ channelId, model, onClose, onSaved, provider
                 ([key]) => !MODEL_TYPE_OPTIONS.some((option) => option.value === key),
             ),
         );
+        const existingDetails =
+            model?.capabilities && typeof model.capabilities[modelType] === "object"
+                ? (model.capabilities[modelType] as Record<string, unknown>)
+                : {};
         const capabilities = {
             ...currentCapabilities,
             [modelType]: {
+                ...existingDetails,
+                ...(catalog
+                    ? {
+                          catalog: catalog.catalog ?? {},
+                          modalities: {
+                              input: catalog.inputModalities ?? [],
+                              output: catalog.outputModalities ?? [],
+                          },
+                          source: catalog.source ?? "provider-documented",
+                      }
+                    : {}),
                 features,
                 parameters,
-                source: "manual",
+                source: catalog ? (catalog.source ?? "provider-documented") : "manual",
                 type: modelType,
             },
         };
         const update = {
             capabilities,
             contextWindow: contextWindow > 0 ? contextWindow : undefined,
-            displayName: values.displayName?.trim() || upstreamModelKey,
-            parameterSchema: { parameters },
+            displayName: values.displayName?.trim() || catalog?.displayName?.trim() || upstreamModelKey,
+            parameterSchema: { ...(catalog?.parameterSchema ?? {}), parameters },
         };
+        const catalogBlocked = catalog?.adaptationStatus === "PLACEHOLDER" || catalog?.adaptationStatus === "RETIRED";
         setPending(true);
         let createdModel: AiModel | undefined;
         try {
-            if (editing && model && route) {
+            if (editing && model) {
                 await updateAiModel(model.id, update);
-                if (route.upstreamModelKey !== upstreamModelKey) {
+                if (route && route.upstreamModelKey !== upstreamModelKey) {
                     await updateAiChannelModel(route.id, { upstreamModelKey });
+                } else if (!route) {
+                    await createAiChannelModel({
+                        channelId,
+                        enabled: true,
+                        modelId: model.id,
+                        providerMetadata: { source: catalog ? "provider-documented" : "manual" },
+                        upstreamModelKey,
+                    });
                 }
-                prompt.success({ content: "模型已更新。" });
+                prompt.success({ content: catalog ? "模型已接入渠道。" : "模型已更新。" });
             } else {
                 createdModel = await createAiModel({
                     ...update,
                     logicalName,
-                    status: "active",
+                    status: catalogBlocked ? "disabled" : "active",
                 });
                 await createAiChannelModel({
                     channelId,
                     enabled: true,
                     modelId: createdModel.id,
-                    providerMetadata: { source: "manual" },
+                    providerMetadata: { source: catalog ? "provider-documented" : "manual" },
                     upstreamModelKey,
                 });
-                prompt.success({ content: "自定义模型已创建。" });
+                prompt.success({ content: catalog ? "官方模型已接入渠道。" : "自定义模型已创建。" });
             }
             onSaved();
             onClose();
@@ -256,15 +300,23 @@ export function CustomModelDialog({ channelId, model, onClose, onSaved, provider
             }
             onClose={close}
             open
-            title={editing ? "修改自定义 AI 模型" : "创建自定义 AI 模型"}
+            title={
+                editing
+                    ? catalog
+                        ? "配置官方模型参数"
+                        : "修改自定义 AI 模型"
+                    : catalog
+                      ? "接入官方模型"
+                      : "创建自定义 AI 模型"
+            }
             width={720}
         >
             <Form
                 form={form}
                 initialData={{
-                    displayName: model?.displayName ?? "",
-                    extensions: modelParameters(model),
-                    modelId: route?.upstreamModelKey ?? "",
+                    displayName: model?.displayName ?? catalog?.displayName ?? "",
+                    extensions: model ? modelParameters(model) : catalogParameters(catalog),
+                    modelId: route?.upstreamModelKey ?? catalog?.modelId ?? "",
                     modelType: defaultModelType,
                 }}
                 labelAlign="top"
@@ -283,7 +335,7 @@ export function CustomModelDialog({ channelId, model, onClose, onSaved, provider
                         { message: "模型 ID 不能超过 128 个字符。", max: 128 },
                     ]}
                 >
-                    <Input placeholder="请输入上游模型 ID，例如 deepseek-custom" />
+                    <Input disabled={Boolean(catalog)} placeholder="请输入上游模型 ID，例如 deepseek-custom" />
                 </Form.FormItem>
                 <Form.FormItem label="模型展示名称" name="displayName">
                     <Input placeholder="用于模型列表的展示名称" />

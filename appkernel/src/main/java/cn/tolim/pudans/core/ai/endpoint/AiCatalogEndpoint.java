@@ -111,8 +111,9 @@ public class AiCatalogEndpoint implements CustomEndpoint {
 
     private Mono<ServerResponse> creation(ServerRequest request) {
         var mode = mode(request);
-        return workspace(request)
-                .flatMap(ignored -> catalogs.creation(mode))
+        return identity
+                .resolve(request)
+                .flatMap(owner -> catalogs.creation(mode, owner.workspaceId()))
                 .flatMap(result -> ServerResponse.ok().bodyValue(result));
     }
 
@@ -133,7 +134,7 @@ public class AiCatalogEndpoint implements CustomEndpoint {
 
     private Mono<ServerResponse> chat(ServerRequest request) {
         return workspace(request)
-                .flatMap(ignored -> catalogs.chat())
+                .flatMap(catalogs::chat)
                 .flatMap(result -> ServerResponse.ok().bodyValue(result));
     }
 

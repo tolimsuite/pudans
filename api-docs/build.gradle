@@ -105,6 +105,7 @@ tasks.register('validateOpenApiDocs') {
         assert paths.any { it.contains('/authentications/two-factor/settings') }: 'API must expose two-factor settings'
         assert paths.any { it.contains('feishu') }: 'API must expose Feishu OAuth2 endpoints'
         assert paths.any { it.endsWith('/aiproviders') }: 'API must expose AI providers'
+        assert paths.any { it.endsWith('/aiproviders/-/models') }: 'API must expose AI provider models'
         assert paths.any { it.endsWith('/aichannels') }: 'API must expose AI channels'
         assert paths.any { it.endsWith('/aichannels/{name}/-/models') }: 'API must expose AI model discovery'
         assert paths.any { it.endsWith('/aimodels') }: 'API must expose AI models'
@@ -114,6 +115,7 @@ tasks.register('validateOpenApiDocs') {
                 'aimodels'       : 'AiModel',
                 'aichannelmodels': 'AiChannelModel',
                 'aiproviders'    : 'AiProviderDescriptor',
+                'capabilities'   : 'AiCapabilityDescriptor',
         ]
         aiListSchemas.each { path, schema ->
             def responseSchema = parsed['apis_api_v1alpha1.json']
@@ -123,6 +125,16 @@ tasks.register('validateOpenApiDocs') {
             assert responseSchema.items?.getAt('$ref')?.endsWith("/${schema}") :
                     "AI list response schema mismatch for ${path}; expected ${schema}"
         }
+        def capabilityStatusPath = parsed['apis_api_v1alpha1.json']
+                .paths['/apis/api.pudans.tolim.cn/v1alpha1/capabilities/{key}/status']
+        assert paths.contains(apiPrefix + 'capabilities'): 'API must expose platform capabilities'
+        assert capabilityStatusPath != null: 'API must expose capability status updates'
+        assert capabilityStatusPath.put.requestBody?.content?.'application/json'?.schema?.getAt('$ref')
+                ?.endsWith('/AiCapabilityStatusRequest'):
+                'Capability status updates must document AiCapabilityStatusRequest'
+        assert capabilityStatusPath.put.responses?.get('200')?.content?.get('*/*')?.schema?.getAt('$ref')
+                ?.endsWith('/AiCapabilityDescriptor'):
+                'Capability status updates must return AiCapabilityDescriptor'
         def capabilityPath = parsed['apis_api_v1alpha1.json']
                 .paths['/apis/api.pudans.tolim.cn/v1alpha1/catalogs/-/capabilities']
         assert capabilityPath != null: 'API must expose one-model capability lookup'

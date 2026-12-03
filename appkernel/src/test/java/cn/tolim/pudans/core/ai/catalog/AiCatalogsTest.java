@@ -4,15 +4,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import cn.tolim.pudans.contract.ai.AiDefaultModel;
 import cn.tolim.pudans.contract.ai.AiModel;
 import cn.tolim.pudans.contract.ai.AiPriceRule;
 import cn.tolim.pudans.contract.ai.CatalogEntry;
 import cn.tolim.pudans.contract.ai.dto.AiToolDescriptor;
 import cn.tolim.pudans.contract.creation.GenerationTask;
 import cn.tolim.pudans.infra.exception.ApiException;
+import cn.tolim.pudans.infra.r2dbc.ai.AiDefaultModelRepository;
 import cn.tolim.pudans.infra.r2dbc.ai.AiModelRepository;
 import cn.tolim.pudans.infra.r2dbc.ai.AiPriceRuleRepository;
 import cn.tolim.pudans.infra.r2dbc.ai.catalog.CatalogEntryRepository;
@@ -23,6 +26,7 @@ import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -49,14 +53,24 @@ class AiCatalogsTest {
     AiPriceRuleRepository priceRules;
 
     @Mock
+    AiDefaultModelRepository defaults;
+
+    @Mock
     ObjectProvider<AiCapabilityRegistry> registryProvider;
+
+    @Mock
+    AiCapabilities capabilities;
 
     private AiCatalogs catalogs;
 
     @BeforeEach
     void setUp() {
-        catalogs = new AiCatalogs(entries, models, priceRules, registryProvider);
+        catalogs = new AiCatalogs(entries, models, priceRules, defaults, registryProvider, capabilities);
         catalogs.setClock(Clock.fixed(NOW, ZoneOffset.UTC));
+        lenient().when(capabilities.disabledKeys()).thenReturn(Mono.just(Set.of()));
+        lenient()
+                .when(defaults.findByWorkspaceAndCapability("console", "chat"))
+                .thenReturn(Mono.empty());
     }
 
     @Test
@@ -206,10 +220,11 @@ class AiCatalogsTest {
     void returnsEmptyCatalogsWhenNothingIsConfiguredOrRegistered() {
         when(entries.findActiveByKind(anyString(), any())).thenReturn(Flux.empty());
         when(models.findAvailable()).thenReturn(Flux.empty());
+        when(defaults.findByWorkspaceAndCapability("workspace-a", "chat")).thenReturn(Mono.empty());
         when(registryProvider.getIfAvailable()).thenReturn(null);
 
         var creation = catalogs.creation(GenerationTask.Operation.TEXT).block();
-        var chat = catalogs.chat().block();
+        var chat = catalogs.chat("workspace-a").block();
 
         assertThat(creation).isNotNull();
         assertThat(creation.mediaModes()).isEmpty();
@@ -219,6 +234,61 @@ class AiCatalogsTest {
         assertThat(chat.tools()).isEmpty();
         assertThat(catalogs.tools().collectList().block()).isEmpty();
         assertThat(catalogs.skills().collectList().block()).isEmpty();
+    }
+
+    @Test
+    void chatCatalogCarriesTheConfiguredDefaultModel() {
+        var model = model("deepseek/deepseek-flash", Map.of("chat", Map.of("features", List.of("reasoning"))));
+        when(entries.findActiveByKind(anyString(), any())).thenReturn(Flux.empty());
+        when(models.findAvailable()).thenReturn(Flux.just(model));
+        when(defaults.findByWorkspaceAndCapability("workspace-a", "chat"))
+                .thenReturn(Mono.just(new AiDefaultModel(
+                        UUID.randomUUID(), "workspace-a", "chat", model.id(), NOW, NOW)));
+        when(registryProvider.getIfAvailable()).thenReturn(null);
+
+        var chat = catalogs.chat("workspace-a").block();
+
+        assertThat(chat).isNotNull();
+        assertThat(chat.defaultModelId()).isEqualTo(model.id());
+        assertThat(chat.models()).extracting(item -> item.id()).containsExactly(model.id());
+        assertThat(chat.models().getFirst().supportsReasoning()).isTrue();
+    }
+
+    @Test
+    void chatCatalogFallsBackToThePlatformDefaultModel() {
+        var model = model("minimax/MiniMax-M3.1-Flash", Map.of("chat", Map.of()));
+        when(entries.findActiveByKind(anyString(), any())).thenReturn(Flux.empty());
+        when(models.findAvailable()).thenReturn(Flux.just(model));
+        when(defaults.findByWorkspaceAndCapability("workspace-a", "chat")).thenReturn(Mono.empty());
+        when(defaults.findByWorkspaceAndCapability("console", "chat"))
+                .thenReturn(Mono.just(new AiDefaultModel(
+                        UUID.randomUUID(), "console", "chat", model.id(), NOW, NOW)));
+        when(registryProvider.getIfAvailable()).thenReturn(null);
+
+        var chat = catalogs.chat("workspace-a").block();
+
+        assertThat(chat).isNotNull();
+        assertThat(chat.defaultModelId()).isEqualTo(model.id());
+    }
+
+    @Test
+    void creationCatalogCarriesThePlatformDefaultModelForEachMediaMode() {
+        when(entries.findActiveByKind(anyString(), any())).thenReturn(Flux.empty());
+        var image = model(
+                "minimax/MiniMax-H3-Image",
+                Map.of("image", Map.of()),
+                Map.of("mediaTypes", Map.of("image", Map.of("supportedModes", List.of("text")))));
+        when(models.findAvailable()).thenReturn(Flux.just(image));
+        when(defaults.findAllByWorkspace("workspace-a")).thenReturn(Flux.empty());
+        when(defaults.findAllByWorkspace("console"))
+                .thenReturn(Flux.just(new AiDefaultModel(
+                        UUID.randomUUID(), "console", "image", image.id(), NOW, NOW)));
+
+        var creation = catalogs.creation(GenerationTask.Operation.TEXT, "workspace-a").block();
+
+        assertThat(creation).isNotNull();
+        assertThat(creation.mediaModes()).hasSize(1);
+        assertThat(creation.mediaModes().getFirst().defaultModelId()).isEqualTo(image.id());
     }
 
     @Test
@@ -334,6 +404,7 @@ class AiCatalogsTest {
     @Test
     void excludesRetiredAndPlaceholderModelsFromEveryModelCatalog() {
         when(entries.findActiveByKind(anyString(), any())).thenReturn(Flux.empty());
+        when(defaults.findByWorkspaceAndCapability("workspace-a", "chat")).thenReturn(Mono.empty());
         var schema = Map.<String, Object>of(
                 "mediaTypes", Map.of("video", Map.of("supportedModes", List.of("text"))));
         var retired = model(
@@ -351,7 +422,7 @@ class AiCatalogsTest {
         assertThat(catalogs.creation(GenerationTask.Operation.TEXT).block().mediaModes())
                 .isEmpty();
         assertThat(catalogs.models().collectList().block()).isEmpty();
-        assertThat(catalogs.chat().block().models()).isEmpty();
+        assertThat(catalogs.chat("workspace-a").block().models()).isEmpty();
     }
 
     @Test
@@ -510,6 +581,65 @@ class AiCatalogsTest {
         var tools = catalogs.tools().collectList().block();
 
         assertThat(tools).extracting(AiToolDescriptor::key).containsExactly("enabled");
+    }
+
+    @Test
+    void disabledCapabilitiesAreAbsentFromEveryForwardCatalog() {
+        when(entries.findActiveByKind(anyString(), any())).thenReturn(Flux.empty());
+        when(defaults.findByWorkspaceAndCapability("workspace-a", "chat")).thenReturn(Mono.empty());
+        var model = model(
+                "multi",
+                Map.of(
+                        "chat", Map.of(),
+                        "video", Map.of(),
+                        "image", Map.of()),
+                Map.of(
+                        "mediaTypes",
+                        Map.of(
+                                "video", Map.of("supportedModes", List.of("text")),
+                                "image", Map.of("supportedModes", List.of("text")))));
+        when(models.findAvailable()).thenReturn(Flux.just(model));
+        when(capabilities.disabledKeys()).thenReturn(Mono.just(Set.of("video", "image")));
+
+        assertThat(catalogs.creation(GenerationTask.Operation.TEXT).block().mediaModes()).isEmpty();
+        assertThat(catalogs.chat("workspace-a").block().models())
+                .extracting(item -> item.id())
+                .containsExactly(model.id());
+        assertThat(catalogs.models().collectList().block())
+                .singleElement()
+                .satisfies(item -> assertThat(item.capabilities()).containsExactly("chat"));
+    }
+
+    @Test
+    void disabledChatCapabilityEmptiesTheConversationCatalog() {
+        when(entries.findActiveByKind(anyString(), any())).thenReturn(Flux.empty());
+        when(defaults.findByWorkspaceAndCapability("workspace-a", "chat"))
+                .thenReturn(Mono.just(new AiDefaultModel(
+                        UUID.randomUUID(), "workspace-a", "chat", UUID.randomUUID(), NOW, NOW)));
+        var model = model("chat-model", Map.of("chat", Map.of()));
+        when(models.findAvailable()).thenReturn(Flux.just(model));
+        when(capabilities.disabledKeys()).thenReturn(Mono.just(Set.of("chat")));
+
+        var chat = catalogs.chat("workspace-a").block();
+
+        assertThat(chat).isNotNull();
+        assertThat(chat.models()).isEmpty();
+        assertThat(chat.defaultModelId()).isNull();
+        assertThat(catalogs.models().collectList().block()).isEmpty();
+    }
+
+    @Test
+    void disabledRuntimeToolIsAbsentFromTheToolCatalog() {
+        var registry = new AiCapabilityRegistry() {
+            @Override
+            public Flux<AiToolDescriptor> tools() {
+                return Flux.just(new AiToolDescriptor("generate_media", "图片/视频生成", null, true));
+            }
+        };
+        when(registryProvider.getIfAvailable()).thenReturn(registry);
+        when(capabilities.disabledKeys()).thenReturn(Mono.just(Set.of("generate_media")));
+
+        assertThat(catalogs.tools().collectList().block()).isEmpty();
     }
 
     private static AiModel model(Map<String, Object> schema) {

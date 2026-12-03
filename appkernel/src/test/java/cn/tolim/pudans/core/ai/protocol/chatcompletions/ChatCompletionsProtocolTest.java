@@ -59,6 +59,29 @@ class ChatCompletionsProtocolTest {
                 .hasMessageContaining("类型");
     }
 
+    @Test
+    void appliesRequestTemperatureAndOutputLimit() {
+        var request = new AiChatProtocolRequest(
+                "custom",
+                "custom-model",
+                "secret",
+                "https://api.example.com/v1",
+                Map.of(),
+                30_000,
+                2_048,
+                Map.of(),
+                null,
+                false,
+                0.4);
+
+        var model = protocol.create(request);
+
+        var parameters = (dev.langchain4j.model.openai.OpenAiChatRequestParameters)
+                model.defaultRequestParameters();
+        assertThat(parameters.temperature()).isEqualTo(0.4);
+        assertThat(parameters.maxOutputTokens()).isEqualTo(2_048);
+    }
+
     private static AiChatProtocolRequest request(
             String provider, String model, Map<String, Object> bodyParams) {
         return new AiChatProtocolRequest(

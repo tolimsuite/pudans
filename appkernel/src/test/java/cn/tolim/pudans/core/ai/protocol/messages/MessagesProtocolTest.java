@@ -101,4 +101,26 @@ class MessagesProtocolTest {
                 .containsEntry("anthropic-beta", "files-api-2025-04-14")
                 .doesNotContainKeys("x-api-key", "anthropic-version", "Authorization");
     }
+
+    @Test
+    void appliesRequestTemperatureToTheAnthropicModel() {
+        var request = new AiChatProtocolRequest(
+                "custom",
+                "custom-model",
+                "secret",
+                "https://api.example.com",
+                Map.of(),
+                45_000,
+                2_048,
+                Map.of(),
+                null,
+                false,
+                0.35);
+
+        var model = new MessagesProtocol().create(request);
+
+        var parameters = (AnthropicChatRequestParameters) model.defaultRequestParameters();
+        assertThat(parameters.temperature()).isEqualTo(0.35);
+        assertThat(parameters.maxOutputTokens()).isEqualTo(2_048);
+    }
 }

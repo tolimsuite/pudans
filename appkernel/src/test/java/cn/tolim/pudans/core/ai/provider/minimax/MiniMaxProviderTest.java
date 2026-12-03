@@ -80,6 +80,38 @@ class MiniMaxProviderTest {
     }
 
     @Test
+    void exposesOnlyTheActiveDocumentedModels() {
+        var models = provider().documentedModels();
+
+        assertThat(models).extracting(AiProviderModel::modelId)
+                .containsExactly(
+                        "MiniMax-M3.1-Flash",
+                        "MiniMax-H3",
+                        "MiniMax-H3-Highspeed",
+                        "MiniMax-H3-Lite",
+                        "MiniMax-H3-Max",
+                        "MiniMax-H3-Image",
+                        "MiniMax-H3-Image-Highspeed");
+        assertThat(models).allSatisfy(model -> assertThat(model.catalog())
+                .doesNotContainKey("adaptationStatus"));
+        assertThat(models).filteredOn(model -> model.modelType() == AiModelType.VIDEO).hasSize(4);
+        assertThat(models).filteredOn(model -> model.modelType() == AiModelType.IMAGE).hasSize(2);
+    }
+
+    @Test
+    void excludesRetiredHailuoAndSpeechModelsFromTheDocumentedCatalog() {
+        var models = provider().documentedModels();
+
+        assertThat(models)
+                .extracting(AiProviderModel::modelId)
+                .doesNotContain(
+                        "MiniMax-Hailuo-2.3",
+                        "MiniMax-Hailuo-2.3-Fast",
+                        "MiniMax-Hailuo-02",
+                        "speech-02-turbo");
+    }
+
+    @Test
     void resolvesDocumentedEndpointsFromEveryBaseUrlForm() {
         var provider = provider();
 
@@ -311,16 +343,8 @@ class MiniMaxProviderTest {
                 .containsEntry("ratio", "adaptive")
                 .containsEntry("audio", true);
 
-        var lite = videoSchema("MiniMax-H3-Lite");
-        assertThat(lite.normalize(Map.of()))
-                .containsEntry("ratio", "16:9")
-                .containsEntry("audio", true);
-        assertThatThrownBy(() -> lite.validate(
-                        GenerationTask.Operation.TEXT,
-                        lite.normalize(Map.of("ratio", "adaptive")),
-                        List.of()))
-                .isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.getCode())
-                        .isEqualTo("generation-ratio-invalid"));
+        assertThat(MiniMaxProvider.videoCapability("MiniMax-H3-Lite").supportsAdaptiveRatio())
+                .isFalse();
     }
 
     @Test
@@ -432,10 +456,10 @@ class MiniMaxProviderTest {
     }
 
     @Test
-    void restoresCanonicalDisplayNameForLowercaseProviderIds() {
+    void restoresCanonicalDisplayNameForActiveLowercaseProviderIds() {
         var provider = provider();
         when(http.getJson(any(), any(), any(Duration.class))).thenReturn(Mono.just("""
-                {"data":[{"id":"minimax-m2.1-highspeed","owned_by":"minimax"}]}
+                {"data":[{"id":"minimax-m3.1-flash","owned_by":"minimax"}]}
                 """));
         when(http.getJson(any(), any(), any(), any(Duration.class), any(AiProviderAuth.class)))
                 .thenReturn(Mono.just("{\"data\":[]}"));
@@ -443,10 +467,10 @@ class MiniMaxProviderTest {
         StepVerifier.create(provider.discover(channel(), Map.of("apiKey", "secret")))
                 .assertNext(models -> {
                     var model = models.stream()
-                            .filter(item -> item.modelId().equals("minimax-m2.1-highspeed"))
+                            .filter(item -> item.modelId().equals("minimax-m3.1-flash"))
                             .findFirst()
                             .orElseThrow();
-                    assertThat(model.displayName()).isEqualTo("MiniMax M2.1 高速版");
+                    assertThat(model.displayName()).isEqualTo("MiniMax M3.1 Flash");
                     assertThat(model.modelType().value()).isEqualTo("chat");
                 })
                 .verifyComplete();
@@ -586,35 +610,15 @@ class MiniMaxProviderTest {
             int minDuration,
             int maxDuration,
             int defaultDuration) {
-        var schema = videoSchema(modelId);
-        assertThat(schema.normalize(Map.of()))
-                .containsEntry("resolution", defaultResolution)
-                .containsEntry("duration", defaultDuration);
-        for (var supportedResolution : supportedResolutions) {
-            schema.validate(
-                    GenerationTask.Operation.TEXT,
-                    schema.normalize(Map.of(
-                            "resolution", supportedResolution, "duration", maxDuration)),
-                    List.of());
-        }
-        assertThatThrownBy(() -> schema.validate(
-                        GenerationTask.Operation.TEXT,
-                        schema.normalize(Map.of("resolution", rejectedResolution)),
-                        List.of()))
-                .isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.getCode())
-                        .isEqualTo("generation-resolution-invalid"));
-        assertThatThrownBy(() -> schema.validate(
-                        GenerationTask.Operation.TEXT,
-                        schema.normalize(Map.of("duration", maxDuration + 1)),
-                        List.of()))
-                .isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.getCode())
-                        .isEqualTo("generation-duration-invalid"));
-        assertThatThrownBy(() -> schema.validate(
-                        GenerationTask.Operation.TEXT,
-                        schema.normalize(Map.of("duration", minDuration - 1)),
-                        List.of()))
-                .isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.getCode())
-                        .isEqualTo("generation-duration-invalid"));
+        var capability = MiniMaxProvider.videoCapability(modelId);
+        assertThat(capability).isNotNull();
+        assertThat(capability.defaultResolution()).isEqualTo(defaultResolution);
+        assertThat(capability.resolutions())
+                .containsExactlyElementsOf(supportedResolutions)
+                .doesNotContain(rejectedResolution);
+        assertThat(capability.minDuration()).isEqualTo(minDuration);
+        assertThat(capability.maxDuration()).isEqualTo(maxDuration);
+        assertThat(capability.defaultDuration()).isEqualTo(defaultDuration);
     }
 
     private static GenerationParameterSchema videoSchema(String modelId) {

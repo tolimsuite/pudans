@@ -23,4 +23,5 @@ export interface AiModelCatalogItem {
     'logicalName'?: string;
     'maxOutputTokens'?: number;
     'parameterSchema'?: { [key: string]: object; };
+    'supportsReasoning'?: boolean;
 }

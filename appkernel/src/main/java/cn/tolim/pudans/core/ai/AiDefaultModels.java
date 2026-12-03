@@ -63,27 +63,24 @@ public class AiDefaultModels {
                                             "ai-model-unavailable",
                                             "默认模型没有可用渠道。")));
                 })
-                .then(defaults.findByWorkspaceAndCapability(workspace, normalizedCapability))
-                .flatMap(existing -> {
-                    var updated = new AiDefaultModel(
-                            existing.id(),
-                            existing.workspaceId(),
-                            existing.capability(),
-                            request.modelId(),
-                            existing.createdAt(),
-                            Instant.now(clock));
-                    return defaults.update(updated);
-                })
+                .flatMap(model -> save(workspace, normalizedCapability, request.modelId()));
+    }
+
+    // 保存当前工作区并同步该能力下已有的其他工作区，避免前后台默认模型分叉。
+    private Mono<AiDefaultModel> save(String workspace, String capability, UUID modelId) {
+        return defaults
+                .findByWorkspaceAndCapability(workspace, capability)
                 .switchIfEmpty(Mono.defer(() -> {
                     var now = Instant.now(clock);
-                    return defaults.insert(new AiDefaultModel(
-                            UUID.randomUUID(),
-                            workspace,
-                            normalizedCapability,
-                            request.modelId(),
-                            now,
-                            now));
-                }));
+                    return defaults.insert(
+                            new AiDefaultModel(UUID.randomUUID(), workspace, capability, modelId, now, now));
+                }))
+                .flatMap(existing -> {
+                    var now = Instant.now(clock);
+                    return defaults
+                            .updateByCapability(capability, modelId, now)
+                            .then(defaults.findByWorkspaceAndCapability(workspace, capability));
+                });
     }
 
     private static String requireWorkspace(String workspaceId) {

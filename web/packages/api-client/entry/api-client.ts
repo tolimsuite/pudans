@@ -55,6 +55,7 @@ import {
 
 const defaultAxiosInstance = axios.create({
     baseURL: "",
+    timeout: 30_000,
     withCredentials: true,
     paramsSerializer: (params) => QueryString.stringify(params, { arrayFormat: "repeat" }),
 });

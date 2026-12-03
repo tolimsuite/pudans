@@ -12,4 +12,5 @@ public record AiModelCatalogItem(
         List<String> capabilities,
         Integer contextWindow,
         Integer maxOutputTokens,
-        Map<String, Object> parameterSchema) {}
+        Map<String, Object> parameterSchema,
+        boolean supportsReasoning) {}
