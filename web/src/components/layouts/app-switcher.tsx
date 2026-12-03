@@ -9,7 +9,7 @@ import { Button, Dropdown, type DropdownOption } from "tdesign-react";
 import { MenuIcon } from "@/components/ui";
 import { useNavigationQuery } from "@/composables/useDynamicMenu";
 import { CONSOLE_WORKSPACE_KEY, workspaceBasePath, workspaceKey } from "@/composables/workspace-navigation";
-import { useUserRole } from "@/stores/_auth";
+import { useEffectiveUserRole } from "@/hooks/utils/use-effective-user-role";
 
 const WORKSPACE_PATH_PREFIX = "/workspace/";
 
@@ -49,7 +49,7 @@ export function AppSwitcher() {
     const router = useRouter();
     const pathname = usePathname();
     const navigationQuery = useNavigationQuery();
-    const { userRole } = useUserRole();
+    const { userRole } = useEffectiveUserRole();
     const activePath = activeWorkspacePath(pathname);
     const workspaces = (navigationQuery.data?.workspaces ?? []).filter(
         (workspace) => userRole === "admin" || workspaceKey(workspace) !== CONSOLE_WORKSPACE_KEY,

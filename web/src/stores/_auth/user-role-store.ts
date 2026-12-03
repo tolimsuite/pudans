@@ -17,6 +17,8 @@ export function setUserRole(userRole: UserRole): void {
     userRoleStore.setState((state) => ({ ...state, roleInitialized: true, userRole }));
 }
 
-export function initializeUserRole(userRole: UserRole): void {
-    userRoleStore.setState((state) => (state.roleInitialized ? state : { ...state, roleInitialized: true, userRole }));
+export function syncUserRole(userRole: UserRole): void {
+    userRoleStore.setState((state) =>
+        state.roleInitialized && state.userRole === userRole ? state : { ...state, roleInitialized: true, userRole },
+    );
 }

@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -22,8 +23,10 @@ import org.springframework.core.io.buffer.DefaultDataBufferFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.ReactiveSecurityContextHolder;
 import org.springframework.test.web.reactive.server.WebTestClient;
+import cn.tolim.pudans.core.rbac.BuiltinEntities;
 import cn.tolim.pudans.contract.storage.StorageFile;
 import cn.tolim.pudans.contract.storage.StorageFileState;
 import cn.tolim.pudans.extension.contract.Metadata;
@@ -35,6 +38,7 @@ import cn.tolim.pudans.core.storage.driver.StorageReadResult;
 import cn.tolim.pudans.core.storage.driver.StorageSourceOptions;
 import cn.tolim.pudans.core.storage.upload.StorageUploadRequest;
 import cn.tolim.pudans.core.storage.upload.UploadTicket;
+import cn.tolim.pudans.security.authorization.AuthorityUtils;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
@@ -44,17 +48,14 @@ class StorageTransferEndpointTest {
     @Mock
     StorageTransfer storageTransfer;
 
+    private StorageTransferEndpoint endpoint;
+
     private WebTestClient client;
 
     @BeforeEach
     void setUp() {
-        var endpoint = new StorageTransferEndpoint(storageTransfer);
-        client = WebTestClient.bindToRouterFunction(endpoint.endpoint())
-                .webFilter((exchange, chain) -> chain.filter(exchange)
-                        .contextWrite(ReactiveSecurityContextHolder.withAuthentication(
-                                UsernamePasswordAuthenticationToken.authenticated(
-                                        "alice", "n/a", List.of()))))
-                .build();
+        endpoint = new StorageTransferEndpoint(storageTransfer);
+        client = authenticatedClient("alice");
     }
 
     @Test
@@ -91,6 +92,7 @@ class StorageTransferEndpointTest {
 
     @Test
     void issuesAnUploadToken() {
+        when(storageTransfer.getFile("file-1")).thenReturn(Mono.just(file()));
         when(storageTransfer.issueUploadToken("file-1")).thenReturn(Mono.just("new-token"));
 
         client.post()
@@ -101,6 +103,64 @@ class StorageTransferEndpointTest {
                 .expectBody()
                 .jsonPath("$.token")
                 .isEqualTo("new-token");
+    }
+
+    @Test
+    void rejectsAnUploadTokenForAnotherUser() {
+        when(storageTransfer.getFile("file-1")).thenReturn(Mono.just(file("bob")));
+
+        client.post()
+                .uri("/storagefiles/file-1/upload/token")
+                .exchange()
+                .expectStatus()
+                .isForbidden();
+
+        verify(storageTransfer, never()).issueUploadToken("file-1");
+    }
+
+    @Test
+    void allowsSystemAdminToIssueAnUploadToken() {
+        when(storageTransfer.getFile("file-1")).thenReturn(Mono.just(file("bob")));
+        when(storageTransfer.issueUploadToken("file-1")).thenReturn(Mono.just("new-token"));
+
+        authenticatedClient("admin", BuiltinEntities.SYSTEM_ADMIN_ROLE)
+                .post()
+                .uri("/storagefiles/file-1/upload/token")
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .jsonPath("$.token")
+                .isEqualTo("new-token");
+    }
+
+    @Test
+    void allowsSuperRoleToIssueAnUploadToken() {
+        when(storageTransfer.getFile("file-1")).thenReturn(Mono.just(file("bob")));
+        when(storageTransfer.issueUploadToken("file-1")).thenReturn(Mono.just("new-token"));
+
+        authenticatedClient("admin", AuthorityUtils.SUPER_ROLE_NAME)
+                .post()
+                .uri("/storagefiles/file-1/upload/token")
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .jsonPath("$.token")
+                .isEqualTo("new-token");
+    }
+
+    @Test
+    void requiresAuthenticationForAnUploadToken() {
+        WebTestClient.bindToRouterFunction(endpoint.endpoint())
+                .build()
+                .post()
+                .uri("/storagefiles/file-1/upload/token")
+                .exchange()
+                .expectStatus()
+                .isUnauthorized();
+
+        verify(storageTransfer, never()).getFile("file-1");
     }
 
     @Test
@@ -180,6 +240,10 @@ class StorageTransferEndpointTest {
     }
 
     private static StorageFile file() {
+        return file("alice");
+    }
+
+    private static StorageFile file(String owner) {
         var file = new StorageFile();
         var metadata = new Metadata();
         metadata.setName("file-1");
@@ -191,6 +255,19 @@ class StorageTransferEndpointTest {
         spec.setContentType("text/plain");
         spec.setSize(4);
         spec.setState(StorageFileState.ACTIVE);
+        spec.setOwner(owner);
         return file;
+    }
+
+    private WebTestClient authenticatedClient(String username, String... roles) {
+        var authorities = Arrays.stream(roles)
+                .map(role -> new SimpleGrantedAuthority("ROLE_" + role))
+                .toList();
+        var authentication =
+                UsernamePasswordAuthenticationToken.authenticated(username, "n/a", authorities);
+        return WebTestClient.bindToRouterFunction(endpoint.endpoint())
+                .webFilter((exchange, chain) -> chain.filter(exchange)
+                        .contextWrite(ReactiveSecurityContextHolder.withAuthentication(authentication)))
+                .build();
     }
 }

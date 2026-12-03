@@ -65,6 +65,22 @@ class UiPermissionsTest {
     }
 
     @Test
+    void superRoleIsAdministrator() {
+        when(userRoles.list("root")).thenReturn(Flux.just(AuthorityUtils.SUPER_ROLE_NAME));
+
+        StepVerifier.create(service.isAdministrator("root")).expectNext(true).verifyComplete();
+    }
+
+    @Test
+    void ordinaryAndRolelessUsersAreNotAdministrators() {
+        when(userRoles.list("alice")).thenReturn(Flux.just("role-a"));
+        when(userRoles.list("anonymous")).thenReturn(Flux.empty());
+
+        StepVerifier.create(service.isAdministrator("alice")).expectNext(false).verifyComplete();
+        StepVerifier.create(service.isAdministrator("anonymous")).expectNext(false).verifyComplete();
+    }
+
+    @Test
     void permissionsAreAggregatedAndDeduplicatedAcrossRoles() {
         when(userRoles.list("alice"))
                 .thenReturn(Flux.just("role-a", "role-b"));

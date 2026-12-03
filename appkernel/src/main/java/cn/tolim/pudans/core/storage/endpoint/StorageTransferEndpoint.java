@@ -13,6 +13,7 @@ import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.ReactiveSecurityContextHolder;
 import org.springframework.security.core.context.SecurityContext;
@@ -26,6 +27,7 @@ import org.springframework.web.reactive.function.server.ServerResponse;
 import org.springframework.web.server.ServerWebInputException;
 import cn.tolim.pudans.extension.contract.endpoint.CustomEndpoint;
 import cn.tolim.pudans.contract.storage.StorageFile;
+import cn.tolim.pudans.core.rbac.BuiltinEntities;
 import cn.tolim.pudans.core.storage.StorageTransfer;
 import cn.tolim.pudans.core.storage.driver.ByteRange;
 import cn.tolim.pudans.core.storage.driver.MultipartStorageDriver.UploadedPart;
@@ -35,6 +37,7 @@ import cn.tolim.pudans.core.storage.upload.StorageUploadRequest;
 import cn.tolim.pudans.core.storage.upload.UploadStatus;
 import cn.tolim.pudans.core.storage.upload.UploadTicket;
 import cn.tolim.pudans.infra.exception.ApiException;
+import cn.tolim.pudans.security.authorization.AuthorityUtils;
 import reactor.core.publisher.Mono;
 
 @Component
@@ -133,14 +136,10 @@ public class StorageTransferEndpoint implements CustomEndpoint {
 
     // 上传归属必须来自当前登录用户，不能由请求体指定
     private Mono<ServerResponse> initiateUpload(ServerRequest request) {
-        return ReactiveSecurityContextHolder.getContext()
-                .mapNotNull(SecurityContext::getAuthentication)
-                .map(Authentication::getName)
-                .switchIfEmpty(Mono.error(new ApiException(
-                        HttpStatus.UNAUTHORIZED, "storage-owner-required", "需要身份认证。")))
-                .flatMap(owner -> request.bodyToMono(StorageUploadRequest.class)
+        return currentAuthentication()
+                .flatMap(authentication -> request.bodyToMono(StorageUploadRequest.class)
                         .switchIfEmpty(Mono.error(new ServerWebInputException("请求体不能为空。")))
-                        .map(body -> withOwner(body, owner)))
+                        .map(body -> withOwner(body, authentication.getName())))
                 .flatMap(storageTransfer::initiateUpload)
                 .flatMap(ticket -> ServerResponse.ok().bodyValue(ticket));
     }
@@ -162,8 +161,15 @@ public class StorageTransferEndpoint implements CustomEndpoint {
     // 为上传会话续签上传令牌。
     private Mono<ServerResponse> uploadToken(ServerRequest request) {
         var name = request.pathVariable("name");
-        return storageTransfer
-                .issueUploadToken(name)
+        return currentAuthentication()
+                .flatMap(authentication -> storageTransfer
+                        .getFile(name)
+                        .switchIfEmpty(Mono.error(new ApiException(
+                                HttpStatus.NOT_FOUND, "storage-file-not-found", "存储文件不存在。")))
+                        .flatMap(file -> canAccess(file, authentication)
+                                ? storageTransfer.issueUploadToken(name)
+                                : Mono.error(new ApiException(
+                                        HttpStatus.FORBIDDEN, "storage-file-forbidden", "无权访问该文件。"))))
                 .flatMap(token -> ServerResponse.ok().bodyValue(Map.of("token", token)));
     }
 
@@ -243,6 +249,22 @@ public class StorageTransferEndpoint implements CustomEndpoint {
         } catch (IllegalArgumentException e) {
             return MediaType.APPLICATION_OCTET_STREAM;
         }
+    }
+
+    private static Mono<Authentication> currentAuthentication() {
+        return ReactiveSecurityContextHolder.getContext()
+                .mapNotNull(SecurityContext::getAuthentication)
+                .filter(Authentication::isAuthenticated)
+                .filter(authentication -> !(authentication instanceof AnonymousAuthenticationToken))
+                .switchIfEmpty(Mono.error(new ApiException(
+                        HttpStatus.UNAUTHORIZED, "storage-owner-required", "需要身份认证。")));
+    }
+
+    private static boolean canAccess(StorageFile file, Authentication authentication) {
+        var roles = AuthorityUtils.authoritiesToRoles(authentication.getAuthorities());
+        return authentication.getName().equals(file.getSpec().getOwner())
+                || roles.contains(AuthorityUtils.SUPER_ROLE_NAME)
+                || roles.contains(BuiltinEntities.SYSTEM_ADMIN_ROLE);
     }
 
     // 解析单段 Range 头，无法解析时按完整响应处理。
