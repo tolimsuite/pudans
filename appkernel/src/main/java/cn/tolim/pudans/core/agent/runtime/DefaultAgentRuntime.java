@@ -4,8 +4,12 @@ import cn.tolim.pudans.contract.ai.AiModel;
 import cn.tolim.pudans.core.agent.memory.AgentMemoryContext;
 import cn.tolim.pudans.core.agent.tool.AgentToolContext;
 import cn.tolim.pudans.core.agent.tool.GenerateMediaTool;
+import cn.tolim.pudans.core.agent.tool.WebTools;
+import cn.tolim.pudans.core.ai.AiSupport;
+import cn.tolim.pudans.core.ai.catalog.AiCapabilities;
 import cn.tolim.pudans.core.ai.quota.AiPricing;
 import cn.tolim.pudans.core.ai.quota.AiQuotas;
+import cn.tolim.pudans.core.ai.quota.AiUsageRecords;
 import cn.tolim.pudans.core.ai.usage.AiUsage;
 import cn.tolim.pudans.infra.contract.utils.JsonUtils;
 import cn.tolim.pudans.infra.exception.ApiException;
@@ -15,12 +19,14 @@ import cn.tolim.pudans.infra.r2dbc.agent.AgentMessageEntity;
 import cn.tolim.pudans.infra.r2dbc.agent.AgentMessageRepository;
 import cn.tolim.pudans.infra.r2dbc.agent.AgentRunEntity;
 import cn.tolim.pudans.infra.r2dbc.agent.AgentRunRepository;
+import cn.tolim.pudans.infra.r2dbc.agent.AgentRuntimeStore;
 import cn.tolim.pudans.infra.r2dbc.agent.AgentToolCallEntity;
 import cn.tolim.pudans.infra.r2dbc.agent.AgentToolCallRepository;
 import cn.tolim.pudans.infra.utils.Digests;
 import cn.tolim.pudans.infra.utils.RequestIdentity;
 import com.fasterxml.jackson.core.type.TypeReference;
 import dev.langchain4j.agent.tool.ToolExecutionRequest;
+import dev.langchain4j.agent.tool.ToolSpecification;
 import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.ChatMessage;
 import dev.langchain4j.data.message.ToolExecutionResultMessage;
@@ -41,6 +47,7 @@ import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -51,9 +58,11 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import reactor.adapter.JdkFlowAdapter;
@@ -86,18 +95,24 @@ public class DefaultAgentRuntime implements AgentRuntime {
 
     private static final int MAX_ITERATIONS = 10;
 
-    private static final int DEFAULT_OUTPUT_RESERVE_TOKENS = 1024;
+    private static final int HISTORY_MESSAGE_LIMIT = 20;
 
     private static final int DEFAULT_STREAM_TIMEOUT_MS = 60_000;
 
     private static final String SYSTEM_PROMPT =
-            "你是 Pudans 工作区助手。调用 generate_media 时必须使用真实模型并返回真实任务标识，不得伪造生成结果。";
+            "你是 Pudans 工作区助手。可用工具以本轮请求中的工具定义为准；"
+                    + "调用 web_search、web_fetch 时必须返回真实检索与抓取结果，"
+                    + "调用 generate_media 时必须使用真实模型并返回真实任务标识，不得伪造任何工具结果。";
 
     private static final TypeReference<Map<String, Object>> OBJECT_TYPE = new TypeReference<>() {};
 
     private final AgentModelRouteResolver routes;
 
     private final GenerateMediaTool mediaTool;
+
+    private final WebTools webTools;
+
+    private final AiCapabilities capabilities;
 
     private final AgentRunEvents events;
 
@@ -116,6 +131,10 @@ public class DefaultAgentRuntime implements AgentRuntime {
     private final AgentChatModelFactory modelFactory;
 
     private final AgentMemoryContext memoryContext;
+
+    private final AgentRuntimeStore records;
+
+    private final AiUsageRecords usageRecords;
 
     private final Map<UUID, ActiveExecution> activeRuns = new ConcurrentHashMap<>();
 
@@ -221,15 +240,22 @@ public class DefaultAgentRuntime implements AgentRuntime {
     private Mono<ActiveExecution> prepare(AgentRunContext context) {
         return routes.resolve(context.workspaceId(), context.modelId()).flatMap(route -> memoryContext
                 .recall(context.ownerId(), context.workspaceId(), context.prompt())
-                .flatMap(remembered -> {
-                    var model = modelFactory.create(route, context.reasoning());
-                    return reserve(context, route.model())
+                .flatMap(remembered -> history(context).flatMap(history -> {
+                    var outputTokens = context.effectiveMaxOutputTokens(route.model().maxOutputTokens());
+                    var model = modelFactory.create(
+                            route, context.reasoning(), context.temperature(), outputTokens);
+                    return reserve(context, route.model(), outputTokens)
                             .flatMap(reservation -> markStarted(context, reservation.id())
                                     .onErrorResume(error -> releaseReservation(reservation.id())
                                             .then(Mono.error(error)))
                                     .thenReturn(active(
-                                            context, route, remembered, reservation, model)));
-                }));
+                                            context,
+                                            route,
+                                            remembered,
+                                            reservation,
+                                            model,
+                                            history)));
+                })));
     }
 
     // 组装单次运行的可变状态，后续所有回调共享同一实例。
@@ -238,7 +264,8 @@ public class DefaultAgentRuntime implements AgentRuntime {
             AgentModelRoute route,
             String rememberedContext,
             ReservedQuota reservation,
-            StreamingChatModel model) {
+            StreamingChatModel model,
+            List<ChatMessage> history) {
         var toolContext = new AgentToolContext(
                 context.runId(),
                 context.sessionId(),
@@ -248,18 +275,53 @@ public class DefaultAgentRuntime implements AgentRuntime {
         var active = new ActiveExecution(
                 context, route, model, toolContext, reservation.id(), reservation.credits());
         active.messages.add(
-                dev.langchain4j.data.message.SystemMessage.from(systemPrompt(rememberedContext)));
+                dev.langchain4j.data.message.SystemMessage.from(
+                        systemPrompt(rememberedContext, route)));
+        active.messages.addAll(history);
         active.messages.add(UserMessage.from(context.prompt()));
         return active;
     }
 
-    private Mono<ReservedQuota> reserve(AgentRunContext context, AiModel model) {
+    // 按时间顺序加载当前会话的历史消息，当前运行的用户消息单独追加。
+    private Mono<List<ChatMessage>> history(AgentRunContext context) {
+        return messages
+                .findBySessionIdOrderByCreatedAtDesc(
+                        context.sessionId(), PageRequest.of(0, HISTORY_MESSAGE_LIMIT + 1))
+                .filter(message -> !context.runId().equals(message.getRunId()))
+                .flatMap(message -> {
+                    var history = historyMessage(message);
+                    return history == null ? Flux.empty() : Flux.just(history);
+                })
+                .take(HISTORY_MESSAGE_LIMIT)
+                .collectList()
+                .map(items -> {
+                    var ordered = new ArrayList<>(items);
+                    Collections.reverse(ordered);
+                    return List.<ChatMessage>copyOf(ordered);
+                });
+    }
+
+    // 历史记录只回放真实文本，跳过工具调用等无法还原为聊天消息的内容。
+    private ChatMessage historyMessage(AgentMessageEntity message) {
+        var content = message.toContract().content();
+        var value = content == null ? null : content.get("text");
+        if (!(value instanceof String text) || !StringUtils.hasText(text)) {
+            return null;
+        }
+        if ("user".equals(message.getRole())) {
+            return UserMessage.from(text);
+        }
+        if ("assistant".equals(message.getRole())) {
+            return AiMessage.from(text);
+        }
+        return null;
+    }
+
+    private Mono<ReservedQuota> reserve(AgentRunContext context, AiModel model, int outputTokens) {
         var inputTokens = BigDecimal.valueOf(
                 Math.max(1L, (context.prompt().length() + 3L) / 4L));
-        var outputTokens = BigDecimal.valueOf(model.maxOutputTokens() == null
-                ? DEFAULT_OUTPUT_RESERVE_TOKENS
-                : Math.max(1, model.maxOutputTokens()));
-        var usage = new AiPricing.TokenUsage(inputTokens, BigDecimal.ZERO, outputTokens);
+        var usage = new AiPricing.TokenUsage(
+                inputTokens, BigDecimal.ZERO, BigDecimal.valueOf(Math.max(1, outputTokens)));
         return pricing
                 .quoteTokens(model.id(), usage, now().toInstant())
                 .flatMap(quote -> quotas.reserve(
@@ -296,7 +358,7 @@ public class DefaultAgentRuntime implements AgentRuntime {
             run.setStatus(RUNNING);
             run.setStartedAt(now());
             run.setQuotaReservationId(quotaReservationId);
-            return runs.save(run).then();
+            return records.updateRun(run).then();
         });
     }
 
@@ -360,25 +422,41 @@ public class DefaultAgentRuntime implements AgentRuntime {
     }
 
     private Mono<Void> stream(ActiveExecution active, ReplyState reply) {
-        var request = ChatRequest.builder()
-                .messages(List.copyOf(active.messages))
-                .toolSpecifications(mediaTool.specification())
-                .build();
-        var timeoutMs = active.route.channel().timeoutMs();
-        var effectiveTimeout = timeoutMs == null || timeoutMs <= 0
-                ? DEFAULT_STREAM_TIMEOUT_MS
-                : timeoutMs;
-        return JdkFlowAdapter.flowPublisherToFlux(active.model.chat(request))
-                .timeout(Duration.ofMillis(effectiveTimeout))
-                .onErrorMap(
-                        TimeoutException.class,
-                        error -> new ApiException(
-                                HttpStatus.GATEWAY_TIMEOUT,
-                                "agent-stream-timeout",
-                                "模型事件流超时。",
-                                error))
-                .concatMap(event -> handle(active, reply, event))
-                .then();
+        return Mono.zip(
+                        capabilities.isEnabled(GenerateMediaTool.NAME),
+                        capabilities.isEnabled(WebTools.SEARCH),
+                        capabilities.isEnabled(WebTools.FETCH))
+                .flatMap(enabled -> {
+            var tools = new ArrayList<ToolSpecification>();
+            if (enabled.getT1()) {
+                tools.add(mediaTool.specification());
+            }
+            if (enabled.getT2()) {
+                tools.add(webTools.searchSpecification());
+            }
+            if (enabled.getT3()) {
+                tools.add(webTools.fetchSpecification());
+            }
+            var builder = ChatRequest.builder().messages(List.copyOf(active.messages));
+            if (!tools.isEmpty()) {
+                builder.toolSpecifications(tools);
+            }
+            var timeoutMs = active.route.channel().timeoutMs();
+            var effectiveTimeout = timeoutMs == null || timeoutMs <= 0
+                    ? DEFAULT_STREAM_TIMEOUT_MS
+                    : timeoutMs;
+            return JdkFlowAdapter.flowPublisherToFlux(active.model.chat(builder.build()))
+                    .timeout(Duration.ofMillis(effectiveTimeout))
+                    .onErrorMap(
+                            TimeoutException.class,
+                            error -> new ApiException(
+                                    HttpStatus.GATEWAY_TIMEOUT,
+                                    "agent-stream-timeout",
+                                    "模型事件流超时。",
+                                    error))
+                    .concatMap(event -> handle(active, reply, event))
+                    .then();
+        });
     }
 
     private Mono<Void> handle(
@@ -525,8 +603,7 @@ public class DefaultAgentRuntime implements AgentRuntime {
 
     private Mono<Void> executeApproved(ActiveExecution active, PendingApproval pending) {
         var request = pending.toolCall();
-        return mediaTool
-                .execute(active.toolContext, arguments(request.arguments()))
+        return executeTool(active, request)
                 .map(JsonUtils::objectToJson)
                 .map(text -> new ToolOutcome(text, "succeeded", false))
                 .onErrorResume(error -> {
@@ -556,6 +633,34 @@ public class DefaultAgentRuntime implements AgentRuntime {
                 });
     }
 
+    // 按工具名分发到真实实现，能力停用时拒绝执行。
+    private Mono<Map<String, Object>> executeTool(
+            ActiveExecution active, ToolExecutionRequest request) {
+        var toolArguments = arguments(request.arguments());
+        return switch (request.name()) {
+            case GenerateMediaTool.NAME -> executeEnabled(
+                    GenerateMediaTool.NAME,
+                    () -> mediaTool.execute(active.toolContext, toolArguments));
+            case WebTools.SEARCH -> executeEnabled(
+                    WebTools.SEARCH, () -> webTools.search(active.toolContext, toolArguments));
+            case WebTools.FETCH -> executeEnabled(
+                    WebTools.FETCH, () -> webTools.fetch(active.toolContext, toolArguments));
+            default -> Mono.error(new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "agent-tool-unknown",
+                    "未知的 Agent 工具：" + request.name() + "。"));
+        };
+    }
+
+    private <T> Mono<T> executeEnabled(String toolName, Supplier<Mono<T>> execution) {
+        return capabilities.isEnabled(toolName).flatMap(enabled -> enabled
+                ? execution.get()
+                : Mono.error(new ApiException(
+                        HttpStatus.CONFLICT,
+                        "ai-capability-disabled",
+                        "当前能力已停用，无法执行 " + toolName + " 工具。")));
+    }
+
     private Mono<Void> deny(ActiveExecution active, PendingApproval pending) {
         var request = pending.toolCall();
         active.messages.add(ToolExecutionResultMessage.builder()
@@ -576,10 +681,23 @@ public class DefaultAgentRuntime implements AgentRuntime {
                                 "state", "denied")));
     }
 
-    private static String systemPrompt(String rememberedContext) {
+    // 把真实路由身份写入系统提示，避免模型自称其他厂商。
+    private static String systemPrompt(String rememberedContext, AgentModelRoute route) {
+        var model = route.model();
+        var displayName = StringUtils.hasText(model.displayName())
+                ? model.displayName()
+                : model.id().toString();
+        var logicalName = StringUtils.hasText(model.logicalName())
+                ? model.logicalName()
+                : displayName;
+        var identity = "当前由模型「" + displayName + "」（逻辑标识 " + logicalName
+                + "，渠道 " + route.channel().provider() + "）提供服务。"
+                + "当用户询问你的身份或底层模型时，必须如实回答上述模型信息，"
+                + "不得声称自己是 Claude、Anthropic、OpenAI、ChatGPT 或其他厂商的模型。";
+        var prompt = SYSTEM_PROMPT + "\n" + identity;
         return StringUtils.hasText(rememberedContext)
-                ? SYSTEM_PROMPT + "\n\n" + rememberedContext
-                : SYSTEM_PROMPT;
+                ? prompt + "\n\n" + rememberedContext
+                : prompt;
     }
 
     private void recordMemory(ActiveExecution active, String assistantText) {
@@ -614,8 +732,8 @@ public class DefaultAgentRuntime implements AgentRuntime {
                     body.put("toolCall", toolCall(request));
                     approval.setRequestJson(JsonUtils.objectToJson(body));
                     approval.setExpiresAt(now().plus(APPROVAL_TTL));
-                    return approvals
-                            .save(approval)
+                    return records
+                            .insertApproval(approval)
                             .map(saved -> new PendingApproval(
                                     saved.getId(), saved.getExpiresAt(), replyId, request));
                 }));
@@ -624,7 +742,7 @@ public class DefaultAgentRuntime implements AgentRuntime {
     private Mono<Void> markWaiting(ActiveExecution active) {
         return requireRun(active.context.runId()).flatMap(run -> {
             run.setStatus(WAITING_APPROVAL);
-            return runs.save(run).then();
+            return records.updateRun(run).then();
         });
     }
 
@@ -639,7 +757,7 @@ public class DefaultAgentRuntime implements AgentRuntime {
             run.setStatus(RUNNING);
             run.setErrorCode(null);
             run.setErrorMessage(null);
-            return runs.save(run).then();
+            return records.updateRun(run).then();
         });
     }
 
@@ -650,7 +768,7 @@ public class DefaultAgentRuntime implements AgentRuntime {
         return requireRun(active.context.runId())
                 .flatMap(run -> {
                     run.setProviderRequestSent(true);
-                    return runs.save(run);
+                    return records.updateRun(run);
                 })
                 .then();
     }
@@ -678,8 +796,8 @@ public class DefaultAgentRuntime implements AgentRuntime {
         entity.setIdempotencyKey(
                 Digests.sha256Hex(active.context.runId() + "\0" + resolvedId));
         entity.setStartedAt(now());
-        return toolCalls
-                .save(entity)
+        return records
+                .insertToolCall(entity)
                 .thenReturn(auditId)
                 .onErrorResume(error -> {
                     active.toolCallIds.remove(resolvedId, auditId);
@@ -710,10 +828,10 @@ public class DefaultAgentRuntime implements AgentRuntime {
                 List.of(),
                 usage(active.finalResult.get()),
                 now());
-        return messages.save(entity).flatMap(saved -> requireRun(active.context.runId())
+        return records.insertMessage(entity).flatMap(saved -> requireRun(active.context.runId())
                 .flatMap(run -> {
                     run.setOutputMessageId(saved.getId());
-                    return runs.save(run);
+                    return records.updateRun(run);
                 })
                 .thenReturn(saved.getId()));
     }
@@ -746,7 +864,7 @@ public class DefaultAgentRuntime implements AgentRuntime {
                     run.setErrorCode(errorCode);
                     run.setErrorMessage(errorMessage);
                     run.setFinishedAt(now());
-                    return runs.save(run);
+                    return records.updateRun(run);
                 })
                 .then(events.publish(
                         active.context.runId(), active.context.sessionId(), type, eventData))
@@ -802,12 +920,21 @@ public class DefaultAgentRuntime implements AgentRuntime {
         if (!active.providerRequestSent.get()) {
             return releaseReservation(active.quotaReservationId);
         }
-        return settlementCredits(active)
-                .flatMap(credits -> quotas.settle(
-                        active.quotaReservationId,
-                        credits,
-                        active.toolCallIds.size(),
-                        0))
+        return settlement(active)
+                .flatMap(settlement -> quotas
+                        .settle(
+                                active.quotaReservationId,
+                                settlement.credits(),
+                                active.toolCallIds.size(),
+                                0)
+                        .then(recordUsage(active, settlement)
+                                .onErrorResume(error -> {
+                                    log.warn(
+                                            "写入 Agent 用量流水失败：run={}",
+                                            active.context.runId(),
+                                            error);
+                                    return Mono.empty();
+                                })))
                 .then()
                 .onErrorResume(error -> {
                     log.warn(
@@ -819,11 +946,11 @@ public class DefaultAgentRuntime implements AgentRuntime {
                 });
     }
 
-    private Mono<BigDecimal> settlementCredits(ActiveExecution active) {
+    private Mono<Settlement> settlement(ActiveExecution active) {
         var response = active.finalResult.get();
         var tokenUsage = response == null ? null : response.tokenUsage();
         if (tokenUsage == null) {
-            return Mono.just(active.reservedCredits);
+            return Mono.just(new Settlement(active.reservedCredits, null, null));
         }
         var input = tokens(tokenUsage.inputTokenCount());
         var output = tokens(tokenUsage.outputTokenCount());
@@ -831,7 +958,7 @@ public class DefaultAgentRuntime implements AgentRuntime {
         var cached = cachedTokens(tokenUsage);
         var usage = AiUsage.of(input, output, cached, total > 0 ? total : input + output);
         if (!usage.usable()) {
-            return Mono.just(active.reservedCredits);
+            return Mono.just(new Settlement(active.reservedCredits, null, null));
         }
         var tokens = new AiPricing.TokenUsage(
                 BigDecimal.valueOf(usage.inputTokens()),
@@ -839,14 +966,36 @@ public class DefaultAgentRuntime implements AgentRuntime {
                 BigDecimal.valueOf(usage.outputTokens()));
         return pricing
                 .quoteTokens(active.route.model().id(), tokens, now().toInstant())
-                .map(AiPricing.PriceQuote::credits)
+                .map(quote -> new Settlement(quote.credits(), tokens, quote))
                 .onErrorResume(error -> {
                     log.warn(
                             "按实际用量计价失败，改用预扣额度：run={}",
                             active.context.runId(),
                             error);
-                    return Mono.just(active.reservedCredits);
+                    return Mono.just(new Settlement(active.reservedCredits, null, null));
                 });
+    }
+
+    // 成功结算后写入真实用量，幂等键保证重试不会重复记账。
+    private Mono<Void> recordUsage(ActiveExecution active, Settlement settlement) {
+        if (settlement.tokens() == null || settlement.quote() == null) {
+            return Mono.empty();
+        }
+        var usageContext = new AiUsageRecords.UsageContext(
+                active.context.ownerId(),
+                active.context.workspaceId(),
+                active.context.runId(),
+                null,
+                null,
+                active.route.model().id(),
+                active.route.channel().id(),
+                null,
+                now().toInstant(),
+                AiSupport.SETTLED,
+                "agent-run:" + active.context.runId() + ":usage");
+        return usageRecords
+                .recordTokens(usageContext, settlement.quote(), active.toolCallIds.size())
+                .then();
     }
 
     private Mono<Void> releaseQuota(ActiveExecution active) {
@@ -1013,6 +1162,9 @@ public class DefaultAgentRuntime implements AgentRuntime {
     }
 
     private record ReservedQuota(UUID id, BigDecimal credits) {}
+
+    private record Settlement(
+            BigDecimal credits, AiPricing.TokenUsage tokens, AiPricing.PriceQuote quote) {}
 
     private record PendingApproval(
             UUID approvalId, OffsetDateTime expiresAt, String replyId, ToolExecutionRequest toolCall) {}

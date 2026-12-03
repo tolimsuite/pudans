@@ -22,8 +22,6 @@ export type AiChatComposerFeatureParams = {
     voice?: string;
 };
 
-export type AiChatComposerMode = "expert" | "fast";
-
 export type AiChatComposerPanel = "add" | "project" | "skills" | null;
 
 export type AiChatComposerRequest = {
@@ -46,7 +44,7 @@ export type AiChatComposerSkill = {
     label: string;
 };
 
-export type AiChatComposerTool = "chat" | "image" | "project" | "video";
+export type AiChatComposerTool = "audio" | "chat" | "image" | "project" | "video";
 
 export const AI_CHAT_FEATURE_PLACEHOLDERS: Record<AiChatComposerFeatureKind, string> = {
     image: "描述你想要的图片",
@@ -56,10 +54,12 @@ export const AI_CHAT_FEATURE_PLACEHOLDERS: Record<AiChatComposerFeatureKind, str
 
 export const AI_CHAT_TOOL_FEATURE: Partial<Record<AiChatComposerFeatureKind, AiChatComposerTool>> = {
     image: "image",
+    podcast: "audio",
     video: "video",
 };
 
 export const AI_CHAT_TOOL_LABELS: Record<AiChatComposerTool, string> = {
+    audio: "音频生成",
     chat: "对话",
     image: "图片生成",
     project: "项目",
@@ -67,8 +67,20 @@ export const AI_CHAT_TOOL_LABELS: Record<AiChatComposerTool, string> = {
 };
 
 export const AI_CHAT_TOOL_PLACEHOLDERS: Record<AiChatComposerTool, string> = {
+    audio: AI_CHAT_FEATURE_PLACEHOLDERS.podcast,
     chat: "发消息或按住空格说话...",
     image: AI_CHAT_FEATURE_PLACEHOLDERS.image,
     project: "输入项目需求，整理任务和资料",
     video: AI_CHAT_FEATURE_PLACEHOLDERS.video,
 };
+
+export function featureKindForTool(tool: AiChatComposerTool): AiChatComposerFeatureKind | null {
+    if (tool === "audio") {
+        return "podcast";
+    }
+    if (tool === "image" || tool === "video") {
+        return tool;
+    }
+
+    return null;
+}

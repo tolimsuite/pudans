@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -13,18 +15,27 @@ import static org.mockito.Mockito.when;
 import cn.tolim.pudans.contract.ai.AiQuotaReservation;
 import cn.tolim.pudans.core.agent.memory.AgentMemoryContext;
 import cn.tolim.pudans.core.agent.tool.GenerateMediaTool;
+import cn.tolim.pudans.core.agent.tool.WebTools;
+import cn.tolim.pudans.core.ai.catalog.AiCapabilities;
 import cn.tolim.pudans.core.ai.quota.AiPricing;
 import cn.tolim.pudans.core.ai.quota.AiQuotas;
+import cn.tolim.pudans.core.ai.quota.AiUsageRecords;
 import cn.tolim.pudans.infra.r2dbc.agent.AgentApprovalRepository;
+import cn.tolim.pudans.infra.r2dbc.agent.AgentMessageEntity;
 import cn.tolim.pudans.infra.r2dbc.agent.AgentMessageRepository;
 import cn.tolim.pudans.infra.r2dbc.agent.AgentRunEntity;
 import cn.tolim.pudans.infra.r2dbc.agent.AgentRunRepository;
+import cn.tolim.pudans.infra.r2dbc.agent.AgentRuntimeStore;
 import cn.tolim.pudans.infra.r2dbc.agent.AgentToolCallEntity;
 import cn.tolim.pudans.infra.r2dbc.agent.AgentToolCallRepository;
 import dev.langchain4j.agent.tool.ToolExecutionRequest;
+import dev.langchain4j.agent.tool.ToolSpecification;
 import dev.langchain4j.data.message.AiMessage;
+import dev.langchain4j.data.message.SystemMessage;
+import dev.langchain4j.data.message.UserMessage;
 import dev.langchain4j.model.chat.StreamingChatModel;
 import dev.langchain4j.model.chat.request.ChatRequest;
+import dev.langchain4j.model.chat.request.json.JsonObjectSchema;
 import dev.langchain4j.model.chat.response.ChatModelStreamingEvent;
 import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.model.chat.response.CompleteResponse;
@@ -32,9 +43,10 @@ import dev.langchain4j.model.chat.response.PartialResponse;
 import dev.langchain4j.model.openai.OpenAiTokenUsage;
 import dev.langchain4j.model.output.TokenUsage;
 import java.math.BigDecimal;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.Flow;
 import java.util.concurrent.SubmissionPublisher;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
@@ -48,6 +60,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.ArgumentCaptor;
 import org.mockito.junit.jupiter.MockitoExtension;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 
@@ -59,6 +72,12 @@ class DefaultAgentRuntimeTest {
 
     @Mock
     GenerateMediaTool mediaTool;
+
+    @Mock
+    WebTools webTools;
+
+    @Mock
+    AiCapabilities capabilities;
 
     @Mock
     AgentRunEvents events;
@@ -87,6 +106,12 @@ class DefaultAgentRuntimeTest {
     @Mock
     AgentMemoryContext memoryContext;
 
+    @Mock
+    AgentRuntimeStore records;
+
+    @Mock
+    AiUsageRecords usageRecords;
+
     private DefaultAgentRuntime runtime;
 
     @BeforeEach
@@ -94,6 +119,8 @@ class DefaultAgentRuntimeTest {
         runtime = new DefaultAgentRuntime(
                 routes,
                 mediaTool,
+                webTools,
+                capabilities,
                 events,
                 runs,
                 messages,
@@ -102,7 +129,65 @@ class DefaultAgentRuntimeTest {
                 quotas,
                 pricing,
                 modelFactory,
-                memoryContext);
+                memoryContext,
+                records,
+                usageRecords);
+        lenient().when(capabilities.isEnabled(GenerateMediaTool.NAME)).thenReturn(Mono.just(true));
+        lenient().when(capabilities.isEnabled(WebTools.SEARCH)).thenReturn(Mono.just(false));
+        lenient().when(capabilities.isEnabled(WebTools.FETCH)).thenReturn(Mono.just(false));
+    }
+
+    @Test
+    void omitsTheMediaToolWhenItsCapabilityIsDisabled() throws Exception {
+        var context = context();
+        givenBackend(context);
+        var model = new CapturingModel();
+        when(modelFactory.create(any(), any(), any(), any())).thenReturn(model);
+        when(capabilities.isEnabled(GenerateMediaTool.NAME)).thenReturn(Mono.just(false));
+        var completed = new CountDownLatch(1);
+        when(events.publish(any(), any(), anyString(), any())).thenAnswer(invocation -> {
+            var type = invocation.getArgument(2, String.class);
+            return Mono.fromRunnable(() -> {
+                if (AgentRunEvents.RUN_COMPLETED.equals(type)) {
+                    completed.countDown();
+                }
+            });
+        });
+
+        runtime.start(context).block();
+
+        assertThat(completed.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(model.request().toolSpecifications()).isEmpty();
+        verify(mediaTool, never()).specification();
+    }
+
+    @Test
+    void registersEnabledWebToolsInTheModelRequest() throws Exception {
+        var context = context();
+        givenBackend(context);
+        when(mediaTool.specification()).thenReturn(specification(GenerateMediaTool.NAME));
+        when(webTools.searchSpecification()).thenReturn(specification(WebTools.SEARCH));
+        when(webTools.fetchSpecification()).thenReturn(specification(WebTools.FETCH));
+        when(capabilities.isEnabled(WebTools.SEARCH)).thenReturn(Mono.just(true));
+        when(capabilities.isEnabled(WebTools.FETCH)).thenReturn(Mono.just(true));
+        var model = new CapturingModel();
+        when(modelFactory.create(any(), any(), any(), any())).thenReturn(model);
+        var completed = new CountDownLatch(1);
+        when(events.publish(any(), any(), anyString(), any())).thenAnswer(invocation -> {
+            var type = invocation.getArgument(2, String.class);
+            return Mono.fromRunnable(() -> {
+                if (AgentRunEvents.RUN_COMPLETED.equals(type)) {
+                    completed.countDown();
+                }
+            });
+        });
+
+        runtime.start(context).block();
+
+        assertThat(completed.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(model.request().toolSpecifications())
+                .extracting(ToolSpecification::name)
+                .containsExactly(GenerateMediaTool.NAME, WebTools.SEARCH, WebTools.FETCH);
     }
 
     @Test
@@ -143,7 +228,8 @@ class DefaultAgentRuntimeTest {
         when(routes.resolve(context.workspaceId(), context.modelId()))
                 .thenReturn(Mono.just(route()));
         when(memoryContext.recall(anyString(), anyString(), anyString())).thenReturn(Mono.just(""));
-        when(modelFactory.create(any(), any())).thenThrow(new IllegalStateException("model invalid"));
+        when(messages.findBySessionIdOrderByCreatedAtDesc(any(), any())).thenReturn(Flux.empty());
+        when(modelFactory.create(any(), any(), any(), any())).thenThrow(new IllegalStateException("model invalid"));
 
         StepVerifier.create(runtime.start(context))
                 .expectErrorSatisfies(error -> assertThat(error)
@@ -157,7 +243,7 @@ class DefaultAgentRuntimeTest {
     void completesARealStreamedModelTurn() throws Exception {
         var context = context();
         var run = givenBackend(context);
-        when(modelFactory.create(any(), any())).thenReturn(new CompletedModel());
+        when(modelFactory.create(any(), any(), any(), any())).thenReturn(new CompletedModel());
         var completed = new CountDownLatch(1);
         var published = new java.util.concurrent.CopyOnWriteArrayList<String>();
         when(events.publish(any(), any(), anyString(), any())).thenAnswer(invocation -> {
@@ -176,7 +262,7 @@ class DefaultAgentRuntimeTest {
                 .as("published=%s status=%s error=%s", published, run.getStatus(), run.getErrorMessage())
                 .isTrue();
         var messageCaptor = ArgumentCaptor.forClass(cn.tolim.pudans.infra.r2dbc.agent.AgentMessageEntity.class);
-        verify(messages).save(messageCaptor.capture());
+        verify(records).insertMessage(messageCaptor.capture());
         assertThat(messageCaptor.getValue().getContentJson())
                 .contains("\"thinking\"")
                 .contains("\"text\":\"model reasoning\"");
@@ -184,16 +270,135 @@ class DefaultAgentRuntimeTest {
     }
 
     @Test
+    void forwardsSessionHistoryAndModelParametersToTheModel() throws Exception {
+        var context = context();
+        givenBackend(context);
+        var current = AgentMessageEntity.userMessage(
+                context.sessionId(),
+                context.runId(),
+                Map.of("type", "text", "text", "hello"),
+                List.of(),
+                OffsetDateTime.now());
+        var earlierAnswer = AgentMessageEntity.assistantMessage(
+                context.sessionId(),
+                UUID.randomUUID(),
+                Map.of("type", "text", "text", "earlier answer"),
+                List.of(),
+                Map.of(),
+                OffsetDateTime.now().minusMinutes(1));
+        var earlierQuestion = AgentMessageEntity.userMessage(
+                context.sessionId(),
+                UUID.randomUUID(),
+                Map.of("type", "text", "text", "earlier question"),
+                List.of(),
+                OffsetDateTime.now().minusMinutes(2));
+        var toolCall = AgentMessageEntity.assistantMessage(
+                context.sessionId(),
+                UUID.randomUUID(),
+                Map.of("type", "tool_call"),
+                List.of(Map.of("id", "call-1")),
+                Map.of(),
+                OffsetDateTime.now().minusSeconds(30));
+        when(messages.findBySessionIdOrderByCreatedAtDesc(any(), any()))
+                .thenReturn(Flux.just(current, toolCall, earlierAnswer, earlierQuestion));
+        var model = new CapturingModel();
+        when(modelFactory.create(any(), any(), any(), any())).thenReturn(model);
+        var completed = new CountDownLatch(1);
+        when(events.publish(any(), any(), anyString(), any())).thenAnswer(invocation -> {
+            var type = invocation.getArgument(2, String.class);
+            return Mono.fromRunnable(() -> {
+                if (AgentRunEvents.RUN_COMPLETED.equals(type)) {
+                    completed.countDown();
+                }
+            });
+        });
+
+        runtime.start(context).block();
+
+        assertThat(completed.await(5, TimeUnit.SECONDS)).isTrue();
+        var request = model.request.get();
+        assertThat(request).isNotNull();
+        assertThat(request.messages()).hasSize(4);
+        assertThat(request.messages().get(1)).isInstanceOf(UserMessage.class);
+        assertThat(((UserMessage) request.messages().get(1)).singleText()).isEqualTo("earlier question");
+        assertThat(request.messages().get(2)).isInstanceOf(AiMessage.class);
+        assertThat(((AiMessage) request.messages().get(2)).text()).isEqualTo("earlier answer");
+        assertThat(((UserMessage) request.messages().get(3)).singleText()).isEqualTo("hello");
+        assertThat(request.messages().getFirst()).isInstanceOf(SystemMessage.class);
+        assertThat(((SystemMessage) request.messages().getFirst()).text())
+                .contains("Custom")
+                .contains("custom/model")
+                .contains("custom")
+                .contains("不得声称自己是 Claude");
+        verify(modelFactory).create(any(), any(), eq(0.7), eq(4096));
+    }
+
+    @Test
+    void recordsUsageForACompletedRun() throws Exception {
+        var context = context();
+        givenBackend(context);
+        when(modelFactory.create(any(), any(), any(), any())).thenReturn(new CompletedModel());
+        var completed = new CountDownLatch(1);
+        when(events.publish(any(), any(), anyString(), any())).thenAnswer(invocation -> {
+            var type = invocation.getArgument(2, String.class);
+            return Mono.fromRunnable(() -> {
+                if (AgentRunEvents.RUN_COMPLETED.equals(type)) {
+                    completed.countDown();
+                }
+            });
+        });
+
+        runtime.start(context).block();
+
+        assertThat(completed.await(5, TimeUnit.SECONDS)).isTrue();
+        var usageContext = ArgumentCaptor.forClass(AiUsageRecords.UsageContext.class);
+        var quote = ArgumentCaptor.forClass(AiPricing.PriceQuote.class);
+        verify(usageRecords).recordTokens(usageContext.capture(), quote.capture(), eq(0));
+        assertThat(usageContext.getValue().runId()).isEqualTo(context.runId());
+        assertThat(usageContext.getValue().status()).isEqualTo("settled");
+        assertThat(usageContext.getValue().idempotencyKey())
+                .isEqualTo("agent-run:" + context.runId() + ":usage");
+        assertThat(quote.getValue().credits()).isEqualByComparingTo("1");
+    }
+
+    @Test
+    void reservesQuotaWithTheEffectiveOutputLimit() throws Exception {
+        var context = context();
+        givenBackend(context);
+        when(modelFactory.create(any(), any(), any(), any())).thenReturn(new CompletedModel());
+        var completed = new CountDownLatch(1);
+        when(events.publish(any(), any(), anyString(), any())).thenAnswer(invocation -> {
+            var type = invocation.getArgument(2, String.class);
+            return Mono.fromRunnable(() -> {
+                if (AgentRunEvents.RUN_COMPLETED.equals(type)) {
+                    completed.countDown();
+                }
+            });
+        });
+
+        runtime.start(context).block();
+
+        assertThat(completed.await(5, TimeUnit.SECONDS)).isTrue();
+        var usageCaptor = ArgumentCaptor.forClass(AiPricing.TokenUsage.class);
+        verify(pricing, atLeastOnce()).quoteTokens(any(), usageCaptor.capture(), any());
+        assertThat(usageCaptor.getAllValues().getFirst().outputTokens()).isEqualByComparingTo("4096");
+    }
+
+    @Test
     void pausesForToolApprovalAndContinuesAfterTheDecision() throws Exception {
         var context = context();
         var run = givenBackend(context);
-        when(modelFactory.create(any(), any())).thenReturn(new ApprovalModel());
+        when(modelFactory.create(any(), any(), any(), any())).thenReturn(new ApprovalModel());
         when(mediaTool.execute(any(), any())).thenReturn(Mono.just(Map.of("taskId", "task-1")));
         when(approvals.findFirstByRunIdAndToolCallIdAndStatus(any(), any(), any()))
                 .thenReturn(Mono.empty());
-        when(approvals.save(any())).thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
-        when(toolCalls.save(any())).thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
+        when(records.insertApproval(any()))
+                .thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
+        when(records.insertToolCall(any()))
+                .thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
         when(toolCalls.findById(any(UUID.class))).thenReturn(Mono.just(new AgentToolCallEntity()));
+        when(toolCalls.save(any()))
+                .thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
         var approvalRequested = new CountDownLatch(1);
         var completed = new CountDownLatch(1);
         var approvalId = new java.util.concurrent.atomic.AtomicReference<UUID>();
@@ -214,7 +419,8 @@ class DefaultAgentRuntimeTest {
 
         runtime.start(context).block();
 
-        assertThat(approvalRequested.await(5, TimeUnit.SECONDS)).isTrue();
+        var approvalReached = approvalRequested.await(5, TimeUnit.SECONDS);
+        assertThat(approvalReached).isTrue();
         assertThat(approvalId.get()).isNotNull();
         assertThat(runtime.resume(context, approvalId.get(), true).block()).isTrue();
         assertThat(completed.await(5, TimeUnit.SECONDS)).isTrue();
@@ -223,10 +429,97 @@ class DefaultAgentRuntimeTest {
     }
 
     @Test
+    void refusesAnApprovedToolCallWhenTheCapabilityWasDisabledAfterThePause() throws Exception {
+        var context = context();
+        givenBackend(context);
+        when(modelFactory.create(any(), any(), any(), any())).thenReturn(new ApprovalModel());
+        when(capabilities.isEnabled(GenerateMediaTool.NAME)).thenReturn(Mono.just(true), Mono.just(false));
+        when(approvals.findFirstByRunIdAndToolCallIdAndStatus(any(), any(), any()))
+                .thenReturn(Mono.empty());
+        when(records.insertApproval(any()))
+                .thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
+        when(records.insertToolCall(any()))
+                .thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
+        when(toolCalls.findById(any(UUID.class))).thenReturn(Mono.just(new AgentToolCallEntity()));
+        when(toolCalls.save(any()))
+                .thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
+        var approvalRequested = new CountDownLatch(1);
+        var completed = new CountDownLatch(1);
+        var approvalId = new AtomicReference<UUID>();
+        when(events.publish(any(), any(), anyString(), any())).thenAnswer(invocation -> {
+            var type = invocation.getArgument(2, String.class);
+            @SuppressWarnings("unchecked")
+            var data = (Map<String, Object>) invocation.getArgument(3);
+            return Mono.fromRunnable(() -> {
+                if (AgentRunEvents.TOOL_APPROVAL_REQUIRED.equals(type)) {
+                    approvalId.set((UUID) data.get("approvalId"));
+                    approvalRequested.countDown();
+                }
+                if (AgentRunEvents.RUN_COMPLETED.equals(type)) {
+                    completed.countDown();
+                }
+            });
+        });
+
+        runtime.start(context).block();
+
+        assertThat(approvalRequested.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(runtime.resume(context, approvalId.get(), true).block()).isTrue();
+        assertThat(completed.await(5, TimeUnit.SECONDS)).isTrue();
+        verify(mediaTool, never()).execute(any(), any());
+    }
+
+    @Test
+    void executesAnApprovedWebSearchTool() throws Exception {
+        var context = context();
+        var run = givenBackend(context);
+        when(mediaTool.specification()).thenReturn(specification(GenerateMediaTool.NAME));
+        when(webTools.searchSpecification()).thenReturn(specification(WebTools.SEARCH));
+        when(modelFactory.create(any(), any(), any(), any())).thenReturn(new WebSearchApprovalModel());
+        when(capabilities.isEnabled(WebTools.SEARCH)).thenReturn(Mono.just(true));
+        when(webTools.search(any(), any()))
+                .thenReturn(Mono.just(Map.of("query", "Pudans", "results", List.of())));
+        when(approvals.findFirstByRunIdAndToolCallIdAndStatus(any(), any(), any()))
+                .thenReturn(Mono.empty());
+        when(records.insertApproval(any()))
+                .thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
+        when(records.insertToolCall(any()))
+                .thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
+        when(toolCalls.findById(any(UUID.class))).thenReturn(Mono.just(new AgentToolCallEntity()));
+        when(toolCalls.save(any()))
+                .thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
+        var approvalRequested = new CountDownLatch(1);
+        var completed = new CountDownLatch(1);
+        var approvalId = new AtomicReference<UUID>();
+        when(events.publish(any(), any(), anyString(), any())).thenAnswer(invocation -> {
+            var type = invocation.getArgument(2, String.class);
+            @SuppressWarnings("unchecked")
+            var data = (Map<String, Object>) invocation.getArgument(3);
+            return Mono.fromRunnable(() -> {
+                if (AgentRunEvents.TOOL_APPROVAL_REQUIRED.equals(type)) {
+                    approvalId.set((UUID) data.get("approvalId"));
+                    approvalRequested.countDown();
+                }
+                if (AgentRunEvents.RUN_COMPLETED.equals(type)) {
+                    completed.countDown();
+                }
+            });
+        });
+
+        runtime.start(context).block();
+
+        assertThat(approvalRequested.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(runtime.resume(context, approvalId.get(), true).block()).isTrue();
+        assertThat(completed.await(5, TimeUnit.SECONDS)).isTrue();
+        verify(webTools).search(any(), any());
+        assertThat(run.getStatus()).isEqualTo("completed");
+    }
+
+    @Test
     void reportsCachedTokensInTheCompletedUsage() throws Exception {
         var context = context();
         givenBackend(context);
-        when(modelFactory.create(any(), any())).thenReturn(new CachedTokenModel());
+        when(modelFactory.create(any(), any(), any(), any())).thenReturn(new CachedTokenModel());
         var completed = new CountDownLatch(1);
         var completedData = new AtomicReference<Map<String, Object>>();
         when(events.publish(any(), any(), anyString(), any())).thenAnswer(invocation -> {
@@ -253,12 +546,16 @@ class DefaultAgentRuntimeTest {
     void rejectsAToolWithoutExecutingItAndFailsTheRun() throws Exception {
         var context = context();
         var run = givenBackend(context);
-        when(modelFactory.create(any(), any())).thenReturn(new ApprovalModel());
+        when(modelFactory.create(any(), any(), any(), any())).thenReturn(new ApprovalModel());
         when(approvals.findFirstByRunIdAndToolCallIdAndStatus(any(), any(), any()))
                 .thenReturn(Mono.empty());
-        when(approvals.save(any())).thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
-        when(toolCalls.save(any())).thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
+        when(records.insertApproval(any()))
+                .thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
+        when(records.insertToolCall(any()))
+                .thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
         when(toolCalls.findById(any(UUID.class))).thenReturn(Mono.just(new AgentToolCallEntity()));
+        when(toolCalls.save(any()))
+                .thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
         var approvalRequested = new CountDownLatch(1);
         var failed = new CountDownLatch(1);
         var approvalId = new java.util.concurrent.atomic.AtomicReference<UUID>();
@@ -312,6 +609,7 @@ class DefaultAgentRuntimeTest {
                 null);
         when(routes.resolve(context.workspaceId(), context.modelId())).thenReturn(Mono.just(route));
         when(memoryContext.recall(anyString(), anyString(), anyString())).thenReturn(Mono.just(""));
+        when(messages.findBySessionIdOrderByCreatedAtDesc(any(), any())).thenReturn(Flux.empty());
         lenient().when(memoryContext.record(anyString(), anyString(), anyString(), anyString()))
                 .thenReturn(Mono.empty());
         when(pricing.quoteTokens(any(), any(), any()))
@@ -320,9 +618,11 @@ class DefaultAgentRuntimeTest {
         when(quotas.reserve(any(), any(), any())).thenReturn(Mono.just(reservation));
         when(quotas.settle(any(), any(), anyInt(), anyInt())).thenReturn(Mono.just(reservation));
         when(runs.findById(context.runId())).thenReturn(Mono.just(run));
-        when(runs.save(any())).thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
-        lenient().when(messages.save(any()))
+        when(records.updateRun(any())).thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
+        lenient().when(records.insertMessage(any()))
                 .thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
+        lenient().when(usageRecords.recordTokens(any(), any(AiPricing.PriceQuote.class), anyInt()))
+                .thenReturn(Mono.empty());
         return run;
     }
 
@@ -336,7 +636,7 @@ class DefaultAgentRuntimeTest {
                 null,
                 java.util.Map.of(),
                 32_000,
-                4_096,
+                393_216,
                 java.util.Map.of(),
                 "active",
                 null,
@@ -382,6 +682,14 @@ class DefaultAgentRuntimeTest {
         return run;
     }
 
+    private static ToolSpecification specification(String name) {
+        return ToolSpecification.builder()
+                .name(name)
+                .description("test tool")
+                .parameters(JsonObjectSchema.builder().build())
+                .build();
+    }
+
     private static AgentRunContext context() {
         return new AgentRunContext(
                 UUID.randomUUID(),
@@ -393,7 +701,9 @@ class DefaultAgentRuntimeTest {
                 null,
                 List.of(),
                 Set.of("agent-user"),
-                "hello");
+                "hello",
+                null,
+                null);
     }
 
     private static final class CompletedModel implements StreamingChatModel {
@@ -407,6 +717,24 @@ class DefaultAgentRuntimeTest {
                             .build())
                     .tokenUsage(new TokenUsage(3, 2))
                     .build()));
+        }
+    }
+
+    private static final class CapturingModel implements StreamingChatModel {
+
+        private final AtomicReference<ChatRequest> request = new AtomicReference<>();
+
+        @Override
+        public Flow.Publisher<ChatModelStreamingEvent> doChat(ChatRequest chatRequest) {
+            request.set(chatRequest);
+            return publisher(new CompleteResponse(ChatResponse.builder()
+                    .aiMessage(AiMessage.builder().text("done").build())
+                    .tokenUsage(new TokenUsage(3, 2))
+                    .build()));
+        }
+
+        private ChatRequest request() {
+            return request.get();
         }
     }
 
@@ -450,6 +778,31 @@ class DefaultAgentRuntimeTest {
                         .build()));
             }
             return publisher(new PartialResponse("done"), new CompleteResponse(ChatResponse.builder()
+                    .aiMessage(AiMessage.from("done"))
+                    .tokenUsage(new TokenUsage(4, 2))
+                    .build()));
+        }
+    }
+
+    private static final class WebSearchApprovalModel implements StreamingChatModel {
+
+        private final AtomicInteger calls = new AtomicInteger();
+
+        @Override
+        public Flow.Publisher<ChatModelStreamingEvent> doChat(ChatRequest request) {
+            if (calls.getAndIncrement() == 0) {
+                return publisher(new CompleteResponse(ChatResponse.builder()
+                        .aiMessage(AiMessage.builder()
+                                .toolExecutionRequests(List.of(ToolExecutionRequest.builder()
+                                        .id("search-1")
+                                        .name(WebTools.SEARCH)
+                                        .arguments("{\"query\":\"Pudans\",\"count\":3}")
+                                        .build()))
+                                .build())
+                        .tokenUsage(new TokenUsage(3, 2))
+                        .build()));
+            }
+            return publisher(new CompleteResponse(ChatResponse.builder()
                     .aiMessage(AiMessage.from("done"))
                     .tokenUsage(new TokenUsage(4, 2))
                     .build()));

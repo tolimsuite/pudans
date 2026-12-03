@@ -285,11 +285,15 @@ public class DeepSeekGateway implements AiCapabilityGateway {
             return Mono.error(invalid("搜索内容不能超过 128 个字符。"));
         }
         var count = bounded(request.count(), 10, 1, 50);
-        var originalQuestion = trimmed(request.originalQuestion());
-        if (originalQuestion != null && characters(originalQuestion) > 128) {
+        var originalQuestion = StringUtils.hasText(request.originalQuestion())
+                ? request.originalQuestion().trim()
+                : query;
+        if (characters(originalQuestion) > 128) {
             return Mono.error(invalid("原始问题不能超过 128 个字符。"));
         }
-        var localization = trimmed(request.localization());
+        var localization = StringUtils.hasText(request.localization())
+                ? request.localization().trim()
+                : "";
         var upstream = new AiSearchRequest(
                 query,
                 count,

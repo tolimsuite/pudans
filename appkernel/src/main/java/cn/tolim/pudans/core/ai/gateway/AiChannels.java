@@ -201,6 +201,25 @@ public class AiChannels {
                 .map(credentials -> new ResolvedChannel(channel, credentials)));
     }
 
+    // 运行时工具按供应商选择已启用且已配置凭据的真实渠道。
+    public Mono<ResolvedChannel> resolveActiveProvider(String provider) {
+        var normalized = AiSupport.requiredText(
+                provider, "ai-provider-required", "AI 供应商不能为空。");
+        return channels
+                .findAll()
+                .filter(channel -> normalized.equalsIgnoreCase(channel.getProvider()))
+                .filter(channel -> AiSupport.ACTIVE.equalsIgnoreCase(channel.getStatus()))
+                .filter(AiChannelEntity::credentialConfigured)
+                .next()
+                .switchIfEmpty(Mono.error(new ApiException(
+                        HttpStatus.CONFLICT,
+                        "ai-channel-not-configured",
+                        "未配置可用的 " + normalized + " 渠道。")))
+                .flatMap(channel -> secrets
+                        .resolve(channel)
+                        .map(credentials -> new ResolvedChannel(channel, credentials)));
+    }
+
     private Mono<AiChannelEntity> require(String workspaceId, UUID id) {
         return channels
                 .findByWorkspaceAndId(requireWorkspace(workspaceId), id)

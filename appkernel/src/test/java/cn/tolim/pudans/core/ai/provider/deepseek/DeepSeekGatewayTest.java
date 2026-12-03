@@ -197,6 +197,33 @@ class DeepSeekGatewayTest {
     }
 
     @Test
+    void defaultsMissingSearchFieldsToProviderAcceptedValues() {
+        var gateway = gateway();
+        when(http.postJson(
+                        any(URI.class),
+                        eq(CREDENTIALS),
+                        eq(Map.of()),
+                        any(AiSearchRequest.class),
+                        any(Duration.class)))
+                .thenReturn(Mono.just(SEARCH_RESPONSE));
+
+        StepVerifier.create(gateway.search(
+                        channel(), CREDENTIALS, new AiSearchRequest("Pudans", null, null, null, null)))
+                .expectNextCount(1)
+                .verifyComplete();
+
+        var body = ArgumentCaptor.forClass(AiSearchRequest.class);
+        verify(http).postJson(
+                any(URI.class),
+                eq(CREDENTIALS),
+                eq(Map.of()),
+                body.capture(),
+                any(Duration.class));
+        assertThat(body.getValue())
+                .isEqualTo(new AiSearchRequest("Pudans", 10, "Pudans", "", false));
+    }
+
+    @Test
     void sendsTheMigratedFimRequestAndPreservesExtendedUsage() {
         var gateway = gateway();
         when(http.postJson(
