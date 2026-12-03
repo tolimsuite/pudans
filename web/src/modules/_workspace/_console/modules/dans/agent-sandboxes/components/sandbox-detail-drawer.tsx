@@ -28,6 +28,7 @@ import {
     resumeSandbox,
     stopSandbox,
 } from "../../composables/_dans";
+import { AGENT_SANDBOXES_KEY } from "../../composables/_query-keys";
 import {
     SANDBOX_POLL_STATUSES,
     sandboxCanDestroy,
@@ -95,8 +96,7 @@ export function SandboxDetailDrawer({ onClose, sandbox }: SandboxDetailDrawerPro
     const detail = detailQuery.data ?? sandbox;
     const statusMeta = sandboxStatusMeta(detail.status);
     const canExec = canAccess && sandboxCanExec(detail.status);
-    const invalidateSandboxList = () =>
-        void queryClient.invalidateQueries({ queryKey: ["dans", "agent", "sandboxes"] });
+    const invalidateSandboxList = () => void queryClient.invalidateQueries({ queryKey: AGENT_SANDBOXES_KEY });
     const invalidateOperations = () =>
         void queryClient.invalidateQueries({
             queryKey: ["dans", "agent", "sandbox", sandbox.id, "operations"],

@@ -74,6 +74,14 @@ class SelfServiceRoleTemplateRulesTest {
         assertAllowed(CREATION_CONTENT_TEMPLATE, roleName, HttpMethod.GET, API_PREFIX + "/assets/asset-a/view");
         assertAllowed(CREATION_CONTENT_TEMPLATE, roleName, HttpMethod.GET, API_PREFIX + "/catalogs/-/assets");
         assertAllowed(CREATION_CONTENT_TEMPLATE, roleName, HttpMethod.POST, API_PREFIX + "/assets/-/register");
+        assertAllowed(CREATION_CONTENT_TEMPLATE, roleName, HttpMethod.POST, API_PREFIX + "/storagefiles/-/upload");
+        assertAllowed(CREATION_CONTENT_TEMPLATE, roleName, HttpMethod.PATCH, API_PREFIX + "/assets/asset-a");
+        assertAllowed(CREATION_CONTENT_TEMPLATE, roleName, HttpMethod.DELETE, API_PREFIX + "/assets/asset-a");
+        assertAllowed(
+                CREATION_CONTENT_TEMPLATE,
+                roleName,
+                HttpMethod.POST,
+                API_PREFIX + "/storagefiles/file-a/download-url");
         assertAllowed(CREATION_CONTENT_TEMPLATE, roleName, HttpMethod.POST, API_PREFIX + "/assets/asset-a/-/reuse");
         assertDenied(CREATION_CONTENT_TEMPLATE, roleName, HttpMethod.POST, API_PREFIX + "/assets/-/items");
     }
@@ -84,10 +92,15 @@ class SelfServiceRoleTemplateRulesTest {
         assertAllowed(CREATION_CONTENT_TEMPLATE, roleName, HttpMethod.GET, API_PREFIX + "/catalogs/-/explore");
         assertAllowed(CREATION_CONTENT_TEMPLATE, roleName, HttpMethod.GET, API_PREFIX + "/explore/-/feed");
         assertAllowed(CREATION_CONTENT_TEMPLATE, roleName, HttpMethod.GET, API_PREFIX + "/explore/-/mine");
+        assertAllowed(CREATION_CONTENT_TEMPLATE, roleName, HttpMethod.GET, API_PREFIX + "/works/-/mine");
+        assertDenied(CREATION_CONTENT_TEMPLATE, roleName, HttpMethod.GET, API_PREFIX + "/works/-/all");
         assertAllowed(CREATION_CONTENT_TEMPLATE, roleName, HttpMethod.GET, API_PREFIX + "/works/work-a/view");
         assertAllowed(CREATION_CONTENT_TEMPLATE, roleName, HttpMethod.GET, API_PREFIX + "/works/work-a/play");
         assertAllowed(CREATION_CONTENT_TEMPLATE, roleName, HttpMethod.POST, API_PREFIX + "/works/work-a/-/like");
         assertAllowed(CREATION_CONTENT_TEMPLATE, roleName, HttpMethod.POST, API_PREFIX + "/works/work-a/-/remix");
+        assertAllowed(CREATION_CONTENT_TEMPLATE, roleName, HttpMethod.POST, API_PREFIX + "/works/-/self-publish");
+        assertDenied(CREATION_CONTENT_TEMPLATE, roleName, HttpMethod.GET, API_PREFIX + "/works/-/self-publish");
+        assertDenied(CREATION_CONTENT_TEMPLATE, roleName, HttpMethod.POST, API_PREFIX + "/works/work-a/publish");
         assertAllowed(CREATION_CONTENT_TEMPLATE, roleName, HttpMethod.GET, API_PREFIX + "/templates/-/feed");
         assertAllowed(CREATION_CONTENT_TEMPLATE, roleName, HttpMethod.GET, API_PREFIX + "/templates/template-a/view");
         assertAllowed(CREATION_CONTENT_TEMPLATE, roleName, HttpMethod.GET, API_PREFIX + "/activities/-/feed");
@@ -127,6 +140,9 @@ class SelfServiceRoleTemplateRulesTest {
     void manageAgentSessionsAllowsCreatingSessionsProjectsAndTemplates() throws Exception {
         var roleName = "role-template-manage-agent-sessions";
         assertAllowed(AGENT_TEMPLATE, roleName, HttpMethod.POST, API_PREFIX + "/agentsessions/-/create");
+        assertAllowed(AGENT_TEMPLATE, roleName, HttpMethod.POST, API_PREFIX + "/agentsessions/-/batch-delete");
+        assertAllowed(AGENT_TEMPLATE, roleName, HttpMethod.POST, API_PREFIX + "/agentsessions/session-a/-/share");
+        assertAllowed(AGENT_TEMPLATE, roleName, HttpMethod.DELETE, API_PREFIX + "/agentsessions/session-a");
         assertAllowed(AGENT_TEMPLATE, roleName, HttpMethod.POST, API_PREFIX + "/agentprojects/-/create");
         assertAllowed(AGENT_TEMPLATE, roleName, HttpMethod.POST, API_PREFIX + "/agenttemplates/-/create");
         assertDenied(
@@ -134,6 +150,21 @@ class SelfServiceRoleTemplateRulesTest {
                 "role-template-view-agent-sessions",
                 HttpMethod.POST,
                 API_PREFIX + "/agentsessions/-/create");
+        assertDenied(
+                AGENT_TEMPLATE,
+                "role-template-view-agent-sessions",
+                HttpMethod.POST,
+                API_PREFIX + "/agentsessions/-/batch-delete");
+        assertDenied(
+                AGENT_TEMPLATE,
+                "role-template-view-agent-sessions",
+                HttpMethod.POST,
+                API_PREFIX + "/agentsessions/session-a/-/share");
+        assertDenied(
+                AGENT_TEMPLATE,
+                "role-template-view-agent-sessions",
+                HttpMethod.DELETE,
+                API_PREFIX + "/agentsessions/session-a");
     }
 
     @Test

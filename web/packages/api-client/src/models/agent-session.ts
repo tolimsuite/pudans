@@ -19,6 +19,7 @@ export interface AgentSession {
     'defaultModelId'?: string;
     'id'?: string;
     'lastMessageAt'?: string;
+    'lastRunStatus'?: string;
     'ownerId'?: string;
     'profile'?: string;
     'projectId'?: string;

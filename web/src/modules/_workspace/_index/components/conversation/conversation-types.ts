@@ -12,8 +12,3 @@ export type ConversationTimelineMessage = {
     role: "assistant" | "system" | "user";
     status: ChatMessageStatus;
 };
-
-export type ConversationTabItem = {
-    id: string;
-    title: string;
-};

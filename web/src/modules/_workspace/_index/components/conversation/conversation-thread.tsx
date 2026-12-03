@@ -4,10 +4,13 @@ import { useLayoutEffect, useRef } from "react";
 
 import dynamic from "next/dynamic";
 
+import type { GenerationTaskSummary } from "@pudans-dev/api-client";
 import type { ActivityContent } from "@tdesign-react/chat";
 import { Button, Empty } from "tdesign-react";
 
 import { ConversationEmpty } from "./conversation-empty";
+import { ConversationErrorNotice } from "./conversation-error-notice";
+import { ConversationGenerationTurn } from "./conversation-generation-turn";
 import { ConversationMessage, type ConversationViewer } from "./conversation-message";
 import type { ConversationTimelineMessage } from "./conversation-types";
 import { messageText } from "./conversation-utils";
@@ -18,6 +21,7 @@ const ChatLoading = dynamic(() => import("@tdesign-react/chat").then((module) =>
 type ConversationThreadProps = {
     activeSessionId: string | null;
     errorMessage?: string;
+    generationTasks: GenerationTaskSummary[];
     hasOlder: boolean;
     isFetchingOlder: boolean;
     isLoading: boolean;
@@ -28,12 +32,15 @@ type ConversationThreadProps = {
     onReplay: (prompt: string) => void;
     onRetry: () => void;
     onSendPrompt: (prompt: string) => void;
+    sessionFailure: boolean;
+    submissionError?: string;
     viewer: ConversationViewer;
 };
 
 export function ConversationThread({
     activeSessionId,
     errorMessage,
+    generationTasks,
     hasOlder,
     isFetchingOlder,
     isLoading,
@@ -44,6 +51,8 @@ export function ConversationThread({
     onReplay,
     onRetry,
     onSendPrompt,
+    sessionFailure,
+    submissionError,
     viewer,
 }: ConversationThreadProps) {
     const scrollRef = useRef<HTMLDivElement>(null);
@@ -54,6 +63,27 @@ export function ConversationThread({
     const streamSignature = messages
         .map((message) => `${message.id}:${message.status}:${message.contents.map(contentSignature).join(",")}`)
         .join("|");
+    const generationSignature = generationTasks.map((task) => `${task.id}:${task.status}`).join("|");
+    const streaming = messages.some((message) => message.status === "pending" || message.status === "streaming");
+    const hasInlineFailure = messages.some((message) => message.status === "error" && Boolean(message.errorMessage));
+    const timelineEntries: ConversationTimelineEntry[] = [
+        ...messages.map((message, index) => ({
+            index,
+            kind: "message" as const,
+            message,
+            timestamp: timelineTimestamp(message.createdAt),
+        })),
+        ...generationTasks.map((task, index) => ({
+            index: messages.length + index,
+            kind: "generation" as const,
+            task,
+            timestamp: timelineTimestamp(task.createdAt),
+        })),
+    ].sort(compareTimelineEntries);
+    const latestEntry = timelineEntries[timelineEntries.length - 1];
+    const latestTaskFailure = latestEntry?.kind === "generation" && latestEntry.task.status === "failed";
+    const showSessionFailure = sessionFailure && !streaming && !hasInlineFailure && !latestTaskFailure;
+    const showSubmissionError = Boolean(submissionError) && !showSessionFailure && !streaming;
 
     useLayoutEffect(() => {
         const element = scrollRef.current;
@@ -62,13 +92,13 @@ export function ConversationThread({
             return;
         }
         if (initializedSessionRef.current !== activeSessionId) {
-            element.scrollTop = element.scrollHeight;
+            scrollToBottom(element);
             initializedSessionRef.current = activeSessionId;
             nearBottomRef.current = true;
             prependHeightRef.current = null;
             const frame = requestAnimationFrame(() => {
                 if (nearBottomRef.current) {
-                    element.scrollTop = element.scrollHeight;
+                    scrollToBottom(element);
                 }
             });
 
@@ -79,17 +109,24 @@ export function ConversationThread({
             prependHeightRef.current = null;
             return;
         }
+        if (streaming) {
+            scrollToBottom(element);
+            nearBottomRef.current = true;
+            const frame = requestAnimationFrame(() => scrollToBottom(element));
+
+            return () => cancelAnimationFrame(frame);
+        }
         if (nearBottomRef.current) {
-            element.scrollTop = element.scrollHeight;
+            scrollToBottom(element);
             const frame = requestAnimationFrame(() => {
                 if (nearBottomRef.current) {
-                    element.scrollTop = element.scrollHeight;
+                    scrollToBottom(element);
                 }
             });
 
             return () => cancelAnimationFrame(frame);
         }
-    }, [activeSessionId, messages.length, streamSignature]);
+    }, [activeSessionId, generationSignature, generationTasks.length, messages.length, streamSignature, streaming]);
 
     const loadOlder = () => {
         const element = scrollRef.current;
@@ -123,7 +160,7 @@ export function ConversationThread({
         }
     };
 
-    if (isLoading && messages.length === 0) {
+    if (isLoading && messages.length === 0 && generationTasks.length === 0) {
         return (
             <div className={styles.thread}>
                 <div className={styles.threadState}>
@@ -159,8 +196,8 @@ export function ConversationThread({
             ref={scrollRef}
             role="log"
         >
-            {messages.length === 0 ? (
-                <ConversationEmpty hasSession={Boolean(activeSessionId)} />
+            {messages.length === 0 && generationTasks.length === 0 && !showSessionFailure ? (
+                <ConversationEmpty errorMessage={submissionError} hasSession={Boolean(activeSessionId)} />
             ) : (
                 <div className={styles.threadInner}>
                     {hasOlder ? (
@@ -170,18 +207,22 @@ export function ConversationThread({
                             </Button>
                         </div>
                     ) : null}
-                    {messages.map((message, index) => {
-                        const previousPrompt = previousUserPrompt(messages, index);
+                    {timelineEntries.map((entry) => {
+                        if (entry.kind === "generation") {
+                            return <ConversationGenerationTurn key={entry.task.id} task={entry.task} />;
+                        }
+
+                        const previousPrompt = previousUserPrompt(messages, entry.index);
 
                         return (
                             <ConversationMessage
                                 canReplay={
-                                    message.role === "assistant" &&
-                                    message.status === "complete" &&
+                                    entry.message.role === "assistant" &&
+                                    entry.message.status === "complete" &&
                                     Boolean(previousPrompt)
                                 }
-                                key={message.id}
-                                message={message}
+                                key={entry.message.id}
+                                message={entry.message}
                                 onApproval={onApproval}
                                 onOpenActivity={onOpenActivity}
                                 onReplay={() => {
@@ -194,10 +235,67 @@ export function ConversationThread({
                             />
                         );
                     })}
+                    {showSessionFailure ? (
+                        <ConversationErrorNotice className={styles.sessionFailureNotice}>
+                            <strong>最近一次生成失败。</strong>
+                            请重新发送上一条消息或稍后重试；若没有看到消息，可在左侧删除该会话。
+                        </ConversationErrorNotice>
+                    ) : null}
+                    {showSubmissionError ? (
+                        <ConversationErrorNotice className={styles.sessionFailureNotice}>
+                            <strong>上次提交失败。</strong>
+                            {submissionError}
+                        </ConversationErrorNotice>
+                    ) : null}
                 </div>
             )}
         </div>
     );
+}
+
+type ConversationTimelineEntry =
+    | {
+          index: number;
+          kind: "message";
+          message: ConversationTimelineMessage;
+          timestamp?: number;
+      }
+    | {
+          index: number;
+          kind: "generation";
+          task: GenerationTaskSummary;
+          timestamp?: number;
+      };
+
+function timelineTimestamp(value?: string): number | undefined {
+    if (!value) {
+        return undefined;
+    }
+
+    const timestamp = Date.parse(value);
+
+    return Number.isFinite(timestamp) ? timestamp : undefined;
+}
+
+function compareTimelineEntries(left: ConversationTimelineEntry, right: ConversationTimelineEntry): number {
+    if (left.timestamp === undefined && right.timestamp === undefined) {
+        return left.index - right.index;
+    }
+    if (left.timestamp === undefined) {
+        return 1;
+    }
+    if (right.timestamp === undefined) {
+        return -1;
+    }
+    if (left.timestamp !== right.timestamp) {
+        return left.timestamp - right.timestamp;
+    }
+
+    return left.index - right.index;
+}
+
+function scrollToBottom(element: HTMLDivElement) {
+    element.scrollTop = element.scrollHeight;
 }
 
 function contentSignature(content: ConversationTimelineMessage["contents"][number]): string {

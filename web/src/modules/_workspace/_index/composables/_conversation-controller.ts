@@ -4,10 +4,16 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useRouter, useSearchParams } from "next/navigation";
 
-import type { AgentMessage, AgentRun } from "@pudans-dev/api-client";
-import { infiniteQueryOptions, useInfiniteQuery, useQueries, useQueryClient } from "@tanstack/react-query";
+import type { AgentMessage, AgentRun, AgentRunEvent } from "@pudans-dev/api-client";
+import { infiniteQueryOptions, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ActivityContent } from "@tdesign-react/chat";
+import { MessagePlugin } from "tdesign-react";
 
+import { consoleErrorMessage } from "@/modules/_workspace/_console/composables/_errors";
+import {
+    DANS_AGENT_SESSIONS_KEY,
+    DANS_AGENT_SESSION_SUMMARY_KEY,
+} from "@/modules/_workspace/_console/modules/dans/composables/_query-keys";
 import {
     INDEX_ACTIVE_SESSION_PARAM,
     INDEX_PAGE_KEYS,
@@ -16,26 +22,40 @@ import {
     indexPageHref,
 } from "@/routes/(_workspace)/(_index)/paths";
 
-import type { ConversationTabItem, ConversationTimelineMessage } from "../components/conversation/conversation-types";
+import { creationModeForFeature } from "../components/ai-chat-composer/chat-input-catalog";
+import type { AiChatComposerRequest } from "../components/ai-chat-composer/chat-input-types";
+import { touchConversationSession, upsertConversationSession } from "../components/conversation/conversation-history";
+import type { ConversationTimelineMessage } from "../components/conversation/conversation-types";
 import {
     conversationMessageFromAgent,
     conversationMessageFromLive,
     conversationTitleFromPrompt,
 } from "../components/conversation/conversation-utils";
 import {
+    CREATION_TASKS_QUERY_KEY,
+    listGenerationTasks,
+    useSessionGenerationTasks,
+} from "../modules/create/composables/_generation";
+import {
+    CONVERSATION_PROJECTS_QUERY_KEY,
     CONVERSATION_SESSIONS_QUERY_KEY,
     CONVERSATION_SUMMARY_QUERY_KEY,
+    type ConversationSession,
+    ConversationStreamError,
     cancelConversationRun,
     conversationMessagesQueryKey,
     conversationSessionQueryKey,
     createConversationSession,
     decideConversationApproval,
+    deleteConversationSession,
     getConversationRunStatus,
     getConversationSession,
     listConversationMessages,
+    removeConversationSessionsFromCache,
     renameConversationSession,
     startConversationRun,
     subscribeAgentRunEvents,
+    updateConversationSessionModel,
     uploadConversationAssets,
 } from "./_conversation";
 import {
@@ -44,6 +64,7 @@ import {
     applyConversationRunEvent,
     createConversationLiveRun,
 } from "./_conversation-run";
+import { startComposerGeneration } from "./_creation-generation";
 
 const DEFAULT_SESSION_TITLE = "新会话";
 const DRAFT_PHASE_KEY = "draft";
@@ -73,21 +94,27 @@ export function useConversationController() {
             ? requestedActiveSessionId
             : (openSessionIds[0] ?? null);
     const requestedRunId = searchParams.get(INDEX_RUN_PARAM);
-    const sessionQueries = useQueries({
-        queries: openSessionIds.map((sessionId) => ({
-            queryFn: () => getConversationSession(sessionId),
-            queryKey: conversationSessionQueryKey(sessionId),
-            staleTime: 30_000,
-        })),
+    const activeSessionQuery = useQuery({
+        enabled: Boolean(activeSessionId),
+        queryFn: () => getConversationSession(activeSessionId ?? ""),
+        queryKey: conversationSessionQueryKey(activeSessionId ?? "none"),
+        staleTime: 30_000,
     });
-    const activeSessionQuery =
-        activeSessionId === null ? undefined : sessionQueries[openSessionIds.indexOf(activeSessionId)];
     const messagesQuery = useInfiniteQuery({
         ...conversationMessagesQueryOptions(activeSessionId ?? "none"),
         enabled: Boolean(activeSessionId),
     });
+    const generationTasksQuery = useSessionGenerationTasks(activeSessionId);
+    const generationTasks = useMemo(
+        () =>
+            [...(generationTasksQuery.data ?? [])].sort((left, right) =>
+                (left.createdAt ?? "").localeCompare(right.createdAt ?? ""),
+            ),
+        [generationTasksQuery.data],
+    );
     const [liveRuns, setLiveRuns] = useState<Record<string, ConversationLiveRun>>({});
     const [submissionPhases, setSubmissionPhases] = useState<Record<string, ConversationSubmissionPhase>>({});
+    const [submissionErrors, setSubmissionErrors] = useState<Record<string, string>>({});
     const subscriptionsRef = useRef(new Map<string, AbortController>());
     const restoredRunRef = useRef<string | null>(null);
     const watchRunRef = useRef<(run: ConversationLiveRun) => Promise<void>>(async () => undefined);
@@ -115,24 +142,24 @@ export function useConversationController() {
         return [...timeline, conversationMessageFromLive(activeLiveRun)];
     }, [activeLiveRun, persistedIds, persistedMessages]);
     const latestActivity = useMemo(() => latestConversationActivity(messages), [messages]);
-    const tabs: ConversationTabItem[] = openSessionIds.map((sessionId, index) => {
-        const query = sessionQueries[index];
-        const title = query?.data?.title?.trim();
-
-        return {
-            id: sessionId,
-            title: title || (query?.isPending ? "正在加载会话…" : query?.isError ? "会话不可用" : "未命名会话"),
-        };
-    });
     const running = isActiveRun(activeLiveRun);
     const activePhase = submissionPhases[activeSessionId ?? DRAFT_PHASE_KEY];
-    const loadingSession = Boolean(activeSessionId) && activeSessionQuery?.isPending;
+    const activeSubmissionError = activeSessionId ? submissionErrors[activeSessionId] : undefined;
+    const loadingSession = Boolean(activeSessionId) && activeSessionQuery.isPending;
 
     useEffect(() => {
-        for (const sessionId of openSessionIds) {
-            void queryClient.prefetchInfiniteQuery(conversationMessagesQueryOptions(sessionId));
+        if (activeSessionId) {
+            void queryClient.prefetchInfiniteQuery(conversationMessagesQueryOptions(activeSessionId));
         }
-    }, [openSessionIds, queryClient]);
+    }, [activeSessionId, queryClient]);
+
+    useEffect(() => {
+        if (openSessionIds.length > 1 && activeSessionId) {
+            router.replace(indexPageHref(INDEX_PAGE_KEYS.conversation, [activeSessionId], undefined, activeSessionId), {
+                scroll: false,
+            });
+        }
+    }, [activeSessionId, openSessionIds.length, router]);
 
     useEffect(
         () => () => {
@@ -197,27 +224,87 @@ export function useConversationController() {
         };
     }, [activeSessionId, requestedRunId]);
 
-    const navigateSessions = (sessionIds: string[], nextActiveSessionId?: string | null) => {
-        const ids = unique(sessionIds);
-        const activeId = nextActiveSessionId ?? ids[0];
+    const navigateSession = (sessionId?: string | null) => {
+        router.replace(
+            indexPageHref(
+                INDEX_PAGE_KEYS.conversation,
+                sessionId ? [sessionId] : [],
+                undefined,
+                sessionId ?? undefined,
+            ),
+            { scroll: false },
+        );
+    };
 
-        router.replace(indexPageHref(INDEX_PAGE_KEYS.conversation, ids, undefined, activeId ?? undefined), {
-            scroll: false,
+    const upsertSessionInList = (session: ConversationSession): void => {
+        queryClient.setQueryData<ConversationSession[]>(CONVERSATION_SESSIONS_QUERY_KEY, (current) =>
+            current ? upsertConversationSession(current, session) : current,
+        );
+    };
+
+    const touchSessionInList = (sessionId: string): void => {
+        queryClient.setQueryData<ConversationSession[]>(CONVERSATION_SESSIONS_QUERY_KEY, (current) => {
+            if (!current) {
+                return current;
+            }
+
+            const session = current.find((item) => item.id === sessionId);
+
+            return session ? upsertConversationSession(current, touchConversationSession(session)) : current;
         });
     };
 
-    const selectSession = (sessionId: string) => {
+    const openCreatedSession = (session: ConversationSession): void => {
+        queryClient.setQueryData(conversationSessionQueryKey(session.id), session);
+        upsertSessionInList(session);
+        navigateSession(session.id);
+        void invalidateSessionLists();
+    };
+
+    const selectSession = (sessionId: string | null) => {
         if (sessionId === activeSessionId) {
             return;
         }
 
-        navigateSessions(openSessionIds, sessionId);
+        navigateSession(sessionId);
     };
 
-    const closeSession = (sessionId: string) => {
-        const remaining = openSessionIds.filter((item) => item !== sessionId);
+    const clearSubmissionError = (sessionId: string | null): void => {
+        if (!sessionId) {
+            return;
+        }
 
-        navigateSessions(remaining, sessionId === activeSessionId ? remaining[0] : activeSessionId);
+        setSubmissionErrors((current) => {
+            if (!(sessionId in current)) {
+                return current;
+            }
+
+            const next = { ...current };
+
+            delete next[sessionId];
+
+            return next;
+        });
+    };
+
+    const recordSubmissionError = (sessionId: string, error: unknown, fallback: string): void => {
+        setSubmissionErrors((current) => ({
+            ...current,
+            [sessionId]: consoleErrorMessage(error, fallback),
+        }));
+    };
+
+    const discardCreatedSession = async (sessionId: string): Promise<boolean> => {
+        try {
+            await deleteConversationSession(sessionId);
+        } catch {
+            return false;
+        }
+
+        removeConversationSessionsFromCache(queryClient, [sessionId]);
+        queryClient.removeQueries({ queryKey: [...CREATION_TASKS_QUERY_KEY, "session", sessionId] });
+        void invalidateSessionLists();
+        return true;
     };
 
     const send = async ({ files, modelId, prompt, reasoning }: ConversationSendInput): Promise<void> => {
@@ -233,29 +320,51 @@ export function useConversationController() {
             throw new Error("上一条消息仍在发送，请稍候。");
         }
 
+        const previousSessionId = activeSessionId;
+        let createdSessionId: string | null = null;
+        let runAttempted = false;
+        let runCreated = false;
         const initialPhaseKey = activeSessionId ?? DRAFT_PHASE_KEY;
         let phaseKey = initialPhaseKey;
+
+        clearSubmissionError(activeSessionId);
         setSubmissionPhase(initialPhaseKey, "creating");
 
         try {
             let sessionId = activeSessionId;
-            let session = activeSessionQuery?.data;
+            let session = activeSessionQuery.data;
 
             if (!sessionId) {
-                session = await createConversationSession(conversationTitleFromPrompt(content));
+                const createdSession = await createConversationSession(
+                    conversationTitleFromPrompt(content),
+                    undefined,
+                    modelId,
+                );
+
+                session = createdSession;
                 sessionId = session.id;
+                createdSessionId = session.id;
                 phaseKey = sessionId;
-                queryClient.setQueryData(conversationSessionQueryKey(sessionId), session);
                 setSubmissionPhase(initialPhaseKey, undefined);
                 setSubmissionPhase(sessionId, "uploading");
-                navigateSessions([...openSessionIds, sessionId], sessionId);
-                void invalidateSessionLists();
+                openCreatedSession(createdSession);
             } else if (!session?.title || session.title.trim() === DEFAULT_SESSION_TITLE) {
                 const title = conversationTitleFromPrompt(content);
                 const renamed = await renameConversationSession(sessionId, title).catch(() => undefined);
 
                 if (renamed) {
                     queryClient.setQueryData(conversationSessionQueryKey(sessionId), renamed);
+                    upsertSessionInList(renamed);
+                }
+            }
+
+            if (modelId && session?.defaultModelId !== modelId) {
+                const updated = await updateConversationSessionModel(sessionId, modelId).catch(() => undefined);
+
+                if (updated) {
+                    session = updated;
+                    queryClient.setQueryData(conversationSessionQueryKey(sessionId), updated);
+                    upsertSessionInList(updated);
                 }
             }
 
@@ -263,6 +372,7 @@ export function useConversationController() {
             const assetIds = files.length > 0 ? await uploadConversationAssets(files) : [];
 
             setSubmissionPhase(sessionId, "starting");
+            runAttempted = true;
             const run = await startConversationRun({
                 assetIds,
                 content,
@@ -270,6 +380,7 @@ export function useConversationController() {
                 reasoning,
                 sessionId,
             });
+            runCreated = true;
             const liveRun = createConversationLiveRun(run);
 
             setLiveRuns((current) => ({
@@ -277,8 +388,115 @@ export function useConversationController() {
                 [liveRun.sessionId]: liveRun,
             }));
             setSubmissionPhase(sessionId, undefined);
+            touchSessionInList(sessionId);
             void refreshSession(sessionId);
             void watchRun(liveRun);
+        } catch (error) {
+            if (!runCreated) {
+                const failedSessionId = createdSessionId ?? activeSessionId;
+
+                if (failedSessionId) {
+                    recordSubmissionError(failedSessionId, error, "消息发送失败，请稍后重试。");
+                }
+
+                if (createdSessionId && !runAttempted) {
+                    const discarded = await discardCreatedSession(createdSessionId);
+
+                    if (discarded) {
+                        clearSubmissionError(createdSessionId);
+                        navigateSession(previousSessionId);
+                    }
+                }
+            }
+
+            throw error;
+        } finally {
+            setSubmissionPhase(initialPhaseKey, undefined);
+            setSubmissionPhase(phaseKey, undefined);
+        }
+    };
+
+    // 生成任务沿用当前会话，没有会话时才新建，避免每次生成都跳转到工作区。
+    const startGeneration = async (request: AiChatComposerRequest): Promise<void> => {
+        const capsule = request.capsule;
+        const mediaMode = creationModeForFeature(capsule?.kind);
+
+        if (!capsule || !mediaMode) {
+            throw new Error("当前输入框仅支持图片、视频和音频生成。");
+        }
+        if (!request.prompt.trim()) {
+            throw new Error("生成描述不能为空。");
+        }
+        if (running) {
+            throw new Error("当前会话仍在生成，请先停止后再发送。");
+        }
+        if (activePhase) {
+            throw new Error("上一条任务仍在提交，请稍候。");
+        }
+
+        let createdSession: ConversationSession | null = null;
+        let taskCreated = false;
+        const initialPhaseKey = activeSessionId ?? DRAFT_PHASE_KEY;
+        let phaseKey = initialPhaseKey;
+
+        clearSubmissionError(activeSessionId);
+        setSubmissionPhase(initialPhaseKey, "creating");
+
+        try {
+            let sessionId = activeSessionId;
+
+            if (!sessionId) {
+                const session = await createConversationSession(conversationTitleFromPrompt(request.prompt));
+
+                sessionId = session.id;
+                createdSession = session;
+                phaseKey = sessionId;
+                setSubmissionPhase(sessionId, "starting");
+            }
+
+            const task = await startComposerGeneration(queryClient, sessionId, request, mediaMode, capsule.kind);
+            taskCreated = true;
+
+            if (createdSession) {
+                openCreatedSession(createdSession);
+            }
+            void queryClient.invalidateQueries({
+                exact: true,
+                queryKey: [...CREATION_TASKS_QUERY_KEY, "session", sessionId],
+            });
+            void queryClient.invalidateQueries({ queryKey: CREATION_TASKS_QUERY_KEY });
+            touchSessionInList(sessionId);
+            void refreshSession(sessionId);
+            void MessagePlugin.success(`生成任务已提交：${task.id}`);
+        } catch (error) {
+            if (!taskCreated) {
+                const fallback = "生成任务提交失败，请稍后重试。";
+
+                if (createdSession) {
+                    const tasks = await listGenerationTasks(100, createdSession.id).catch(() => null);
+
+                    if (tasks && tasks.length === 0) {
+                        const discarded = await discardCreatedSession(createdSession.id);
+
+                        if (!discarded) {
+                            recordSubmissionError(createdSession.id, error, fallback);
+                            openCreatedSession(createdSession);
+                        }
+                    } else {
+                        const message =
+                            tasks && tasks.length > 0
+                                ? "提交结果未确认，请以会话中的生成记录为准。"
+                                : consoleErrorMessage(error, fallback);
+
+                        recordSubmissionError(createdSession.id, new Error(message), fallback);
+                        openCreatedSession(createdSession);
+                    }
+                } else if (activeSessionId) {
+                    recordSubmissionError(activeSessionId, error, fallback);
+                }
+            }
+
+            throw error;
         } finally {
             setSubmissionPhase(initialPhaseKey, undefined);
             setSubmissionPhase(phaseKey, undefined);
@@ -347,6 +565,27 @@ export function useConversationController() {
         void messagesQuery.refetch();
     };
 
+    const failRun = (sessionId: string, runId: string, message: string) => {
+        setLiveRuns((current) => {
+            const latest = current[sessionId];
+
+            if (!latest || latest.runId !== runId) {
+                return current;
+            }
+
+            return {
+                ...current,
+                [sessionId]: {
+                    ...latest,
+                    contents: latest.contents.map((item) => ({ ...item, status: "stop" as const })),
+                    errorMessage: message,
+                    status: "error",
+                },
+            };
+        });
+        void MessagePlugin.error(message);
+    };
+
     async function watchRun(run: ConversationLiveRun) {
         const sessionId = run.sessionId;
         let lastEventId: string | undefined;
@@ -363,6 +602,9 @@ export function useConversationController() {
                     onEvent: (event) => {
                         if (event.type && TERMINAL_EVENT_TYPES.has(event.type)) {
                             terminal = true;
+                        }
+                        if (event.type === "run.failed") {
+                            void MessagePlugin.error(runFailureMessage(event));
                         }
 
                         setLiveRuns((current) => {
@@ -385,6 +627,10 @@ export function useConversationController() {
                 });
             } catch (error) {
                 if (controller.signal.aborted) {
+                    break;
+                }
+                if (isFatalStreamError(error)) {
+                    failRun(sessionId, run.runId, error.message);
                     break;
                 }
                 if (attempt >= MAX_EVENT_RECONNECTS) {
@@ -420,6 +666,9 @@ export function useConversationController() {
                             [sessionId]: liveRunFromStatus(latest, status),
                         };
                     });
+                    if (status.status === "failed") {
+                        void MessagePlugin.error(status.errorMessage || "Agent 运行失败。");
+                    }
                     finished = true;
                     break;
                 }
@@ -454,7 +703,14 @@ export function useConversationController() {
                     [sessionId]: liveRunFromStatus(latest, run),
                 };
             });
+            if (run.status === "failed") {
+                void MessagePlugin.error(run.errorMessage || "Agent 运行失败。");
+            }
         } catch {
+            const message =
+                error instanceof Error
+                    ? `无法继续接收运行事件：${error.message}`
+                    : "无法继续接收运行事件，请刷新会话。";
             setLiveRuns((current) => {
                 const latest = current[sessionId];
 
@@ -466,14 +722,12 @@ export function useConversationController() {
                     ...current,
                     [sessionId]: {
                         ...latest,
-                        errorMessage:
-                            error instanceof Error
-                                ? `无法继续接收运行事件：${error.message}`
-                                : "无法继续接收运行事件，请刷新会话。",
+                        errorMessage: message,
                         status: "error",
                     },
                 };
             });
+            void MessagePlugin.error(message);
         }
     }
 
@@ -491,8 +745,11 @@ export function useConversationController() {
 
     const invalidateSessionLists = () =>
         Promise.all([
+            queryClient.invalidateQueries({ queryKey: CONVERSATION_PROJECTS_QUERY_KEY }),
             queryClient.invalidateQueries({ queryKey: CONVERSATION_SESSIONS_QUERY_KEY }),
             queryClient.invalidateQueries({ queryKey: CONVERSATION_SUMMARY_QUERY_KEY }),
+            queryClient.invalidateQueries({ queryKey: DANS_AGENT_SESSIONS_KEY }),
+            queryClient.invalidateQueries({ queryKey: DANS_AGENT_SESSION_SUMMARY_KEY }),
         ]);
 
     const setSubmissionPhase = (key: string, phase: ConversationSubmissionPhase | undefined) => {
@@ -514,12 +771,12 @@ export function useConversationController() {
 
     return {
         activePhase,
-        activeSession: activeSessionQuery?.data,
-        activeSessionError: activeSessionQuery?.error,
+        activeSession: activeSessionQuery.data,
+        activeSessionError: activeSessionQuery.error,
         activeSessionId,
-        closeSession,
         decideApproval,
         hasOlder: Boolean(messagesQuery.hasNextPage),
+        generationTasks,
         isFetchingOlder: messagesQuery.isFetchingNextPage,
         isLoadingMessages: loadingSession || (Boolean(activeSessionId) && messagesQuery.isPending),
         loadOlder,
@@ -530,9 +787,10 @@ export function useConversationController() {
         running,
         selectSession,
         send,
+        startGeneration,
         stop,
+        submissionError: activeSubmissionError,
         submissionLabel: phaseLabel(activePhase),
-        tabs,
     };
 }
 
@@ -588,6 +846,24 @@ function isActiveRun(run: ConversationLiveRun | undefined): boolean {
 
 function isTerminalRunStatus(status: string | undefined): boolean {
     return status === "completed" || status === "failed" || status === "cancelled";
+}
+
+function isFatalStreamError(error: unknown): error is ConversationStreamError {
+    return error instanceof ConversationStreamError && error.status >= 400 && error.status < 500;
+}
+
+function runFailureMessage(event: AgentRunEvent): string {
+    const data = event.data;
+
+    if (data && typeof data === "object" && !Array.isArray(data)) {
+        const message = (data as { errorMessage?: unknown }).errorMessage;
+
+        if (typeof message === "string" && message.trim()) {
+            return message;
+        }
+    }
+
+    return "Agent 运行失败。";
 }
 
 function liveRunFromStatus(current: ConversationLiveRun, run: AgentRun): ConversationLiveRun {

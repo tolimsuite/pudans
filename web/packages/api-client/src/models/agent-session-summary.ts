@@ -18,4 +18,7 @@ export interface AgentSessionSummary {
     'active'?: number;
     'latestMessageAt'?: string;
     'total'?: number;
+    'totalInputTokens'?: number;
+    'totalOutputTokens'?: number;
+    'totalTokens'?: number;
 }

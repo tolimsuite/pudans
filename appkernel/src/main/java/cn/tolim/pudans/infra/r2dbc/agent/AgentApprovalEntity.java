@@ -10,6 +10,7 @@ import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import org.springframework.data.annotation.Id;
+import org.springframework.data.relational.core.mapping.Column;
 import org.springframework.data.relational.core.mapping.Table;
 
 @Data
@@ -25,7 +26,9 @@ public class AgentApprovalEntity {
     private UUID runId;
     private UUID toolCallId;
     private String status;
+    @Column("request_jsonb")
     private String requestJson;
+    @Column("decision_jsonb")
     private String decisionJson;
     private String decidedBy;
     private OffsetDateTime decidedAt;

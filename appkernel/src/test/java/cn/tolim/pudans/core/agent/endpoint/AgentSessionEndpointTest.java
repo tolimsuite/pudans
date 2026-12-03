@@ -7,8 +7,12 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import cn.tolim.pudans.contract.agent.AgentSession;
+import cn.tolim.pudans.contract.agent.dto.AgentSessionBatchDeleteItem;
+import cn.tolim.pudans.contract.agent.dto.AgentSessionBatchDeleteRequest;
+import cn.tolim.pudans.contract.agent.dto.AgentSessionBatchDeleteResult;
 import cn.tolim.pudans.contract.agent.dto.AgentSessionCreateRequest;
 import cn.tolim.pudans.contract.agent.dto.AgentSessionPage;
+import cn.tolim.pudans.contract.agent.dto.AgentSessionShare;
 import cn.tolim.pudans.contract.agent.dto.AgentSessionSummary;
 import cn.tolim.pudans.core.agent.runtime.AgentRuntimeAudit;
 import cn.tolim.pudans.core.agent.runtime.AgentSessions;
@@ -110,7 +114,7 @@ class AgentSessionEndpointTest {
     @Test
     void summarizesEverySessionForAdministrativeInspection() {
         when(sessions.summaryAll())
-                .thenReturn(Mono.just(new AgentSessionSummary(3, 2, Instant.now())));
+                .thenReturn(Mono.just(new AgentSessionSummary(3, 2, Instant.now(), 120, 80, 200)));
 
         client.get()
                 .uri("/agentsessions/-/all-summary")
@@ -121,7 +125,83 @@ class AgentSessionEndpointTest {
                 .jsonPath("$.total")
                 .isEqualTo(3)
                 .jsonPath("$.active")
-                .isEqualTo(2);
+                .isEqualTo(2)
+                .jsonPath("$.totalInputTokens")
+                .isEqualTo(120)
+                .jsonPath("$.totalOutputTokens")
+                .isEqualTo(80)
+                .jsonPath("$.totalTokens")
+                .isEqualTo(200);
+    }
+
+    @Test
+    void deletesASessionAndRecordsAudit() {
+        var session = session();
+        when(identity.resolve(any())).thenReturn(Mono.just(new RequestIdentity("alice", "workspace-a")));
+        when(sessions.delete(any(), any())).thenReturn(Mono.just(session));
+        when(audits.sessionDeleted(any(), any())).thenReturn(Mono.empty());
+
+        client.delete()
+                .uri("/agentsessions/{id}", session.id())
+                .exchange()
+                .expectStatus()
+                .isNoContent()
+                .expectBody()
+                .isEmpty();
+
+        verify(sessions).delete(any(), org.mockito.ArgumentMatchers.eq(session.id()));
+        verify(audits).sessionDeleted(any(), any());
+    }
+
+    @Test
+    void batchDeletesSessionsAndReturnsPerItemResults() {
+        var first = UUID.randomUUID();
+        var second = UUID.randomUUID();
+        var result = new AgentSessionBatchDeleteResult(java.util.List.of(
+                new AgentSessionBatchDeleteItem(first, true, null, null),
+                new AgentSessionBatchDeleteItem(second, false, "agent-session-not-found", "Agent 会话不存在。")));
+        when(identity.resolve(any())).thenReturn(Mono.just(new RequestIdentity("alice", "workspace-a")));
+        when(sessions.batchDelete(any(), any())).thenReturn(Mono.just(result));
+        when(audits.sessionsBatchDeleted(any(), any())).thenReturn(Mono.empty());
+
+        client.post()
+                .uri("/agentsessions/-/batch-delete")
+                .header("Content-Type", "application/json")
+                .bodyValue("{\"sessionIds\":[\"" + first + "\",\"" + second + "\"]}")
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .jsonPath("$.items[0].deleted")
+                .isEqualTo(true)
+                .jsonPath("$.items[1].code")
+                .isEqualTo("agent-session-not-found");
+
+        var captor = ArgumentCaptor.forClass(AgentSessionBatchDeleteRequest.class);
+        verify(sessions).batchDelete(any(), captor.capture());
+        assertThat(captor.getValue().sessionIds()).containsExactly(first, second);
+        verify(audits).sessionsBatchDeleted(any(), any());
+    }
+
+    @Test
+    void sharesASessionAsAnAuthenticatedDeepLink() {
+        var sessionId = UUID.randomUUID();
+        var share = new AgentSessionShare(
+                "/workspace/index?index=conversation&session=" + sessionId + "&active=" + sessionId);
+        when(identity.resolve(any())).thenReturn(Mono.just(new RequestIdentity("alice", "workspace-a")));
+        when(sessions.share(any(), any())).thenReturn(Mono.just(share));
+        when(audits.sessionShared(any(), any())).thenReturn(Mono.empty());
+
+        client.post()
+                .uri("/agentsessions/{id}/-/share", sessionId)
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .jsonPath("$.path")
+                .isEqualTo(share.path());
+
+        verify(audits).sessionShared(any(), org.mockito.ArgumentMatchers.eq(sessionId));
     }
 
     private static AgentSession session() {
@@ -138,6 +218,8 @@ class AgentSessionEndpointTest {
                 null,
                 projectId,
                 "active",
+                null,
+                null,
                 null,
                 Instant.now(),
                 Instant.now());

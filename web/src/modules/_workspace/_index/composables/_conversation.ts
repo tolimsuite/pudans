@@ -8,10 +8,12 @@ import {
     type AgentSession,
     type AgentSessionCreateRequest,
     type AgentSessionSummary,
+    type AgentSessionUpdateRequest,
     type Asset,
     apiClient,
     axiosInstance,
 } from "@pudans-dev/api-client";
+import type { QueryClient } from "@tanstack/react-query";
 
 import { csrfHeaders } from "@/modules/_auth/composables/_auth-login";
 import { createStorageFileDownloadUrl } from "@/modules/_workspace/_console/composables/_storage";
@@ -20,6 +22,8 @@ import { uploadWorkspaceAssets } from "./_workspace-assets";
 
 const API_ROOT = "/apis/api.pudans.tolim.cn/v1alpha1";
 const CONVERSATION_UPLOAD_MODULE = "agent";
+export const CONVERSATION_DEFAULT_TEMPERATURE = 0.7;
+export const CONVERSATION_DEFAULT_MAX_OUTPUT_TOKENS = 4096;
 
 const CONVERSATION_QUERY_ROOT = ["index", "conversation"] as const;
 export const CONVERSATION_PROJECTS_QUERY_KEY = [...CONVERSATION_QUERY_ROOT, "projects"] as const;
@@ -28,7 +32,18 @@ export const CONVERSATION_SUMMARY_QUERY_KEY = [...CONVERSATION_QUERY_ROOT, "summ
 
 export type ConversationProject = AgentProject & { id: string };
 
-export type ConversationSession = AgentSession & { id: string };
+export type ConversationSession = AgentSession & { id: string; pinnedAt?: string | null };
+
+type ConversationSessionBatchDeleteItem = {
+    code?: string | null;
+    deleted: boolean;
+    message?: string | null;
+    sessionId: string;
+};
+
+export type ConversationSessionBatchDeleteResult = {
+    items: ConversationSessionBatchDeleteItem[];
+};
 
 export type ConversationMessagePage = AgentMessagePage;
 
@@ -51,6 +66,29 @@ export function conversationAssetQueryKey(assetId: string) {
 
 export function conversationDownloadUrlQueryKey(storageFileId: string) {
     return [...CONVERSATION_QUERY_ROOT, "download-url", storageFileId] as const;
+}
+
+export function removeConversationSessionsFromCache(queryClient: QueryClient, sessionIds: readonly string[]): void {
+    const removedIds = new Set(sessionIds);
+
+    queryClient.setQueryData<ConversationSession[]>(CONVERSATION_SESSIONS_QUERY_KEY, (current) =>
+        current?.filter((session) => !removedIds.has(session.id)),
+    );
+    for (const sessionId of removedIds) {
+        queryClient.removeQueries({ queryKey: conversationSessionQueryKey(sessionId) });
+        queryClient.removeQueries({ queryKey: conversationMessagesQueryKey(sessionId) });
+    }
+}
+
+export async function removeConversationSessionsWithCache(
+    queryClient: QueryClient,
+    sessionIds: readonly string[],
+): Promise<void> {
+    removeConversationSessionsFromCache(queryClient, sessionIds);
+    await Promise.all([
+        queryClient.invalidateQueries({ queryKey: CONVERSATION_SESSIONS_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: CONVERSATION_SUMMARY_QUERY_KEY }),
+    ]);
 }
 
 export async function listMyConversationSessions(limit = 20): Promise<ConversationSession[]> {
@@ -101,8 +139,13 @@ export async function createConversationProject(input: {
     return response.data as ConversationProject;
 }
 
-export async function createConversationSession(title?: string, projectId?: string): Promise<ConversationSession> {
+export async function createConversationSession(
+    title?: string,
+    projectId?: string,
+    defaultModelId?: string,
+): Promise<ConversationSession> {
     const request: AgentSessionCreateRequest = {
+        defaultModelId,
         projectId,
         title: title?.trim() || undefined,
     };
@@ -125,13 +168,14 @@ export async function createProjectConversationSession(
     return createConversationSession(title, projectId);
 }
 
-export async function renameConversationSession(sessionId: string, title: string): Promise<ConversationSession> {
+async function updateConversationSessionMetadata(
+    sessionId: string,
+    request: AgentSessionUpdateRequest,
+): Promise<ConversationSession> {
     const response = await apiClient.agentSession.updateAgentSessionMetadata(
         {
             name: sessionId,
-            agentSessionUpdateRequest: {
-                title,
-            },
+            agentSessionUpdateRequest: request,
         },
         { headers: csrfHeaders() },
     );
@@ -141,6 +185,71 @@ export async function renameConversationSession(sessionId: string, title: string
     }
 
     return response.data as ConversationSession;
+}
+
+export async function renameConversationSession(sessionId: string, title: string): Promise<ConversationSession> {
+    return updateConversationSessionMetadata(sessionId, { title });
+}
+
+export async function updateConversationSessionModel(
+    sessionId: string,
+    defaultModelId: string,
+): Promise<ConversationSession> {
+    return updateConversationSessionMetadata(sessionId, { defaultModelId });
+}
+
+export async function setConversationSessionPinned(sessionId: string, pinned: boolean): Promise<ConversationSession> {
+    const response = await axiosInstance.patch<AgentSession>(
+        `${API_ROOT}/agentsessions/${encodeURIComponent(sessionId)}/-/metadata`,
+        { pinned },
+        { headers: csrfHeaders() },
+    );
+
+    if (!response.data.id) {
+        throw new Error("更新置顶状态响应缺少标识。");
+    }
+
+    return response.data as ConversationSession;
+}
+
+export async function shareConversationSession(sessionId: string): Promise<string> {
+    const response = await axiosInstance.post<{ path?: string }>(
+        `${API_ROOT}/agentsessions/${encodeURIComponent(sessionId)}/-/share`,
+        undefined,
+        { headers: csrfHeaders() },
+    );
+    const path = response.data.path?.trim();
+
+    if (!path) {
+        throw new Error("分享响应缺少会话链接。");
+    }
+
+    return path;
+}
+
+export async function deleteConversationSession(sessionId: string): Promise<void> {
+    await axiosInstance.delete(`${API_ROOT}/agentsessions/${encodeURIComponent(sessionId)}`, {
+        headers: csrfHeaders(),
+    });
+}
+
+export async function deleteConversationSessionWithCache(queryClient: QueryClient, sessionId: string): Promise<void> {
+    await deleteConversationSession(sessionId);
+    await removeConversationSessionsWithCache(queryClient, [sessionId]);
+}
+
+export async function deleteConversationSessions(
+    sessionIds: readonly string[],
+): Promise<ConversationSessionBatchDeleteResult> {
+    const response = await axiosInstance.post<ConversationSessionBatchDeleteResult>(
+        `${API_ROOT}/agentsessions/-/batch-delete`,
+        { sessionIds },
+        { headers: csrfHeaders() },
+    );
+
+    return {
+        items: response.data.items ?? [],
+    };
 }
 
 export async function listConversationMessages(
@@ -161,8 +270,13 @@ export async function listConversationMessages(
 }
 
 export async function startConversationRun(input: AgentRunStartRequest): Promise<AgentRun> {
+    const request: AgentRunStartRequest = {
+        ...input,
+        maxOutputTokens: conversationOutputLimit(input.maxOutputTokens),
+        temperature: conversationTemperature(input.temperature),
+    };
     const response = await apiClient.agentRun.startAgentRun(
-        { agentRunStartRequest: input },
+        { agentRunStartRequest: request },
         { headers: csrfHeaders() },
     );
 
@@ -171,6 +285,20 @@ export async function startConversationRun(input: AgentRunStartRequest): Promise
     }
 
     return response.data;
+}
+
+// 缺少采样温度时下发最低保底值，避免后端按渠道默认高温参数计费。
+function conversationTemperature(value: number | undefined): number {
+    return typeof value === "number" && Number.isFinite(value)
+        ? Math.min(2, Math.max(0, value))
+        : CONVERSATION_DEFAULT_TEMPERATURE;
+}
+
+// 缺少输出上限时按保底值请求，防止空值放大为模型最大输出。
+function conversationOutputLimit(value: number | undefined): number {
+    return typeof value === "number" && Number.isFinite(value) && value > 0
+        ? Math.floor(value)
+        : CONVERSATION_DEFAULT_MAX_OUTPUT_TOKENS;
 }
 
 export async function cancelConversationRun(runId: string): Promise<AgentRun> {
@@ -217,6 +345,16 @@ export type AgentRunEventSubscription = {
     signal?: AbortSignal;
 };
 
+export class ConversationStreamError extends Error {
+    readonly status: number;
+
+    constructor(status: number, message: string) {
+        super(message);
+        this.name = "ConversationStreamError";
+        this.status = status;
+    }
+}
+
 export async function subscribeAgentRunEvents(runId: string, options: AgentRunEventSubscription): Promise<void> {
     const response = await fetch(`${API_ROOT}/agentruns/${encodeURIComponent(runId)}/events`, {
         credentials: "include",
@@ -225,8 +363,8 @@ export async function subscribeAgentRunEvents(runId: string, options: AgentRunEv
     });
 
     if (!response.ok) {
-        const detail = await response.text().catch(() => "");
-        throw new Error(detail || `运行事件流连接失败（${response.status}）。`);
+        const detail = await responseErrorDetail(response);
+        throw new ConversationStreamError(response.status, detail || `运行事件流连接失败（${response.status}）。`);
     }
     if (!response.body) {
         throw new Error("浏览器不支持读取运行事件流。");
@@ -249,7 +387,9 @@ export async function subscribeAgentRunEvents(runId: string, options: AgentRunEv
             buffer = frames.pop() ?? "";
 
             for (const frame of frames) {
-                await dispatchFrame(frame, options);
+                if (!(await dispatchFrame(frame, options))) {
+                    return;
+                }
             }
         }
 
@@ -259,6 +399,24 @@ export async function subscribeAgentRunEvents(runId: string, options: AgentRunEv
         }
     } finally {
         reader.releaseLock();
+    }
+}
+
+async function responseErrorDetail(response: Response): Promise<string> {
+    const body = await response.text().catch(() => "");
+
+    if (!body.trim()) {
+        return "";
+    }
+
+    try {
+        const parsed = JSON.parse(body) as { detail?: unknown; message?: unknown };
+        const detail = typeof parsed.detail === "string" ? parsed.detail.trim() : "";
+        const message = typeof parsed.message === "string" ? parsed.message.trim() : "";
+
+        return detail || message;
+    } catch {
+        return body.trim();
     }
 }
 
@@ -283,7 +441,7 @@ function streamHeaders(lastEventId?: string): HeadersInit {
     return headers;
 }
 
-async function dispatchFrame(frame: string, options: AgentRunEventSubscription): Promise<void> {
+async function dispatchFrame(frame: string, options: AgentRunEventSubscription): Promise<boolean> {
     let eventName = "";
     const dataLines: string[] = [];
 
@@ -301,10 +459,16 @@ async function dispatchFrame(frame: string, options: AgentRunEventSubscription):
     }
 
     if (dataLines.length === 0) {
-        return;
+        return true;
     }
 
-    const parsed = JSON.parse(dataLines.join("\n")) as AgentRunEvent;
+    const payload = dataLines.join("\n");
+
+    if (payload.trim() === "[DONE]") {
+        return false;
+    }
+
+    const parsed = JSON.parse(payload) as AgentRunEvent;
     const event = {
         ...parsed,
         type: parsed.type || eventName || undefined,
@@ -314,6 +478,8 @@ async function dispatchFrame(frame: string, options: AgentRunEventSubscription):
         options.onEventId?.(event.eventId);
     }
     await options.onEvent(event);
+
+    return true;
 }
 
 function ensureSessions(items: AgentSession[]): ConversationSession[] {
