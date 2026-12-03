@@ -4,13 +4,17 @@ import { type ReactNode, useState } from "react";
 
 import Image from "next/image";
 
-import { useQuery } from "@tanstack/react-query";
 import { FileIcon, LinkIcon, MusicIcon } from "tdesign-icons-react";
-import { Alert, Button, Drawer, Loading, Skeleton, Tag } from "tdesign-react";
+import { Alert, Button, Drawer, Loading, Tag } from "tdesign-react";
 
 import { useWorkspaceAssetUrl } from "@/modules/_workspace/_index/modules/assets/composables/_asset-url";
 // 类型与来源复用资产库中文口径，保持控制台与用户端命名一致。
-import { assetKindLabel, assetSourceLabel } from "@/modules/_workspace/_index/modules/assets/composables/_library-data";
+import {
+    assetKindLabel,
+    assetSourceLabel,
+    assetStatusLabel,
+    assetStatusTheme,
+} from "@/modules/_workspace/_index/modules/assets/composables/_library-data";
 
 import { CopyableIdentifier } from "../../../../components/copyable-identifier";
 import { DescriptionGrid } from "../../../../components/description-grid";
@@ -18,7 +22,7 @@ import { EmptyValue } from "../../../../components/empty-value";
 import { ObjectDetails } from "../../../../components/object-details";
 import { consoleErrorMessage } from "../../../../composables/_errors";
 import { formatBytes, formatDateTime, formatElapsedTime } from "../../../../composables/_format";
-import { type Asset, getAsset } from "../../composables/_dans";
+import type { Asset } from "../../composables/_dans";
 
 export type AssetWithStorage = Asset & {
     settings?: Record<string, unknown>;
@@ -35,11 +39,7 @@ type AssetMediaKind = "audio" | "file" | "image" | "video";
 
 // 集中展示资产预览、元数据和生成参数。
 export function AssetDetailDrawer({ asset, onClose }: AssetDetailDrawerProps) {
-    const detailQuery = useQuery({
-        queryFn: async () => (await getAsset(asset.id)) as AssetWithStorage,
-        queryKey: ["dans", "creation", "asset-detail", asset.id],
-    });
-    const detail = detailQuery.data ?? asset;
+    const detail = asset;
     const metadataPreview = previewUrlOf(detail.metadata);
     const fileUrl = useWorkspaceAssetUrl(metadataPreview ? undefined : detail.storageFileId);
     const signedUrl = metadataPreview ?? fileUrl.data;
@@ -61,19 +61,6 @@ export function AssetDetailDrawer({ asset, onClose }: AssetDetailDrawerProps) {
             visible
         >
             <div className="flex min-w-0 flex-col gap-6">
-                {detailQuery.error ? (
-                    <Alert
-                        message={`资产详情加载失败：${consoleErrorMessage(detailQuery.error)}`}
-                        operation={
-                            <Button onClick={() => void detailQuery.refetch()} size="small" variant="text">
-                                重试
-                            </Button>
-                        }
-                        theme="error"
-                    />
-                ) : null}
-                {detailQuery.isPending ? <Skeleton animation="gradient" theme="paragraph" /> : null}
-
                 <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
                     <div className="flex min-w-0 flex-col gap-1">
                         <span className="text-lg font-semibold break-words">{detail.name || "未命名资产"}</span>
@@ -81,7 +68,11 @@ export function AssetDetailDrawer({ asset, onClose }: AssetDetailDrawerProps) {
                             {assetKindLabel(detail.kind)} · {assetSourceLabel(detail.source)}
                         </span>
                     </div>
-                    {detail.status ? <Tag variant="light">{detail.status}</Tag> : null}
+                    {detail.status ? (
+                        <Tag theme={assetStatusTheme(detail.status)} variant="light">
+                            {assetStatusLabel(detail.status)}
+                        </Tag>
+                    ) : null}
                 </div>
 
                 <DescriptionGrid
@@ -90,7 +81,7 @@ export function AssetDetailDrawer({ asset, onClose }: AssetDetailDrawerProps) {
                         { label: "资产标识", value: <CopyableIdentifier mask value={detail.id} /> },
                         { label: "类型", value: assetKindLabel(detail.kind) },
                         { label: "来源", value: assetSourceLabel(detail.source) },
-                        { label: "状态", value: detail.status ?? <EmptyValue /> },
+                        { label: "状态", value: assetStatusLabel(detail.status) },
                         { label: "内容类型", value: detail.contentType ?? <EmptyValue /> },
                         { label: "大小", value: formatBytes(detail.size) },
                         { label: "尺寸", value: dimensions },
@@ -204,11 +195,7 @@ export function AssetDetailDrawer({ asset, onClose }: AssetDetailDrawerProps) {
 
                 <section className="flex min-w-0 flex-col gap-2">
                     <SectionHeading title="资产参数" />
-                    {detailQuery.isPending ? (
-                        <Skeleton animation="gradient" theme="paragraph" />
-                    ) : (
-                        <ObjectDetails emptyText="未填写" value={detail.settings} />
-                    )}
+                    <ObjectDetails emptyText="未填写" value={detail.settings} />
                 </section>
             </div>
         </Drawer>

@@ -120,10 +120,10 @@ export async function listMyActivitySubmissions(name: string): Promise<ActivityS
     return response.data;
 }
 
-// 候选只取当前用户作品，上限 100 条避免弹窗一次拉全量。
-export async function listSubmissionCandidates(creator: string): Promise<ActivityWorkPage> {
-    const response = await axiosInstance.get<ActivityWorkPage>(`${API_ROOT}/works/-/all`, {
-        params: { creator, limit: SUBMISSION_CANDIDATE_LIMIT },
+// 候选接口按登录身份返回本人已发布作品，上限 100 条避免弹窗一次拉全量。
+export async function listSubmissionCandidates(): Promise<ActivityWorkPage> {
+    const response = await axiosInstance.get<ActivityWorkPage>(`${API_ROOT}/works/-/mine`, {
+        params: { limit: SUBMISSION_CANDIDATE_LIMIT },
     });
 
     return response.data;

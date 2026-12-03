@@ -1,18 +1,22 @@
 "use client";
 
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import Image from "next/image";
+import { useRouter } from "next/navigation";
 
-import { useQuery } from "@tanstack/react-query";
-import { ArrowRightIcon, BrowseGalleryIcon, CalendarIcon, FileIcon } from "tdesign-icons-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowRightIcon, BrowseGalleryIcon, CalendarIcon, EditIcon, FileIcon } from "tdesign-icons-react";
 import { Button, Loading, Tag } from "tdesign-react";
 
 import { GlobalDialog } from "@/components/ui/global-dialog";
+import { CONSOLE_WORKSPACE_KEY } from "@/composables/workspace-navigation";
 import { consoleErrorMessage } from "@/modules/_workspace/_console/composables/_errors";
 import type { Activity, Template } from "@/modules/_workspace/_console/modules/dans/composables/_dans";
+import { listWorkspaceAssets } from "@/modules/_workspace/_index/composables/_workspace-assets";
 import { ExploreKindIcon } from "@/modules/_workspace/_index/modules/explore/components/explore-kind-icon";
 import { type ExploreItem, listExploreFeed } from "@/modules/_workspace/_index/modules/explore/composables/_explore";
+import { reconcileGenerationTasks } from "@/stores/_workspace/task-store";
 
 import {
     type ComposerMediaMode,
@@ -23,8 +27,14 @@ import {
     composerRatioOptions,
     composerResolutionOptions,
 } from "../../../components/floating-chat-composer/composer-types";
-import { CREATE_SECTIONS, type CreateMediaFilter, type CreateSection } from "../composables/_create";
-import { useCreationTasks } from "../composables/_generation";
+import {
+    CREATE_PUBLIC_WORKS_QUERY_KEY,
+    CREATE_RESULT_ASSETS_QUERY_KEY,
+    CREATE_SECTIONS,
+    type CreateMediaFilter,
+    type CreateSection,
+} from "../composables/_create";
+import { isActiveGenerationTask, useCreationTasks } from "../composables/_generation";
 import { listPublicActivities, listPublicTemplates } from "../composables/_public-content";
 import styles from "../styles/create-view.module.css";
 import { AssetCoverImage } from "./asset-cover-image";
@@ -33,6 +43,14 @@ import { CreateShowcaseFeed } from "./create-showcase-feed";
 function FeedNotice({ error }: { error: unknown }) {
     // 错误提示复用统一解析，保留后端返回的可读文案。
     return <div className={styles.feedNotice}>{consoleErrorMessage(error)}</div>;
+}
+
+type ContentConsoleTab = "activities" | "templates";
+
+function contentConsoleHref(tab: ContentConsoleTab, id: string): string {
+    const params = new URLSearchParams({ dans: "creation-content", id, tab });
+
+    return `/workspace/${CONSOLE_WORKSPACE_KEY}?${params.toString()}`;
 }
 
 type FeedStateProps = {
@@ -54,13 +72,26 @@ function FeedState({ copy, icon, title }: FeedStateProps) {
     );
 }
 
-function DiscoverFeed({ mediaType }: { mediaType: CreateMediaFilter }) {
+function DiscoverFeed({
+    mediaType,
+    modelsByMediaMode,
+}: {
+    mediaType: CreateMediaFilter;
+    modelsByMediaMode: TemplateModels;
+}) {
     // 公开作品与本人的生成任务共用同一个网格，状态卡片排在前列便于查看进度。
+    const queryClient = useQueryClient();
     const worksQuery = useQuery({
         queryFn: () => listExploreFeed(mediaType, null, 100),
-        queryKey: ["index", "creation", "public-works", mediaType],
+        queryKey: [...CREATE_PUBLIC_WORKS_QUERY_KEY, mediaType],
     });
     const tasksQuery = useCreationTasks(24);
+    const hasActiveTasks = (tasksQuery.data ?? []).some((task) => isActiveGenerationTask(task));
+    const resultAssetsQuery = useQuery({
+        queryFn: () => listWorkspaceAssets({ limit: 100 }),
+        queryKey: CREATE_RESULT_ASSETS_QUERY_KEY,
+        refetchInterval: hasActiveTasks ? 4000 : false,
+    });
     const normalizedMediaType = mediaType.toLowerCase();
     const works = (worksQuery.data?.items ?? []).filter((item): item is ExploreItem & { workId: string } =>
         Boolean(item.workId),
@@ -68,9 +99,26 @@ function DiscoverFeed({ mediaType }: { mediaType: CreateMediaFilter }) {
     const tasks = (tasksQuery.data ?? []).filter(
         (task) => mediaType === "ALL" || task.mediaType?.toLowerCase() === normalizedMediaType,
     );
-    const error = worksQuery.error ?? tasksQuery.error;
+    const error = worksQuery.error ?? tasksQuery.error ?? resultAssetsQuery.error;
     const loading = worksQuery.isLoading || (tasksQuery.isLoading && works.length === 0);
     const hasContent = works.length > 0 || tasks.length > 0;
+    const succeededTaskSignature = (tasksQuery.data ?? [])
+        .filter((task) => task.status === "succeeded")
+        .map((task) => task.id)
+        .join(",");
+
+    useEffect(() => {
+        if (tasksQuery.data) {
+            reconcileGenerationTasks(tasksQuery.data, queryClient);
+        }
+    }, [queryClient, tasksQuery.data]);
+
+    // 任务成功后再刷新一次结果资产，确保刚归档的文件立刻出现在发现流。
+    useEffect(() => {
+        if (succeededTaskSignature) {
+            void queryClient.invalidateQueries({ queryKey: CREATE_RESULT_ASSETS_QUERY_KEY });
+        }
+    }, [queryClient, succeededTaskSignature]);
 
     return (
         <>
@@ -90,7 +138,13 @@ function DiscoverFeed({ mediaType }: { mediaType: CreateMediaFilter }) {
                     />
                 )
             ) : (
-                <CreateShowcaseFeed heading="公开作品和生成任务" items={works} mediaType={mediaType} tasks={tasks} />
+                <CreateShowcaseFeed
+                    items={works}
+                    mediaType={mediaType}
+                    modelsByMediaMode={modelsByMediaMode}
+                    resultAssets={resultAssetsQuery.data?.items}
+                    tasks={tasks}
+                />
             )}
         </>
     );
@@ -227,6 +281,8 @@ function templatePresetOf(template: Template, modelsByMediaMode: TemplateModels)
     };
 }
 
+const TEMPLATE_VIDEO_PREVIEW_SEEK_SECONDS = 0.1;
+
 function TemplateCover({
     action,
     large = false,
@@ -239,8 +295,7 @@ function TemplateCover({
     title: string;
 }) {
     const coverUrl = templateString(template.metadata?.previewUrl);
-    const videoUrl =
-        large && template.mediaType === "video" ? templateString(template.metadata?.previewVideoUrl) : undefined;
+    const videoUrl = template.mediaType === "video" ? templateString(template.metadata?.previewVideoUrl) : undefined;
     const [failedUrl, setFailedUrl] = useState<string | null>(null);
     const [videoFailed, setVideoFailed] = useState(false);
     const failed = Boolean(coverUrl) && failedUrl === coverUrl;
@@ -252,12 +307,21 @@ function TemplateCover({
             {showVideo ? (
                 <video
                     aria-label={`${title} 视频预览`}
-                    autoPlay
+                    autoPlay={large}
                     className={styles.templateCoverVideo}
-                    controls
-                    loop
+                    controls={large}
+                    loop={large}
                     muted
                     onError={() => setVideoFailed(true)}
+                    onLoadedMetadata={(event) => {
+                        if (large) {
+                            return;
+                        }
+                        const duration = event.currentTarget.duration;
+                        if (Number.isFinite(duration)) {
+                            event.currentTarget.currentTime = Math.min(TEMPLATE_VIDEO_PREVIEW_SEEK_SECONDS, duration);
+                        }
+                    }}
                     playsInline
                     poster={showCover ? coverUrl : undefined}
                     preload="metadata"
@@ -295,10 +359,12 @@ function TemplateCover({
 
 function TemplateFeed({
     category,
+    isAdmin,
     modelsByMediaMode,
     onUseTemplate,
 }: {
     category: string | null;
+    isAdmin: boolean;
     modelsByMediaMode: TemplateModels;
     onUseTemplate: (preset: ComposerTemplatePreset) => void;
 }) {
@@ -364,6 +430,7 @@ function TemplateFeed({
                 <div className={`${styles.templateGrid} ${styles.contentMasonry}`}>
                     {templates.map((template) => (
                         <TemplateTile
+                            isAdmin={isAdmin}
                             key={template.id}
                             modelsByMediaMode={modelsByMediaMode}
                             onOpen={openTemplate}
@@ -406,14 +473,17 @@ function TemplateFeed({
 }
 
 function TemplateTile({
+    isAdmin,
     modelsByMediaMode,
     onOpen,
     template,
 }: {
+    isAdmin: boolean;
     modelsByMediaMode: TemplateModels;
     onOpen: (template: Template, trigger: HTMLButtonElement) => void;
     template: Template;
 }) {
+    const router = useRouter();
     const title = template.title ?? template.name ?? "未命名模板";
     const description = template.description ?? "暂无描述";
     const parameters = templateParameters(template);
@@ -427,6 +497,22 @@ function TemplateTile({
                 type="button"
             />
             <TemplateCover action template={template} title={title} />
+            {isAdmin ? (
+                <Button
+                    aria-label={`在 DANS 管控中编辑模板 ${title}`}
+                    className={styles.cardAdminEdit}
+                    icon={<EditIcon size={16} />}
+                    onClick={(event) => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        router.push(contentConsoleHref("templates", template.id));
+                    }}
+                    shape="square"
+                    size="small"
+                    type="button"
+                    variant="text"
+                />
+            ) : null}
             <div className={styles.templateBody}>
                 <h3 className={styles.templateTitle}>{title}</h3>
                 <p className={styles.templateDescription}>{description}</p>
@@ -521,7 +607,7 @@ function mediaTypeLabel(mediaType?: string): string {
     return mediaType ? (MEDIA_TYPE_LABELS[mediaType] ?? mediaType) : "未填写";
 }
 
-function ActivityFeed() {
+function ActivityFeed({ isAdmin }: { isAdmin: boolean }) {
     // 活动一次性拉取已发布列表，数量上限由服务端约束。
     const query = useQuery({
         queryFn: () => listPublicActivities(100),
@@ -562,7 +648,7 @@ function ActivityFeed() {
             ) : (
                 <div className={`${styles.discoverMasonry} ${styles.contentMasonry} ${styles.activityMasonry}`}>
                     {activities.map((activity) => (
-                        <ActivityTile activity={activity} key={activity.id} onOpen={openActivity} />
+                        <ActivityTile activity={activity} isAdmin={isAdmin} key={activity.id} onOpen={openActivity} />
                     ))}
                 </div>
             )}
@@ -573,11 +659,14 @@ function ActivityFeed() {
 
 function ActivityTile({
     activity,
+    isAdmin,
     onOpen,
 }: {
     activity: Activity;
+    isAdmin: boolean;
     onOpen: (activity: Activity, trigger: HTMLButtonElement) => void;
 }) {
+    const router = useRouter();
     const title = activity.title ?? "未命名活动";
     const ended = activityEnded(activity);
     const category = activity.categoryKey?.trim() || "主题征集";
@@ -624,6 +713,22 @@ function ActivityTile({
                     <span className={styles.activityDescription}>{activity.description ?? "暂无描述"}</span>
                 </span>
             </button>
+            {isAdmin ? (
+                <Button
+                    aria-label={`在 DANS 管控中编辑活动 ${title}`}
+                    className={`${styles.cardAdminEdit} ${styles.cardAdminEditStacked}`}
+                    icon={<EditIcon size={16} />}
+                    onClick={(event) => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        router.push(contentConsoleHref("activities", activity.id));
+                    }}
+                    shape="square"
+                    size="small"
+                    type="button"
+                    variant="text"
+                />
+            ) : null}
         </article>
     );
 }
@@ -723,19 +828,34 @@ function formatDate(value?: string): string {
 
 type CreateFeedProps = {
     category: string | null;
+    isAdmin: boolean;
     mediaType: CreateMediaFilter;
     modelsByMediaMode: TemplateModels;
     onUseTemplate: (preset: ComposerTemplatePreset) => void;
     section: CreateSection;
 };
 
-export function CreateFeed({ category, mediaType, modelsByMediaMode, onUseTemplate, section }: CreateFeedProps) {
+export function CreateFeed({
+    category,
+    isAdmin,
+    mediaType,
+    modelsByMediaMode,
+    onUseTemplate,
+    section,
+}: CreateFeedProps) {
     // 分区决定数据源，模板与活动各自使用独立查询。
     if (section === CREATE_SECTIONS.templates) {
-        return <TemplateFeed category={category} modelsByMediaMode={modelsByMediaMode} onUseTemplate={onUseTemplate} />;
+        return (
+            <TemplateFeed
+                category={category}
+                isAdmin={isAdmin}
+                modelsByMediaMode={modelsByMediaMode}
+                onUseTemplate={onUseTemplate}
+            />
+        );
     }
     if (section === CREATE_SECTIONS.activities) {
-        return <ActivityFeed />;
+        return <ActivityFeed isAdmin={isAdmin} />;
     }
-    return <DiscoverFeed mediaType={mediaType} />;
+    return <DiscoverFeed mediaType={mediaType} modelsByMediaMode={modelsByMediaMode} />;
 }

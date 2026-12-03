@@ -11,25 +11,37 @@ import { ConsoleTable } from "../../../components/console-table";
 import { EmptyValue } from "../../../components/empty-value";
 import { formatCountOrDash, formatDateTime } from "../../../composables/_format";
 import { DansPage } from "../components/page";
-import { type GenerationTask, listGenerationTasks } from "../composables/_dans";
+import { type GenerationTask, listGenerationTasks, listMyGenerationTasks } from "../composables/_dans";
+import { DANS_CREATION_TASKS_KEY, DANS_MY_CREATION_TASKS_KEY } from "../composables/_query-keys";
 import { TaskDetailDrawer } from "./components/task-detail-drawer";
-import { generationTaskStatusLabel, generationTaskStatusTheme } from "./composables/_task-status";
+import {
+    generationTaskErrorLabel,
+    generationTaskStatusLabel,
+    generationTaskStatusTheme,
+    isActiveGenerationTaskStatus,
+} from "./composables/_task-status";
 
 const FAILED_STATUSES = new Set(["failed", "cancelled"]);
 
 const SUCCEEDED_STATUSES = new Set(["succeeded"]);
 
-// 提供平台生成任务概览和详情排查入口。
-export function CreationTasksView() {
+type CreationTasksViewProps = {
+    scope?: "all" | "mine";
+};
+
+// 按范围提供生成任务概览和详情排查入口。
+export function CreationTasksView({ scope = "all" }: CreationTasksViewProps) {
+    const isMine = scope === "mine";
     const [selectedTask, setSelectedTask] = useState<GenerationTask>();
     const tasksQuery = useQuery({
-        queryFn: () => listGenerationTasks(100),
-        queryKey: ["dans", "creation", "generation-tasks"],
+        queryFn: () => (isMine ? listMyGenerationTasks(100) : listGenerationTasks(100)),
+        queryKey: isMine ? DANS_MY_CREATION_TASKS_KEY : DANS_CREATION_TASKS_KEY,
+        // 活跃任务高频刷新，全部终态后降低轮询频率。
+        refetchInterval: (query) =>
+            (query.state.data?.items ?? []).some((task) => isActiveGenerationTaskStatus(task.status)) ? 3000 : 15000,
     });
     const tasks = tasksQuery.data?.items ?? [];
-    const runningCount = tasks.filter(
-        (task) => !FAILED_STATUSES.has(task.status ?? "") && !SUCCEEDED_STATUSES.has(task.status ?? ""),
-    ).length;
+    const runningCount = tasks.filter((task) => isActiveGenerationTaskStatus(task.status)).length;
     const failedCount = tasks.filter((task) => FAILED_STATUSES.has(task.status ?? "")).length;
     const succeededCount = tasks.filter((task) => SUCCEEDED_STATUSES.has(task.status ?? "")).length;
     const columns: TableProps<GenerationTask>["columns"] = [
@@ -73,8 +85,13 @@ export function CreationTasksView() {
         {
             cell: ({ row }) =>
                 row.errorCode ? (
-                    <Tooltip content={row.errorMessage ?? row.errorCode} placement="top-left">
-                        <span className="max-w-[180px] truncate font-mono text-xs">{row.errorCode}</span>
+                    <Tooltip
+                        content={row.errorMessage ? `${row.errorMessage}（${row.errorCode}）` : row.errorCode}
+                        placement="top-left"
+                    >
+                        <span className="max-w-[180px] truncate text-xs">
+                            {generationTaskErrorLabel(row.errorCode)}
+                        </span>
                     </Tooltip>
                 ) : (
                     <EmptyValue />
@@ -115,16 +132,21 @@ export function CreationTasksView() {
                         刷新
                     </Button>
                 }
-                description="生成任务展示平台范围的媒体类型、操作、模型、执行状态、错误和结果资产数量。"
+                breadcrumbParents={isMine ? ["创作"] : undefined}
+                description={
+                    isMine
+                        ? "仅展示本人发起的生成任务，包含媒体类型、操作、模型、执行状态、错误和结果资产数量，存在活跃任务时每 3 秒自动刷新。"
+                        : "生成任务展示平台范围的媒体类型、操作、模型、执行状态、错误和结果资产数量，存在活跃任务时每 3 秒自动刷新。"
+                }
                 icon={<VideoIcon size={22} />}
                 metrics={[
-                    { label: "任务总数", value: formatCountOrDash(tasksQuery.data?.items?.length) },
+                    { label: "当前页任务", value: formatCountOrDash(tasksQuery.data?.items?.length) },
                     { label: "处理中", value: formatCountOrDash(runningCount) },
                     { label: "成功", value: formatCountOrDash(succeededCount) },
                     { label: "失败或取消", value: formatCountOrDash(failedCount) },
                 ]}
                 section="创作"
-                title="生成任务"
+                title={isMine ? "我的生成任务" : "生成任务"}
             >
                 <ConsoleTable
                     columns={columns}

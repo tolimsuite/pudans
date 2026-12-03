@@ -109,21 +109,23 @@ public class GenerationTaskStore {
     }
 
     public Flux<GenerationTask> listMine(
-            String ownerId, String workspaceId, Instant before, int limit) {
-        return list(ownerId, workspaceId, before, limit);
+            String ownerId, String workspaceId, UUID sessionId, Instant before, int limit) {
+        return list(ownerId, workspaceId, sessionId, before, limit);
     }
 
     public Flux<GenerationTask> listAll(Instant before, int limit) {
-        return list(null, null, before, limit);
+        return list(null, null, null, before, limit);
     }
 
     private Flux<GenerationTask> list(
-            String ownerId, String workspaceId, Instant before, int limit) {
+            String ownerId, String workspaceId, UUID sessionId, Instant before, int limit) {
         var spec = databaseClient
                 .sql(SELECT_TASK
                         + """
                           WHERE (CAST(:ownerId AS varchar) IS NULL
                               OR (owner_id = :ownerId AND workspace_id = :workspaceId))
+                            AND (CAST(:sessionId AS uuid) IS NULL
+                              OR session_id = CAST(:sessionId AS uuid))
                             AND (CAST(:before AS timestamptz) IS NULL
                               OR created_at < CAST(:before AS timestamptz))
                           ORDER BY created_at DESC, id DESC
@@ -133,6 +135,9 @@ public class GenerationTaskStore {
         spec = ownerId == null
                 ? spec.bindNull("ownerId", String.class).bindNull("workspaceId", String.class)
                 : spec.bind("ownerId", ownerId).bind("workspaceId", workspaceId);
+        spec = sessionId == null
+                ? spec.bindNull("sessionId", UUID.class)
+                : spec.bind("sessionId", sessionId);
         spec = before == null
                 ? spec.bindNull("before", OffsetDateTime.class)
                 : spec.bind("before", OffsetDateTime.ofInstant(before, ZoneOffset.UTC));

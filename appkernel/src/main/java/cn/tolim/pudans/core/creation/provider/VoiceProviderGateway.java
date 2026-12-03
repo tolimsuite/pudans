@@ -16,6 +16,7 @@ public interface VoiceProviderGateway {
     Mono<CreatedVoice> create(VoiceRegistration registration);
 
     record VoiceRegistration(
+            String workspaceId,
             String name,
             String kind,
             UUID sourceAssetId,

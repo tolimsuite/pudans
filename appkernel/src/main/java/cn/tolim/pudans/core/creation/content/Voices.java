@@ -45,6 +45,9 @@ public class Voices {
 
     private static final int DESIGN_PROMPT_MAX_LENGTH = 2000;
 
+    private static final Set<String> PUBLIC_METADATA_KEYS =
+            Set.of("language", "instruction", "sampleText", "durationMs");
+
     private static final Set<String> USER_KINDS =
             Set.of(CreationValues.VOICE_KIND_CLONED, CreationValues.VOICE_KIND_DESIGNED);
 
@@ -95,6 +98,7 @@ public class Voices {
                 .flatMap(content -> validateUserVoiceSource(identity, content)
                         .then(validateProvider())
                         .then(Mono.defer(() -> provider.create(new VoiceProviderGateway.VoiceRegistration(
+                                identity.workspaceId(),
                                 content.name(),
                                 content.kind(),
                                 content.sourceAssetId(),
@@ -510,7 +514,7 @@ public class Voices {
                 && CreationValues.VISIBILITY_PUBLIC.equals(voice.visibility());
     }
 
-    // 公开视图抹除归属与样本信息，避免泄露所有者。
+    // 公开视图抹除归属，只保留展示所需元数据。
     private static VoiceProfile publicView(VoiceProfile voice) {
         return new VoiceProfile(
                 voice.id(),
@@ -526,10 +530,24 @@ public class Voices {
                 null,
                 null,
                 null,
-                Map.of(),
+                publicMetadata(voice.metadata()),
                 voice.createdAt(),
                 voice.updatedAt(),
                 voice.verifiedAt());
+    }
+
+    // 公开元数据只保留展示字段，内部字段不对外暴露。
+    private static Map<String, Object> publicMetadata(Map<String, Object> metadata) {
+        if (metadata == null || metadata.isEmpty()) {
+            return Map.of();
+        }
+        var visible = new LinkedHashMap<String, Object>();
+        for (var entry : metadata.entrySet()) {
+            if (PUBLIC_METADATA_KEYS.contains(entry.getKey()) && entry.getValue() != null) {
+                visible.put(entry.getKey(), entry.getValue());
+            }
+        }
+        return Map.copyOf(visible);
     }
 
     // 名称去空白，空串按未填处理。

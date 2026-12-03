@@ -5,7 +5,7 @@ import { useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 
-import { BrowseIcon, HeartIcon, PlayCircleIcon, SoundIcon } from "tdesign-icons-react";
+import { BrowseIcon, HeartIcon, PlayCircleIcon, SoundIcon, UploadIcon } from "tdesign-icons-react";
 import { Button } from "tdesign-react";
 
 import { GlobalDialog } from "@/components/ui";
@@ -28,10 +28,20 @@ const DETAIL_TITLE_ID = "explore-detail-title";
 type ExploreDetailModalProps = {
     item: ExploreItem;
     onClose: () => void;
+    onPublish?: () => void;
     onRemix?: () => void;
+    published?: boolean;
+    publishing?: boolean;
 };
 
-export function ExploreDetailModal({ item, onClose, onRemix }: ExploreDetailModalProps) {
+export function ExploreDetailModal({
+    item,
+    onClose,
+    onPublish,
+    onRemix,
+    published = false,
+    publishing = false,
+}: ExploreDetailModalProps) {
     const router = useRouter();
     const [audioPlaying, setAudioPlaying] = useState(false);
 
@@ -207,14 +217,28 @@ export function ExploreDetailModal({ item, onClose, onRemix }: ExploreDetailModa
                             ) : null}
                             {remixableKind && onRemix ? (
                                 <Button
+                                    className={styles.detailLink}
                                     disabled={!canRemix}
                                     onClick={onRemix}
                                     size="small"
-                                    theme="primary"
                                     title={canRemix ? undefined : "该作品未提供提示词，无法做同款"}
-                                    variant="base"
+                                    variant="text"
                                 >
                                     ✨ 做同款
+                                </Button>
+                            ) : null}
+                            {onPublish ? (
+                                <Button
+                                    data-testid="publish-work"
+                                    disabled={publishing || published}
+                                    icon={<UploadIcon size={16} />}
+                                    loading={publishing}
+                                    onClick={onPublish}
+                                    size="small"
+                                    theme="primary"
+                                    type="button"
+                                >
+                                    {published ? "已发布" : publishing ? "发布中…" : "发布到探索"}
                                 </Button>
                             ) : null}
                         </div>

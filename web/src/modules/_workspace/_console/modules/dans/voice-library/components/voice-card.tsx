@@ -16,7 +16,9 @@ import type { DropdownOption } from "tdesign-react";
 
 import { formatDateTime } from "../../../../composables/_format";
 import type { VoiceProfile } from "../../composables/_dans";
+import { voiceLanguageLabel } from "../composables/_voice-language";
 import {
+    voiceInstruction,
     voiceKindLabel,
     voiceMetaText,
     voiceOwnerLabel,
@@ -28,7 +30,10 @@ import {
 } from "../composables/_voice-meta";
 
 type VoiceCardProps = {
-    canManage: boolean;
+    canArchive: boolean;
+    canDisable: boolean;
+    canEdit: boolean;
+    canPublish: boolean;
     onArchive?: () => void;
     onDisable?: () => void;
     onEdit?: () => void;
@@ -41,7 +46,10 @@ type VoiceCardProps = {
 
 // 卡片集中呈现音色摘要，并按管理权限收敛操作入口。
 export function VoiceCard({
-    canManage,
+    canArchive,
+    canDisable,
+    canEdit,
+    canPublish,
     onArchive,
     onDisable,
     onEdit,
@@ -52,22 +60,22 @@ export function VoiceCard({
     voice,
 }: VoiceCardProps) {
     const status = voiceStatusMeta(voice.status);
-    const language = voiceMetaText(voice, "language") ?? "未标注语言";
-    const style = voiceMetaText(voice, "style") ?? voiceKindLabel(voice.kind);
+    const language = voiceLanguageLabel(voiceMetaText(voice, "language")) ?? "未标注语言";
+    const instruction = voiceInstruction(voice) ?? voiceKindLabel(voice.kind);
     // 归档音色仅保留资料，不展示无效的试听入口。
     const canPreview = Boolean(voicePreviewUrl(voice));
     const actions: DropdownOption[] = [
         ...(canPreview
             ? [{ content: playing ? "停止试听" : "试听音色", prefixIcon: <AudioIcon size={16} />, value: "play" }]
             : []),
-        ...(canManage && onEdit ? [{ content: "编辑音色", prefixIcon: <EditIcon size={16} />, value: "edit" }] : []),
-        ...(canManage && onPublish
+        ...(canEdit && onEdit ? [{ content: "编辑音色", prefixIcon: <EditIcon size={16} />, value: "edit" }] : []),
+        ...(canPublish && onPublish
             ? [{ content: "公开发布", prefixIcon: <PlayCircleIcon size={16} />, value: "publish" }]
             : []),
-        ...(canManage && onDisable
+        ...(canDisable && onDisable
             ? [{ content: "停用音色", prefixIcon: <PoweroffIcon size={16} />, value: "disable" }]
             : []),
-        ...(canManage && onArchive
+        ...(canArchive && onArchive
             ? [
                   {
                       content: "归档音色",
@@ -153,9 +161,9 @@ export function VoiceCard({
 
                 <div className="grid grid-cols-2 gap-3 border-y border-[var(--td-border-level-1-color)] py-3 text-sm">
                     <div className="flex min-w-0 flex-col gap-0.5">
-                        <span className="text-[11px] text-[var(--td-text-color-secondary)]">风格</span>
-                        <span className="truncate" title={style}>
-                            {style}
+                        <span className="text-[11px] text-[var(--td-text-color-secondary)]">声音指令</span>
+                        <span className="truncate" title={instruction}>
+                            {instruction}
                         </span>
                     </div>
                     <div className="flex min-w-0 flex-col gap-0.5">

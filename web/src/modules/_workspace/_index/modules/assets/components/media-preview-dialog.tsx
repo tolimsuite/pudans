@@ -5,34 +5,66 @@ import { useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 
-import { DeleteIcon, Edit1Icon, HistoryIcon, LinkIcon, StarIcon } from "tdesign-icons-react";
-import { Button, Tag } from "tdesign-react";
+import {
+    DeleteIcon,
+    DownloadIcon,
+    Edit1Icon,
+    HistoryIcon,
+    ImageSearchIcon,
+    LinkIcon,
+    MoreIcon,
+} from "tdesign-icons-react";
+import { Button, Dropdown, type DropdownOption, Space, Tag } from "tdesign-react";
 
-import { GlobalDialog } from "@/components/ui";
+import { GlobalDialog, confirmGlobalDialog } from "@/components/ui";
 import { useMessagePrompt } from "@/hooks/ui/use-message-prompt";
+import { consoleErrorMessage } from "@/modules/_workspace/_console/composables/_errors";
 import { formatBytes, formatDateTime, formatElapsedTime } from "@/modules/_workspace/_console/composables/_format";
-import { AI_CHAT_TOOL_LABELS } from "@/modules/_workspace/_index/components/ai-chat-composer/chat-input-types";
-import { saveDansComposerPrefill } from "@/modules/_workspace/_index/composables/_dans-prefill";
 import type { WorkspaceAsset } from "@/modules/_workspace/_index/composables/_workspace-assets";
 import { INDEX_PAGE_KEYS, indexGenerationHref, indexPageHref } from "@/routes/(_workspace)/(_index)/paths";
+import { setCreationReference } from "@/stores/_workspace/creation-reference-store";
 
 import { ExploreKindIcon } from "../../explore/components/explore-kind-icon";
 import { useWorkspaceAssetUrl } from "../composables/_asset-url";
-import { assetKindLabel, assetMetadataText, assetSourceLabel } from "../composables/_library-data";
+import {
+    assetKindLabel,
+    assetMetadataText,
+    assetSourceLabel,
+    fetchWorkspaceAssetFile,
+} from "../composables/_library-data";
 import styles from "../styles/assets-view.module.css";
 
 type MediaPreviewDialogProps = {
     asset: WorkspaceAsset;
+    downloading?: boolean;
+    modelLabel?: string;
     onClose: () => void;
     onDelete?: (asset: WorkspaceAsset) => void;
+    onDownload?: (asset: WorkspaceAsset) => void;
     onRename?: (asset: WorkspaceAsset) => void;
 };
 
-export function MediaPreviewDialog({ asset, onClose, onDelete, onRename }: MediaPreviewDialogProps) {
+type MeasuredMedia = {
+    durationMs?: number;
+    height: number;
+    width: number;
+};
+
+export function MediaPreviewDialog({
+    asset,
+    downloading = false,
+    modelLabel,
+    onClose,
+    onDelete,
+    onDownload,
+    onRename,
+}: MediaPreviewDialogProps) {
     const router = useRouter();
     const promptApi = useMessagePrompt();
     const fileUrl = useWorkspaceAssetUrl(asset.storageFileId);
+    const [creating, setCreating] = useState(false);
     const [failedUrl, setFailedUrl] = useState<string | null>(null);
+    const [measured, setMeasured] = useState<MeasuredMedia>();
     const isVideo = asset.kind === "video";
     const title = asset.name?.trim() || `未命名${assetKindLabel(asset.kind)}`;
     const coverUrl = assetMetadataText(asset, "previewUrl");
@@ -40,49 +72,66 @@ export function MediaPreviewDialog({ asset, onClose, onDelete, onRename }: Media
     const primaryImageUrl = coverUrl ?? fileUrl.data ?? null;
     const imageUrl = primaryImageUrl && failedUrl !== primaryImageUrl ? primaryImageUrl : null;
     const videoFailed = Boolean(playbackUrl) && failedUrl === playbackUrl;
-    const model = assetMetadataText(asset, "model");
-    const ratio = assetMetadataText(asset, "ratio");
-    const resolution = assetMetadataText(asset, "resolution");
-    const duration = asset.durationMs ? formatElapsedTime(asset.durationMs) : null;
-    const dimensions = asset.width && asset.height ? `${asset.width} × ${asset.height}` : null;
+    const model = modelLabel?.trim() || assetMetadataText(asset, "model");
+    const modelId = assetMetadataText(asset, "modelId") ?? undefined;
+    const ratio = assetMetadataText(asset, "ratio") ?? settingText(asset, "ratio");
+    const resolution = assetMetadataText(asset, "resolution") ?? settingText(asset, "resolution");
+    const settingDuration = settingNumber(asset, "duration");
+    const measuredDurationMs = measured?.durationMs;
+    const effectiveDurationMs =
+        asset.durationMs ?? measuredDurationMs ?? (settingDuration ? settingDuration * 1000 : 0);
+    const duration = effectiveDurationMs > 0 ? formatElapsedTime(effectiveDurationMs) : null;
+    const dimensions =
+        asset.width && asset.height
+            ? `${asset.width} × ${asset.height}`
+            : measured
+              ? `${measured.width} × ${measured.height}`
+              : null;
     const sourceLabel = assetSourceLabel(asset.source);
     const assetPrompt = asset.prompt?.trim();
     const tags = asset.tags ?? [];
-    const remixKind = asset.kind === "image" || asset.kind === "video" ? asset.kind : null;
-    const remixPrompt = assetPrompt || asset.description?.trim() || title;
-    const remixDuration =
-        (asset.durationMs && asset.durationMs > 0
-            ? String(Math.max(1, Math.round(asset.durationMs / 1000)))
-            : assetMetadataText(asset, "duration")) ?? undefined;
-    const remixSize =
-        asset.width && asset.height ? `${asset.width}*${asset.height}` : normalizeSize(resolution ?? dimensions);
-    const handleRemix = () => {
-        if (!remixKind) {
+    const creationKind = asset.kind === "image" || asset.kind === "video" ? asset.kind : null;
+    const handleUseInCreation = async () => {
+        if (!creationKind || creating) {
             return;
         }
 
-        onClose();
-        saveDansComposerPrefill({
-            capsule: {
-                id: `asset-remix-${asset.id}`,
-                kind: remixKind,
-                label: AI_CHAT_TOOL_LABELS[remixKind],
-            },
-            id: `asset-remix-${asset.id}`,
-            params: {
-                background: assetMetadataText(asset, "background") ?? "auto",
-                duration: remixKind === "video" ? (remixDuration ?? undefined) : undefined,
-                model: model ?? undefined,
-                modelId: assetMetadataText(asset, "modelId") ?? undefined,
-                quantity: 1,
-                ratio: ratio ?? undefined,
-                resolution: resolution ?? undefined,
-                size: remixSize,
-            },
-            prompt: remixPrompt,
-        });
-        promptApi.success({ content: `已将「${title}」带入 DANS 工作台。` });
-        router.push(indexPageHref(INDEX_PAGE_KEYS.dans));
+        setCreating(true);
+        try {
+            const file = await fetchWorkspaceAssetFile(asset);
+            const metadataDuration = Number(assetMetadataText(asset, "duration"));
+            const durationSeconds =
+                effectiveDurationMs > 0
+                    ? Math.max(1, Math.round(effectiveDurationMs / 1000))
+                    : settingDuration && settingDuration > 0
+                      ? Math.round(settingDuration)
+                      : Number.isFinite(metadataDuration) && metadataDuration > 0
+                        ? Math.round(metadataDuration)
+                        : undefined;
+
+            setCreationReference({
+                assetId: asset.id,
+                audioEnabled: settingBoolean(asset, "audio") ?? undefined,
+                file,
+                key: `asset-reference-${asset.id}-${Date.now()}`,
+                kind: creationKind,
+                modelId,
+                name: title,
+                prompt: assetPrompt || undefined,
+                settings: {
+                    background: assetMetadataText(asset, "background") ?? settingText(asset, "background") ?? undefined,
+                    duration: creationKind === "video" ? durationSeconds : undefined,
+                    ratio: ratio ?? undefined,
+                    resolution: resolution ?? undefined,
+                },
+            });
+            promptApi.success({ content: `已将「${title}」作为参考素材带入创作。` });
+            router.push(indexPageHref(INDEX_PAGE_KEYS.create));
+        } catch (error) {
+            promptApi.error({ content: consoleErrorMessage(error, "素材读取失败，无法带入创作。") });
+        } finally {
+            setCreating(false);
+        }
     };
     const handleRename = () => {
         if (!onRename) {
@@ -100,6 +149,38 @@ export function MediaPreviewDialog({ asset, onClose, onDelete, onRename }: Media
         onClose();
         onDelete(asset);
     };
+    const manageOptions: DropdownOption[] = [];
+
+    if (onRename) {
+        manageOptions.push({
+            content: "重命名",
+            prefixIcon: <Edit1Icon />,
+            value: "rename",
+        });
+    }
+    if (onDelete) {
+        manageOptions.push({
+            content: "删除",
+            prefixIcon: <DeleteIcon />,
+            theme: "error",
+            value: "delete",
+        });
+    }
+    const handleManageAction = (item: DropdownOption) => {
+        if (item.value === "rename") {
+            handleRename();
+            return;
+        }
+        if (item.value === "delete" && onDelete) {
+            confirmGlobalDialog({
+                confirmText: "删除",
+                content: `删除「${title}」后将无法恢复。`,
+                danger: true,
+                onConfirm: handleDelete,
+                title: "删除素材",
+            });
+        }
+    };
 
     return (
         <GlobalDialog footer={false} onClose={onClose} open title="素材预览" width="min(1120px, calc(100vw - 32px))">
@@ -112,6 +193,20 @@ export function MediaPreviewDialog({ asset, onClose, onDelete, onRename }: Media
                                 className={styles.mediaDialogVideo}
                                 controls
                                 muted
+                                onLoadedMetadata={(event) => {
+                                    const { duration: videoDuration, videoHeight, videoWidth } = event.currentTarget;
+
+                                    if (videoWidth > 0 && videoHeight > 0) {
+                                        setMeasured({
+                                            durationMs:
+                                                Number.isFinite(videoDuration) && videoDuration > 0
+                                                    ? Math.round(videoDuration * 1000)
+                                                    : undefined,
+                                            height: videoHeight,
+                                            width: videoWidth,
+                                        });
+                                    }
+                                }}
                                 onError={() => setFailedUrl(playbackUrl ?? null)}
                                 playsInline
                                 poster={coverUrl ?? undefined}
@@ -128,6 +223,13 @@ export function MediaPreviewDialog({ asset, onClose, onDelete, onRename }: Media
                             alt={title}
                             className={styles.mediaDialogImage}
                             height={asset.height || 900}
+                            onLoad={(event) => {
+                                const { naturalHeight, naturalWidth } = event.currentTarget;
+
+                                if (naturalWidth > 0 && naturalHeight > 0) {
+                                    setMeasured({ height: naturalHeight, width: naturalWidth });
+                                }
+                            }}
                             onError={() => setFailedUrl(imageUrl ?? null)}
                             src={imageUrl}
                             unoptimized
@@ -143,19 +245,83 @@ export function MediaPreviewDialog({ asset, onClose, onDelete, onRename }: Media
 
                 <div className={styles.mediaDialogSide}>
                     <div className={styles.mediaDialogHeading}>
-                        <h2 className={styles.mediaDialogTitle}>{title}</h2>
-                        <div className={styles.mediaDialogTags}>
-                            <Tag size="small" variant="light">
-                                {sourceLabel}
-                            </Tag>
-                            <Tag size="small" theme="primary" variant="light">
-                                {assetKindLabel(asset.kind)}
-                            </Tag>
+                        <div className={styles.mediaDialogHeadingMain}>
+                            <h2 className={styles.mediaDialogTitle}>{title}</h2>
+                            <div className={styles.mediaDialogTags}>
+                                <Tag size="small" variant="light">
+                                    {sourceLabel}
+                                </Tag>
+                                <Tag size="small" theme="primary" variant="light">
+                                    {assetKindLabel(asset.kind)}
+                                </Tag>
+                            </div>
                         </div>
+                        {manageOptions.length > 0 ? (
+                            <Dropdown
+                                onClick={handleManageAction}
+                                options={manageOptions}
+                                placement="bottom-right"
+                                trigger="click"
+                            >
+                                <Button
+                                    aria-label="更多素材操作"
+                                    icon={<MoreIcon />}
+                                    shape="square"
+                                    size="small"
+                                    variant="text"
+                                />
+                            </Dropdown>
+                        ) : null}
                     </div>
 
                     {asset.description?.trim() ? (
                         <p className={styles.mediaDialogDescription}>{asset.description.trim()}</p>
+                    ) : null}
+
+                    {creationKind || onDownload || playbackUrl || imageUrl ? (
+                        <div className={styles.mediaDialogActions}>
+                            {creationKind ? (
+                                <Button
+                                    block
+                                    icon={<ImageSearchIcon />}
+                                    loading={creating}
+                                    onClick={() => void handleUseInCreation()}
+                                    theme="primary"
+                                >
+                                    一键做同框
+                                </Button>
+                            ) : null}
+                            {onDownload || playbackUrl || imageUrl ? (
+                                <Space className={styles.mediaDialogActionRow} size="small">
+                                    {onDownload ? (
+                                        <Button
+                                            block
+                                            icon={<DownloadIcon />}
+                                            loading={downloading}
+                                            onClick={() => onDownload(asset)}
+                                            size="small"
+                                            variant="outline"
+                                        >
+                                            下载原文件
+                                        </Button>
+                                    ) : null}
+                                    {playbackUrl || imageUrl ? (
+                                        <Button
+                                            block
+                                            href={playbackUrl ?? imageUrl ?? "#"}
+                                            icon={<LinkIcon />}
+                                            rel="noreferrer"
+                                            size="small"
+                                            tag="a"
+                                            target="_blank"
+                                            variant="outline"
+                                        >
+                                            打开原文件
+                                        </Button>
+                                    ) : null}
+                                </Space>
+                            ) : null}
+                        </div>
                     ) : null}
 
                     <section className={styles.mediaDialogSection}>
@@ -200,6 +366,17 @@ export function MediaPreviewDialog({ asset, onClose, onDelete, onRename }: Media
                                 <dd>{formatDateTime(asset.createdAt)}</dd>
                             </div>
                         </dl>
+                        {asset.generationTaskId ? (
+                            <Button
+                                className={styles.mediaDialogRecordLink}
+                                icon={<HistoryIcon />}
+                                onClick={() => router.push(indexGenerationHref(asset.generationTaskId ?? ""))}
+                                size="small"
+                                variant="text"
+                            >
+                                查看生成记录
+                            </Button>
+                        ) : null}
                     </section>
 
                     {tags.length > 0 ? (
@@ -214,61 +391,27 @@ export function MediaPreviewDialog({ asset, onClose, onDelete, onRename }: Media
                             </div>
                         </section>
                     ) : null}
-
-                    <div className={styles.mediaDialogActions}>
-                        {remixKind ? (
-                            <Button icon={<StarIcon />} onClick={handleRemix} theme="primary">
-                                ✨做同款
-                            </Button>
-                        ) : null}
-                        {playbackUrl || imageUrl ? (
-                            <Button
-                                href={playbackUrl ?? imageUrl ?? "#"}
-                                icon={<LinkIcon />}
-                                rel="noreferrer"
-                                size="small"
-                                tag="a"
-                                target="_blank"
-                                variant="text"
-                            >
-                                打开原文件
-                            </Button>
-                        ) : null}
-                        {asset.generationTaskId ? (
-                            <Button
-                                icon={<HistoryIcon />}
-                                onClick={() => router.push(indexGenerationHref(asset.generationTaskId ?? ""))}
-                                size="small"
-                                variant="text"
-                            >
-                                查看生成记录
-                            </Button>
-                        ) : null}
-                        {onRename ? (
-                            <Button icon={<Edit1Icon />} onClick={handleRename} size="small" variant="text">
-                                重命名
-                            </Button>
-                        ) : null}
-                        {onDelete ? (
-                            <Button
-                                icon={<DeleteIcon />}
-                                onClick={handleDelete}
-                                size="small"
-                                theme="danger"
-                                variant="text"
-                            >
-                                删除
-                            </Button>
-                        ) : null}
-                    </div>
                 </div>
             </div>
         </GlobalDialog>
     );
 }
 
-function normalizeSize(value?: string | null): string | undefined {
-    const normalized = value?.replace(/\s*[×xX]\s*/g, "*").trim();
+// 设置字段可能由模型参数写入不同类型，只回传可展示的值。
+function settingText(asset: WorkspaceAsset, key: string): string | null {
+    const value: unknown = asset.settings?.[key];
 
-    return normalized || undefined;
+    return typeof value === "string" && value.trim() ? value : null;
+}
+
+function settingNumber(asset: WorkspaceAsset, key: string): number | null {
+    const value: unknown = asset.settings?.[key];
+
+    return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
+}
+
+function settingBoolean(asset: WorkspaceAsset, key: string): boolean | null {
+    const value: unknown = asset.settings?.[key];
+
+    return typeof value === "boolean" ? value : null;
 }

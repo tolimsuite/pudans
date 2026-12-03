@@ -1,5 +1,9 @@
+import { useEffect, useRef } from "react";
+
 import { SearchErrorIcon } from "tdesign-icons-react";
 import { Button, Loading } from "tdesign-react";
+
+import { useIntersectionObserver } from "@/hooks/utils/use-intersection-observer";
 
 import styles from "../styles/assets-view.module.css";
 
@@ -43,15 +47,31 @@ type LibraryPaginationProps = {
 };
 
 export function LibraryPagination({ hasNextPage, loading, onLoadMore }: LibraryPaginationProps) {
-    if (!hasNextPage) {
-        return <div className={styles.endState}>已展示全部内容</div>;
-    }
+    const { ref, isIntersecting } = useIntersectionObserver<HTMLDivElement>({ rootMargin: "240px" });
+    const onLoadMoreRef = useRef(onLoadMore);
+
+    useEffect(() => {
+        onLoadMoreRef.current = onLoadMore;
+    }, [onLoadMore]);
+
+    useEffect(() => {
+        if (!hasNextPage || loading || !isIntersecting) {
+            return;
+        }
+
+        onLoadMoreRef.current();
+    }, [hasNextPage, isIntersecting, loading]);
 
     return (
-        <div className={styles.loadMore}>
-            <Button loading={loading} onClick={onLoadMore} size="small" variant="outline">
-                加载更多
-            </Button>
+        <div className={hasNextPage || loading ? styles.loadMore : styles.endState} ref={ref}>
+            {loading ? (
+                <span aria-live="polite" className={styles.loadMoreStatus} role="status">
+                    <Loading loading size="small" />
+                    <span>加载中...</span>
+                </span>
+            ) : hasNextPage ? null : (
+                "已展示全部内容"
+            )}
         </div>
     );
 }

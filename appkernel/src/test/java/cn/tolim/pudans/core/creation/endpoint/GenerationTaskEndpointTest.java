@@ -22,6 +22,7 @@ import cn.tolim.pudans.contract.creation.dto.GenerationTaskSummary;
 import cn.tolim.pudans.core.creation.task.GenerationTaskAudit;
 import cn.tolim.pudans.core.creation.task.GenerationTaskEvents;
 import cn.tolim.pudans.core.creation.task.GenerationTasks;
+import cn.tolim.pudans.core.rbac.BuiltinEntities;
 import cn.tolim.pudans.infra.exception.ApiException;
 import cn.tolim.pudans.infra.utils.ReactiveRequestIdentity;
 import cn.tolim.pudans.infra.utils.RequestIdentity;
@@ -283,7 +284,7 @@ class GenerationTaskEndpointTest {
         var page = new GenerationTaskPage(List.of(summary(GenerationTask.Status.QUEUED)), "next");
         var before = NOW.minusSeconds(30);
         when(identity.resolve(any())).thenReturn(Mono.just(ALICE));
-        when(tasks.mine(ALICE, before, 5)).thenReturn(Mono.just(page));
+        when(tasks.mine(ALICE, null, before, 5)).thenReturn(Mono.just(page));
 
         client.get()
                 .uri(uri -> uri.path("/generationtasks/-/mine")
@@ -299,7 +300,28 @@ class GenerationTaskEndpointTest {
                 .jsonPath("$.nextCursor")
                 .isEqualTo("next");
 
-        verify(tasks).mine(ALICE, before, 5);
+        verify(tasks).mine(ALICE, null, before, 5);
+    }
+
+    @Test
+    void listsMineForASingleSession() {
+        var sessionId = UUID.randomUUID();
+        var page = new GenerationTaskPage(List.of(summary(GenerationTask.Status.QUEUED, sessionId)), null);
+        when(identity.resolve(any())).thenReturn(Mono.just(ALICE));
+        when(tasks.mine(ALICE, sessionId, null, 20)).thenReturn(Mono.just(page));
+
+        client.get()
+                .uri(uri -> uri.path("/generationtasks/-/mine")
+                        .queryParam("sessionId", sessionId)
+                        .build())
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .jsonPath("$.items[0].sessionId")
+                .isEqualTo(sessionId.toString());
+
+        verify(tasks).mine(ALICE, sessionId, null, 20);
     }
 
     @Test
@@ -311,6 +333,11 @@ class GenerationTaskEndpointTest {
                 .isBadRequest();
         client.get()
                 .uri("/generationtasks/-/mine?limit=all")
+                .exchange()
+                .expectStatus()
+                .isBadRequest();
+        client.get()
+                .uri("/generationtasks/-/mine?sessionId=not-a-uuid")
                 .exchange()
                 .expectStatus()
                 .isBadRequest();
@@ -354,6 +381,7 @@ class GenerationTaskEndpointTest {
                 task.inputAssetIds(),
                 List.of(attempt));
         when(identity.resolve(any())).thenReturn(Mono.just(ALICE));
+        when(identity.roles()).thenReturn(Mono.just(Set.of("normal-role")));
         when(tasks.status(ALICE, TASK_ID)).thenReturn(Mono.just(view));
 
         client.get()
@@ -380,6 +408,7 @@ class GenerationTaskEndpointTest {
                 "结果已归档为 StorageFile，逻辑资产登记尚未完成。",
                 NOW);
         when(identity.resolve(any())).thenReturn(Mono.just(ALICE));
+        when(identity.roles()).thenReturn(Mono.just(Set.of("normal-role")));
         when(tasks.result(ALICE, TASK_ID)).thenReturn(Mono.just(result));
 
         client.get()
@@ -392,6 +421,62 @@ class GenerationTaskEndpointTest {
                 .isEqualTo("registration-pending")
                 .jsonPath("$.storageFiles[0].fileId")
                 .isEqualTo("file-1");
+    }
+
+    @Test
+    void returnsStatusForPlatformAdministratorsAcrossWorkspaces() {
+        var task = task(GenerationTask.Status.SUCCEEDED);
+        var view = new GenerationTaskStatusView(
+                summary(task.status()),
+                null,
+                null,
+                null,
+                null,
+                task.settings(),
+                task.inputAssetIds(),
+                List.of());
+        when(identity.resolve(any())).thenReturn(Mono.just(ALICE));
+        when(identity.roles()).thenReturn(Mono.just(Set.of(BuiltinEntities.SYSTEM_ADMIN_ROLE)));
+        when(tasks.statusAny(TASK_ID)).thenReturn(Mono.just(view));
+
+        client.get()
+                .uri("/generationtasks/{name}/status", TASK_ID)
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .jsonPath("$.task.id")
+                .isEqualTo(TASK_ID.toString());
+
+        verify(tasks).statusAny(TASK_ID);
+        verify(tasks, never()).status(any(), any());
+    }
+
+    @Test
+    void returnsResultForPlatformAdministratorsAcrossWorkspaces() {
+        var result = new GenerationTaskResultView(
+                TASK_ID,
+                "succeeded",
+                List.of(),
+                List.of(),
+                "not-archived",
+                "任务成功但没有可用的归档结果。",
+                NOW);
+        when(identity.resolve(any())).thenReturn(Mono.just(ALICE));
+        when(identity.roles()).thenReturn(Mono.just(Set.of(BuiltinEntities.SYSTEM_ADMIN_ROLE)));
+        when(tasks.resultAny(TASK_ID)).thenReturn(Mono.just(result));
+
+        client.get()
+                .uri("/generationtasks/{name}/result", TASK_ID)
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .jsonPath("$.registrationState")
+                .isEqualTo("not-archived");
+
+        verify(tasks).resultAny(TASK_ID);
+        verify(tasks, never()).result(any(), any());
     }
 
     @Test
@@ -551,11 +636,15 @@ class GenerationTaskEndpointTest {
     }
 
     private static GenerationTask task(GenerationTask.Status status) {
+        return task(status, null);
+    }
+
+    private static GenerationTask task(GenerationTask.Status status, UUID sessionId) {
         return new GenerationTask(
                 TASK_ID,
                 ALICE.ownerId(),
                 ALICE.workspaceId(),
-                null,
+                sessionId,
                 null,
                 null,
                 null,
@@ -579,9 +668,14 @@ class GenerationTaskEndpointTest {
     }
 
     private static GenerationTaskSummary summary(GenerationTask.Status status) {
-        var task = task(status);
+        return summary(status, null);
+    }
+
+    private static GenerationTaskSummary summary(GenerationTask.Status status, UUID sessionId) {
+        var task = task(status, sessionId);
         return new GenerationTaskSummary(
                 task.id(),
+                task.sessionId(),
                 task.mediaType().getCode(),
                 task.operation().getCode(),
                 task.modelId(),

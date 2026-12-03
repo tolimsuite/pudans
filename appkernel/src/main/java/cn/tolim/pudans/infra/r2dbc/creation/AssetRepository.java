@@ -108,8 +108,21 @@ public class AssetRepository {
             RETURNING id
             """;
 
+    // 会话生成的结果资产在查询时归类为对话来源。
+    private static final String EFFECTIVE_ASSET_SOURCE_SQL = """
+            CASE
+                WHEN source = 'creation'
+                    AND EXISTS (
+                        SELECT 1
+                        FROM generation_tasks task
+                        WHERE task.id = assets.generation_task_id
+                            AND task.session_id IS NOT NULL)
+                THEN 'chat'
+                ELSE source
+            END""";
+
     private static final String LIST_SQL = """
-            SELECT id, owner_id, workspace_id, kind, source, storage_file_id,
+            SELECT id, owner_id, workspace_id, kind, %s AS source, storage_file_id,
                 generation_task_id, parent_asset_id, name, description, prompt,
                 settings_jsonb::text AS settings_json, content_type, size, width, height,
                 duration_ms, tags_jsonb::text AS tags_json, metadata_jsonb::text AS metadata_json,
@@ -119,7 +132,7 @@ public class AssetRepository {
                 OR (owner_id = :ownerId AND workspace_id = :workspaceId))
                 AND status = :activeStatus
                 AND (CAST(:kind AS varchar) IS NULL OR kind = :kind)
-                AND (CAST(:source AS varchar) IS NULL OR source = :source)
+                AND (CAST(:source AS varchar) IS NULL OR %s = :source)
                 AND (CAST(:q AS varchar) IS NULL
                     OR COALESCE(name, '') ILIKE :q ESCAPE '!'
                     OR COALESCE(prompt, '') ILIKE :q ESCAPE '!'
@@ -128,7 +141,7 @@ public class AssetRepository {
                     OR (updated_at, id) < (CAST(:cursorTime AS timestamptz), CAST(:cursorId AS uuid)))
             ORDER BY updated_at DESC, id DESC
             LIMIT :fetchLimit
-            """;
+            """.formatted(EFFECTIVE_ASSET_SOURCE_SQL, EFFECTIVE_ASSET_SOURCE_SQL);
 
     private static final String EXPLORE_SELECT = """
             SELECT a.id, a.owner_id, a.workspace_id, a.kind, a.name AS asset_name,
@@ -261,14 +274,17 @@ public class AssetRepository {
             """;
 
     private static final String SOURCE_FACETS_SQL = """
-            SELECT source AS facet_key, count(*) AS facet_count
-            FROM assets
-            WHERE (CAST(:ownerId AS varchar) IS NULL
-                OR (owner_id = :ownerId AND workspace_id = :workspaceId))
-                AND status = :activeStatus
-            GROUP BY source
-            ORDER BY source
-            """;
+            SELECT effective_source AS facet_key, count(*) AS facet_count
+            FROM (
+                SELECT %s AS effective_source
+                FROM assets
+                WHERE (CAST(:ownerId AS varchar) IS NULL
+                    OR (owner_id = :ownerId AND workspace_id = :workspaceId))
+                    AND status = :activeStatus
+            ) scoped_assets
+            GROUP BY effective_source
+            ORDER BY effective_source
+            """.formatted(EFFECTIVE_ASSET_SOURCE_SQL);
 
     private static final String COUNT_SQL = """
             SELECT count(*) AS facet_count

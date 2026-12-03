@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -26,6 +27,7 @@ import cn.tolim.pudans.core.storage.StorageRoutes;
 import cn.tolim.pudans.core.storage.StorageTransfer;
 import cn.tolim.pudans.core.storage.upload.StorageWriteRequest;
 import cn.tolim.pudans.extension.contract.Metadata;
+import cn.tolim.pudans.infra.exception.ApiException;
 import cn.tolim.pudans.infra.r2dbc.creation.GenerationTaskStore;
 import cn.tolim.pudans.infra.utils.RequestIdentity;
 import java.time.Clock;
@@ -45,6 +47,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.core.io.buffer.DefaultDataBufferFactory;
+import org.springframework.http.HttpStatus;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
@@ -218,6 +221,52 @@ class GenerationTaskPipelineTest {
                 .containsEntry("voiceId", platformVoiceId.toString());
         verify(voices).requireUsableForSpeech(
                 eq(new RequestIdentity("alice", "workspace-a")), eq(platformVoiceId));
+    }
+
+    @Test
+    void recordsProviderRejectedSubmissionAsNotSent() {
+        var queued = task(GenerationTask.Status.QUEUED, false, null);
+        var dispatching = task(queued.id(), GenerationTask.Status.DISPATCHING, false, null);
+        var failed = task(queued.id(), GenerationTask.Status.FAILED, false, null);
+        var attempt = attempt(queued.id(), GenerationTask.AttemptStatus.REQUESTING);
+        var route = new GenerationTasks.Route(profile(), gateway);
+
+        when(tasks.find(queued.id())).thenReturn(Mono.just(queued));
+        when(tasks.latestAttempt(queued.id())).thenReturn(Mono.just(Optional.empty()));
+        when(tasks.nextAttemptNumber(queued.id())).thenReturn(Mono.just(1));
+        when(tasks.beginProcessing(eq(queued), any()))
+                .thenReturn(Mono.just(new GenerationTaskStore.Processing(dispatching, attempt)));
+        when(tasks.cancelled(any())).thenReturn(Mono.just(false));
+        when(tasks.routeFor(any(), eq(MODEL_ID))).thenReturn(Mono.just(route));
+        when(tasks.markProviderRequestStarted(queued.id())).thenReturn(Mono.just(dispatching));
+        when(gateway.submit(any())).thenReturn(Mono.error(new ApiException(
+                HttpStatus.BAD_REQUEST,
+                "ai-provider-request-invalid",
+                "输出面积档位不受支持。")));
+        when(tasks.fail(
+                        eq(queued.id()),
+                        eq(attempt.id()),
+                        any(),
+                        eq("ai-provider-request-invalid"),
+                        any(),
+                        eq(false),
+                        isNull()))
+                .thenReturn(Mono.just(failed));
+        when(events.publish(any(), anyString(), anyMap())).thenReturn(Mono.empty());
+
+        StepVerifier.create(pipeline.process(queued.id()))
+                .assertNext(result -> assertThat(result.status())
+                        .isEqualTo(GenerationTask.Status.FAILED))
+                .verifyComplete();
+
+        verify(tasks).fail(
+                eq(queued.id()),
+                eq(attempt.id()),
+                any(),
+                eq("ai-provider-request-invalid"),
+                any(),
+                eq(false),
+                isNull());
     }
 
     @Test

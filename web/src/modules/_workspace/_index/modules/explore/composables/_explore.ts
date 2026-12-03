@@ -104,6 +104,10 @@ export function exploreItemTitle(item: ExploreItem): string {
 }
 
 export function exploreItemCoverUrl(item: ExploreItem): string | undefined {
+    if (item.kind === "video") {
+        return undefined;
+    }
+
     const cover = item.thumbnailUrl?.trim();
 
     if (cover) {

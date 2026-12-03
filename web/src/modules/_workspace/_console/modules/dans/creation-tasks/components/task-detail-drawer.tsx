@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Alert, Button, Drawer, Empty, Skeleton, Tag } from "tdesign-react";
+import { Alert, Button, Drawer, Empty, Skeleton, Tag, Tooltip } from "tdesign-react";
 
 import { CopyableIdentifier } from "../../../../components/copyable-identifier";
 import { DescriptionGrid } from "../../../../components/description-grid";
@@ -19,6 +19,7 @@ import {
 import {
     generationTaskAttemptStatusLabel,
     generationTaskAttemptStatusTheme,
+    generationTaskErrorLabel,
     generationTaskRegistrationStateLabel,
     generationTaskStatusLabel,
     generationTaskStatusTheme,
@@ -65,7 +66,13 @@ export function TaskDetailDrawer({ onClose, task: taskProp }: TaskDetailDrawerPr
         { label: "结束时间", value: formatDateTime(task.finishedAt) },
         {
             label: "错误代码",
-            value: task.errorCode ? <span className="font-mono text-xs">{task.errorCode}</span> : <EmptyValue />,
+            value: task.errorCode ? (
+                <Tooltip content={task.errorCode} placement="top-left">
+                    <span>{generationTaskErrorLabel(task.errorCode)}</span>
+                </Tooltip>
+            ) : (
+                <EmptyValue />
+            ),
         },
         { label: "错误信息", value: task.errorMessage?.trim() || <EmptyValue /> },
     ];
@@ -268,7 +275,11 @@ function AttemptCard({ attempt }: { attempt: GenerationTaskAttempt }) {
             />
             {attempt.errorCode || attempt.errorMessage ? (
                 <div className="flex min-w-0 flex-col gap-1 rounded-lg bg-[var(--td-bg-color-error-container)] p-3">
-                    {attempt.errorCode ? <span className="font-mono text-xs">{attempt.errorCode}</span> : null}
+                    {attempt.errorCode ? (
+                        <Tooltip content={attempt.errorCode} placement="top-left">
+                            <span className="text-xs">{generationTaskErrorLabel(attempt.errorCode)}</span>
+                        </Tooltip>
+                    ) : null}
                     <span className="text-sm break-words whitespace-pre-wrap">
                         {attempt.errorMessage?.trim() || "供应商未返回错误详情。"}
                     </span>

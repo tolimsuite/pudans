@@ -831,7 +831,10 @@ public class GenerationTaskPipeline {
                     failure.requestSent(),
                     task.providerTaskId());
         }
-        return failFromError(task, attempt, error, true, task.providerTaskId());
+        // 供应商 4xx 拒绝不会创建远端任务，可按未发送处理。
+        var providerRequestSent = !(error instanceof ApiException api
+                && api.getStatusCode().is4xxClientError());
+        return failFromError(task, attempt, error, providerRequestSent, task.providerTaskId());
     }
 
     private Mono<GenerationTask> failFromError(

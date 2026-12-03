@@ -5,8 +5,9 @@ import type { CSSProperties, ReactNode } from "react";
 
 import Image from "next/image";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 
-import type { AiCreationCatalog, AiCreationModel } from "@pudans-dev/api-client";
+import type { AiCreationCatalog, AiCreationModel, ArchivedResult } from "@pudans-dev/api-client";
 import { useQuery } from "@tanstack/react-query";
 import { AiImageIcon, ChevronLeftIcon, DownloadIcon, ShareIcon, SoundIcon } from "tdesign-icons-react";
 import { Loading } from "tdesign-react";
@@ -16,13 +17,14 @@ import { DescriptionGrid } from "@/modules/_workspace/_console/components/descri
 import { consoleErrorMessage } from "@/modules/_workspace/_console/composables/_errors";
 import { formatDateTime } from "@/modules/_workspace/_console/composables/_format";
 import { useConsoleSession } from "@/modules/_workspace/_console/composables/_session";
-import { createStorageFileDownloadUrl } from "@/modules/_workspace/_console/composables/_storage";
 import { UserAvatar } from "@/modules/_workspace/_console/modules/identity/users/components/user-avatar";
 import {
     type ComposerBackground,
     getComposerBackgroundLabel,
 } from "@/modules/_workspace/_index/components/floating-chat-composer/composer-types";
+import { useWorkspaceAssetUrl } from "@/modules/_workspace/_index/modules/assets/composables/_asset-url";
 import { INDEX_PAGE_KEYS, indexPageHref } from "@/routes/(_workspace)/(_index)/paths";
+import { setRemixPreset } from "@/stores/_workspace/remix-preset-store";
 
 import {
     CREATION_CATALOG_QUERY_KEY,
@@ -34,7 +36,6 @@ import {
 import styles from "../work-detail/styles/work-detail-view.module.css";
 
 const DETAIL_IMAGE_SIZES = "(max-width: 767px) 100vw, 70vw";
-const DOWNLOAD_URL_STALE_TIME = 4 * 60 * 1000;
 const OPERATION_LABELS: Record<string, string> = {
     continue: "视频续写",
     depth_map: "深度图",
@@ -83,8 +84,11 @@ type GenerationDetailViewProps = {
     name: string;
 };
 
+type GenerationResultFile = ArchivedResult & { fileId: string };
+
 // 详情以任务名重新拉取状态与结果，不依赖列表缓存，分享链接可直接打开。
 export function GenerationDetailView({ name }: GenerationDetailViewProps) {
+    const router = useRouter();
     const prompt = useMessagePrompt();
     const statusQuery = useQuery({
         queryFn: () => getGenerationTaskStatus(name),
@@ -101,18 +105,17 @@ export function GenerationDetailView({ name }: GenerationDetailViewProps) {
     const sessionQuery = useConsoleSession();
     const task = statusQuery.data?.task;
     const settings = statusQuery.data?.settings;
-    const storageFile = (resultQuery.data?.storageFiles ?? []).find((file) => Boolean(file.fileId));
-    const fileId = storageFile?.fileId;
-    const urlQuery = useQuery({
-        enabled: Boolean(fileId),
-        queryFn: () => createStorageFileDownloadUrl(fileId ?? ""),
-        queryKey: ["index", "creation", "generation-file-url", fileId],
-        staleTime: DOWNLOAD_URL_STALE_TIME,
-    });
-    const downloadUrl = urlQuery.data;
-    const error = statusQuery.error ?? resultQuery.error ?? urlQuery.error;
-    const loading = statusQuery.isPending || resultQuery.isPending || (Boolean(fileId) && urlQuery.isPending);
+    const resultFiles = (resultQuery.data?.storageFiles ?? []).filter((file): file is GenerationResultFile =>
+        Boolean(file.fileId),
+    );
+    const [activeFileId, setActiveFileId] = useState<string>();
+    const activeFile = resultFiles.find((file) => file.fileId === activeFileId) ?? resultFiles[0];
+    const activeUrlQuery = useWorkspaceAssetUrl(activeFile?.fileId);
+    const activeDownloadUrl = activeUrlQuery.data;
+    const error = statusQuery.error ?? resultQuery.error;
+    const loading = statusQuery.isPending || resultQuery.isPending;
     const [mediaDimensions, setMediaDimensions] = useState<{
+        fileId: string;
         height: number;
         taskId: string;
         width: number;
@@ -141,7 +144,7 @@ export function GenerationDetailView({ name }: GenerationDetailViewProps) {
             </section>
         );
     }
-    if (error || !task || !storageFile || !downloadUrl) {
+    if (error || !task || !activeFile) {
         return (
             <section aria-labelledby="generation-detail-title" className={styles.page}>
                 <h1 className="sr-only" id="generation-detail-title">
@@ -159,15 +162,15 @@ export function GenerationDetailView({ name }: GenerationDetailViewProps) {
         );
     }
 
-    const image = isImageResult(storageFile.contentType, storageFile.mediaType);
-    const video = isVideoResult(storageFile.contentType, storageFile.mediaType);
-    const audio = isAudioResult(storageFile.contentType, storageFile.mediaType);
-    const fileName = storageFile.originalName ?? storageFile.fileId ?? "生成结果";
+    const image = isImageResult(activeFile.contentType, activeFile.mediaType);
+    const video = isVideoResult(activeFile.contentType, activeFile.mediaType);
+    const audio = isAudioResult(activeFile.contentType, activeFile.mediaType);
+    const fileName = activeFile.originalName ?? activeFile.fileId;
     const model = findCreationModel(catalogQuery.data, task.modelId);
     const modelName = model?.label?.trim() || model?.logicalName?.trim() || task.modelId || "未知模型";
     const modelKey =
         model?.logicalName?.trim() && model.logicalName.trim() !== modelName ? model.logicalName.trim() : undefined;
-    const creatorName = sessionQuery.data?.displayName || sessionQuery.data?.username || "当前用户";
+    const creatorName = sessionQuery.data?.username || sessionQuery.data?.displayName || "当前用户";
     const creatorMeta = [
         sessionQuery.data?.username ? `@${sessionQuery.data.username}` : null,
         formatDateTime(task.finishedAt ?? task.createdAt),
@@ -175,12 +178,43 @@ export function GenerationDetailView({ name }: GenerationDetailViewProps) {
         .filter(Boolean)
         .join(" · ");
     const parameterItems = generationParameterItems(settings, task.mediaType, task.operation);
-    const measuredDimensions = mediaDimensions?.taskId === name ? mediaDimensions : undefined;
+    const measuredDimensions =
+        mediaDimensions?.taskId === name && mediaDimensions.fileId === activeFile.fileId ? mediaDimensions : undefined;
     const configuredRatio = resolveGenerationAspectRatio(settings, task.mediaType);
     const mediaRatio = measuredDimensions
         ? measuredDimensions.width / measuredDimensions.height
         : configuredRatio.width / configuredRatio.height;
     const mediaFrameStyle = { "--generation-media-ratio": mediaRatio } as CSSProperties;
+    const remixableMode = task.mediaType === "image" || task.mediaType === "video" ? task.mediaType : null;
+    const remixablePrompt = task.prompt?.trim();
+    const remixBackground = taskSettingText(settings, "background");
+    const remixDuration = taskSettingNumber(settings, "duration");
+    const remixRatio = taskSettingText(settings, "ratio");
+    const remixResolution = taskSettingText(settings, "resolution");
+    const remixAudioEnabled = taskSettingBoolean(settings, "audio");
+    const handleRemix = () => {
+        if (!remixableMode || !remixablePrompt) {
+            return;
+        }
+
+        setRemixPreset({
+            audioEnabled: remixAudioEnabled,
+            fallbackNotice: "原模型不可用，已改用当前默认模型。",
+            key: crypto.randomUUID(),
+            mediaMode: remixableMode,
+            modelId: task.modelId,
+            notice: "已载入同款参数，可直接生成。",
+            prompt: remixablePrompt,
+            settings: {
+                ...(remixBackground ? { background: remixBackground } : {}),
+                ...(remixableMode === "video" && remixDuration ? { duration: remixDuration } : {}),
+                ...(remixRatio ? { ratio: remixRatio } : {}),
+                ...(remixResolution ? { resolution: remixResolution } : {}),
+            },
+            settingsPolicy: "safe-fallback",
+        });
+        router.push(indexPageHref(INDEX_PAGE_KEYS.create));
+    };
 
     return (
         <section aria-labelledby="generation-detail-title" className={styles.page}>
@@ -205,15 +239,27 @@ export function GenerationDetailView({ name }: GenerationDetailViewProps) {
 
                 <div className={styles.generationLayout}>
                     <div aria-label="生成结果操作" className={styles.generationActionRail} role="group">
-                        <a
-                            aria-label="下载"
-                            className={`${styles.reactionButton} ${styles.reactionLink}`}
-                            download={fileName}
-                            href={downloadUrl}
-                            title="下载"
-                        >
-                            <DownloadIcon size={17} />
-                        </a>
+                        {activeDownloadUrl ? (
+                            <a
+                                aria-label="下载"
+                                className={`${styles.reactionButton} ${styles.reactionLink}`}
+                                download={fileName}
+                                href={activeDownloadUrl}
+                                title="下载"
+                            >
+                                <DownloadIcon size={17} />
+                            </a>
+                        ) : (
+                            <button
+                                aria-label="下载"
+                                className={`${styles.reactionButton} ${styles.reactionLink}`}
+                                disabled
+                                title="结果地址加载中"
+                                type="button"
+                            >
+                                <DownloadIcon size={17} />
+                            </button>
+                        )}
                         <button
                             aria-label="分享"
                             className={`${styles.reactionButton} ${styles.reactionLink}`}
@@ -223,14 +269,18 @@ export function GenerationDetailView({ name }: GenerationDetailViewProps) {
                         >
                             <ShareIcon size={17} />
                         </button>
-                        <Link
-                            aria-label="做同款"
-                            className={`${styles.reactionButton} ${styles.reactionLink} ${styles.reactionPrimary}`}
-                            href={indexPageHref(INDEX_PAGE_KEYS.create)}
-                            title="做同款"
-                        >
-                            <AiImageIcon size={17} />
-                        </Link>
+                        {remixableMode ? (
+                            <button
+                                aria-label="做同款"
+                                className={`${styles.reactionButton} ${styles.reactionLink} ${styles.reactionPrimary}`}
+                                disabled={!remixablePrompt}
+                                onClick={handleRemix}
+                                title={remixablePrompt ? "做同款" : "该生成记录未提供提示词，无法做同款"}
+                                type="button"
+                            >
+                                <AiImageIcon size={17} />
+                            </button>
+                        ) : null}
                     </div>
 
                     <div
@@ -238,7 +288,20 @@ export function GenerationDetailView({ name }: GenerationDetailViewProps) {
                         style={mediaFrameStyle}
                     >
                         <div className={styles.generationMediaFrame}>
-                            {image ? (
+                            {activeUrlQuery.isPending ? (
+                                <span className={styles.generationMediaState}>
+                                    <Loading loading size="24px" />
+                                    <span>正在获取结果地址</span>
+                                </span>
+                            ) : null}
+                            {activeUrlQuery.isError || (!activeDownloadUrl && !activeUrlQuery.isPending) ? (
+                                <span className={styles.generationMediaState}>
+                                    {activeUrlQuery.isError
+                                        ? consoleErrorMessage(activeUrlQuery.error)
+                                        : "结果地址不可用。"}
+                                </span>
+                            ) : null}
+                            {activeDownloadUrl && image ? (
                                 <Image
                                     alt=""
                                     className={styles.generationMediaImage}
@@ -248,6 +311,7 @@ export function GenerationDetailView({ name }: GenerationDetailViewProps) {
 
                                         if (naturalWidth > 0 && naturalHeight > 0) {
                                             setMediaDimensions({
+                                                fileId: activeFile.fileId,
                                                 height: naturalHeight,
                                                 taskId: name,
                                                 width: naturalWidth,
@@ -255,11 +319,11 @@ export function GenerationDetailView({ name }: GenerationDetailViewProps) {
                                         }
                                     }}
                                     sizes={DETAIL_IMAGE_SIZES}
-                                    src={downloadUrl}
+                                    src={activeDownloadUrl}
                                     unoptimized
                                 />
                             ) : null}
-                            {video ? (
+                            {activeDownloadUrl && video ? (
                                 <video
                                     className={styles.generationMediaVideo}
                                     controls
@@ -268,6 +332,7 @@ export function GenerationDetailView({ name }: GenerationDetailViewProps) {
 
                                         if (videoWidth > 0 && videoHeight > 0) {
                                             setMediaDimensions({
+                                                fileId: activeFile.fileId,
                                                 height: videoHeight,
                                                 taskId: name,
                                                 width: videoWidth,
@@ -276,10 +341,10 @@ export function GenerationDetailView({ name }: GenerationDetailViewProps) {
                                     }}
                                     playsInline
                                     preload="metadata"
-                                    src={downloadUrl}
+                                    src={activeDownloadUrl}
                                 />
                             ) : null}
-                            {audio ? (
+                            {activeDownloadUrl && audio ? (
                                 <div className={styles.generationAudioStage}>
                                     <span aria-hidden className={styles.generationAudioIcon}>
                                         <SoundIcon size={34} />
@@ -290,14 +355,35 @@ export function GenerationDetailView({ name }: GenerationDetailViewProps) {
                                         className={styles.generationAudioPlayer}
                                         controls
                                         preload="metadata"
-                                        src={downloadUrl}
+                                        src={activeDownloadUrl}
                                     />
                                 </div>
                             ) : null}
-                            {!image && !video && !audio ? (
+                            {activeDownloadUrl && !image && !video && !audio ? (
                                 <span className={styles.generationMediaState}>该文件暂不支持在线预览。</span>
                             ) : null}
                         </div>
+                        {resultFiles.length > 1 ? (
+                            <div className={styles.generationResultStrip}>
+                                <span className={styles.generationResultCount}>共 {resultFiles.length} 个结果</span>
+                                <div aria-label="生成结果列表" className={styles.generationResultThumbs} role="group">
+                                    {resultFiles.map((file, index) => (
+                                        <button
+                                            aria-label={file.originalName ?? `结果 ${index + 1}`}
+                                            aria-pressed={file.fileId === activeFile.fileId}
+                                            className={styles.generationResultThumb}
+                                            data-active={file.fileId === activeFile.fileId}
+                                            key={file.fileId}
+                                            onClick={() => setActiveFileId(file.fileId)}
+                                            type="button"
+                                        >
+                                            <GenerationResultThumbnail file={file} />
+                                            <span className={styles.generationResultThumbIndex}>{index + 1}</span>
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+                        ) : null}
                     </div>
 
                     <aside aria-label="生成信息" className={`${styles.infoColumn} ${styles.generationInfoColumn}`}>
@@ -353,6 +439,60 @@ function findCreationModel(catalog: AiCreationCatalog | undefined, modelId?: str
     }
 
     return undefined;
+}
+
+function GenerationResultThumbnail({ file }: { file: GenerationResultFile }) {
+    const urlQuery = useWorkspaceAssetUrl(file.fileId);
+    const url = urlQuery.data;
+    const audio = isAudioResult(file.contentType, file.mediaType);
+
+    if (!url) {
+        return (
+            <span className={styles.generationResultThumbState}>
+                {audio ? <SoundIcon size={20} /> : <AiImageIcon size={20} />}
+            </span>
+        );
+    }
+    if (isImageResult(file.contentType, file.mediaType)) {
+        return <Image alt="" className={styles.generationResultThumbMedia} fill sizes="96px" src={url} unoptimized />;
+    }
+    if (isVideoResult(file.contentType, file.mediaType)) {
+        return (
+            <video
+                aria-hidden
+                className={styles.generationResultThumbMedia}
+                muted
+                playsInline
+                preload="metadata"
+                src={url}
+            />
+        );
+    }
+
+    return (
+        <span className={styles.generationResultThumbState}>
+            {audio ? <SoundIcon size={20} /> : <AiImageIcon size={20} />}
+        </span>
+    );
+}
+
+// 任务设置来自接口自由结构，只提取可交给创作框的原始值。
+function taskSettingText(settings: Record<string, object> | undefined, key: string): string | undefined {
+    const value: unknown = settings?.[key];
+
+    return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+function taskSettingNumber(settings: Record<string, object> | undefined, key: string): number | undefined {
+    const value: unknown = settings?.[key];
+
+    return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
+function taskSettingBoolean(settings: Record<string, object> | undefined, key: string): boolean | undefined {
+    const value: unknown = settings?.[key];
+
+    return typeof value === "boolean" ? value : undefined;
 }
 
 function generationParameterItems(
@@ -442,8 +582,21 @@ function formatParameterValue(key: string, value: unknown, mediaType: string | u
 }
 
 function BackLink() {
+    const router = useRouter();
+
     return (
-        <Link aria-label="返回创作页" className={styles.backButton} href={indexPageHref(INDEX_PAGE_KEYS.create)}>
+        <Link
+            aria-label="返回上一页"
+            className={styles.backButton}
+            href={indexPageHref(INDEX_PAGE_KEYS.create)}
+            onClick={(event) => {
+                if (window.history.length > 1) {
+                    event.preventDefault();
+                    router.back();
+                }
+            }}
+            title="返回上一页"
+        >
             <ChevronLeftIcon size={22} />
         </Link>
     );

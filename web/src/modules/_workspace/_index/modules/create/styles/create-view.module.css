@@ -1,7 +1,7 @@
 .page {
     position: relative;
     display: flex;
-    height: calc(100dvh - 112px);
+    height: 100%;
     min-height: 0;
     flex-direction: column;
     overflow: hidden;
@@ -15,6 +15,7 @@
     overflow-y: auto;
     padding: 0 4px 154px;
     overscroll-behavior: contain;
+    scrollbar-color: var(--td-scrollbar-color) transparent;
     scrollbar-width: thin;
 }
 
@@ -243,6 +244,50 @@
     border-color: color-mix(in srgb, var(--td-brand-color) 32%, var(--td-component-stroke));
     box-shadow: 0 16px 36px rgb(31 73 140 / 12%);
     transform: translateY(-2px);
+}
+
+.cardAdminEdit:global(.t-button) {
+    position: absolute;
+    z-index: 3;
+    top: 10px;
+    right: 10px;
+    display: inline-grid;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    place-items: center;
+    border: 1px solid rgb(255 255 255 / 26%);
+    border-radius: 50%;
+    color: #fff;
+    background: rgb(12 16 24 / 62%);
+    opacity: 0;
+    pointer-events: none;
+    backdrop-filter: blur(12px);
+    transition:
+        opacity 160ms ease,
+        background-color 160ms ease;
+}
+
+.cardAdminEditStacked {
+    top: 44px;
+}
+
+.templateCard:hover .cardAdminEdit,
+.templateCard:focus-within .cardAdminEdit,
+.activityCard:hover .cardAdminEdit,
+.activityCard:focus-within .cardAdminEdit {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+.cardAdminEdit:global(.t-button):hover {
+    color: #fff;
+    background: rgb(12 16 24 / 84%);
+}
+
+.cardAdminEdit:global(.t-button):focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 2px;
 }
 
 .templateCardLink {
@@ -581,24 +626,6 @@
 
 .publicWorksSection {
     margin-bottom: 8px;
-}
-
-.publicWorksHeading {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 0 4px 10px;
-    color: var(--td-text-color-primary);
-    font-size: var(--td-font-size-title-small);
-    font-weight: 600;
-    line-height: var(--td-line-height-title-small);
-}
-
-.publicWorksCount {
-    color: var(--td-text-color-placeholder);
-    font-size: var(--td-font-size-body-small);
-    font-weight: 500;
 }
 
 .generationTile {
@@ -1024,9 +1051,9 @@
     position: absolute;
     z-index: 5;
     right: 0;
-    bottom: 8px;
+    bottom: 0;
     left: 0;
-    padding: 28px 28px 8px;
+    padding: 28px 28px var(--app-shell-edge-inset);
     pointer-events: none;
 }
 
@@ -1060,7 +1087,7 @@
 
 @media (max-width: 767px) {
     .page {
-        height: calc(100dvh - 96px);
+        height: 100%;
     }
 
     .scroller {
@@ -1185,11 +1212,6 @@
         flex-direction: column-reverse;
     }
 
-    .publicWorksHeading {
-        padding: 0 0 8px;
-        font-size: 12px;
-    }
-
     .templatePreview {
         gap: 12px;
         padding-top: 2px;
@@ -1211,12 +1233,19 @@
     }
 
     .composerDock {
-        bottom: 2px;
-        padding: 22px 0 4px;
+        bottom: 0;
+        padding: 22px 0 var(--app-shell-edge-inset);
     }
 
     .composerPlaceholder {
         height: 66px;
         border-radius: 16px;
+    }
+}
+
+@media (hover: none) {
+    .cardAdminEdit:global(.t-button) {
+        opacity: 1;
+        pointer-events: auto;
     }
 }

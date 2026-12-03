@@ -9,13 +9,14 @@ import {
     CartIcon,
     CopyIcon,
     DeleteIcon,
+    DownloadIcon,
     Edit1Icon,
     MapCollectionIcon,
     PaletteIcon,
     UserAvatarIcon,
     UsercaseIcon,
 } from "tdesign-icons-react";
-import { Button, Loading, Tag } from "tdesign-react";
+import { Button, Loading, Space, Tag } from "tdesign-react";
 
 import { formatDateTime } from "@/modules/_workspace/_console/composables/_format";
 import { conversationAssetQueryKey, getConversationAsset } from "@/modules/_workspace/_index/composables/_conversation";
@@ -31,13 +32,15 @@ import {
 import styles from "../styles/assets-view.module.css";
 
 type SubjectCardProps = {
-    onDelete: (subject: WorkspaceSubject) => void;
+    downloading?: boolean;
+    onArchive: (subject: WorkspaceSubject) => void;
+    onDownload: (subject: WorkspaceSubject) => void;
     onEdit: (subject: WorkspaceSubject) => void;
     onQuote: (subject: WorkspaceSubject) => void;
     subject: WorkspaceSubject;
 };
 
-export function SubjectCard({ onDelete, onEdit, onQuote, subject }: SubjectCardProps) {
+export function SubjectCard({ downloading = false, onArchive, onDownload, onEdit, onQuote, subject }: SubjectCardProps) {
     const avatarQuery = useQuery({
         enabled: Boolean(subject.avatarAssetId),
         queryFn: () => {
@@ -112,7 +115,16 @@ export function SubjectCard({ onDelete, onEdit, onQuote, subject }: SubjectCardP
                 </div>
             ) : null}
 
-            <div className={styles.subjectActions}>
+            <Space breakLine className={styles.subjectActions} size="small">
+                <Button
+                    icon={<DownloadIcon />}
+                    loading={downloading}
+                    onClick={() => onDownload(subject)}
+                    size="small"
+                    variant="outline"
+                >
+                    下载参考图
+                </Button>
                 <Button
                     icon={<CopyIcon />}
                     onClick={() => onQuote(subject)}
@@ -127,14 +139,14 @@ export function SubjectCard({ onDelete, onEdit, onQuote, subject }: SubjectCardP
                 </Button>
                 <Button
                     icon={<DeleteIcon />}
-                    onClick={() => onDelete(subject)}
+                    onClick={() => onArchive(subject)}
                     size="small"
                     theme="danger"
                     variant="outline"
                 >
-                    删除
+                    归档
                 </Button>
-            </div>
+            </Space>
         </article>
     );
 }

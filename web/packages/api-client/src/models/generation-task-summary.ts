@@ -26,6 +26,7 @@ export interface GenerationTaskSummary {
     'prompt'?: string;
     'providerRequestSent'?: boolean;
     'resultAssetIds'?: Array<string>;
+    'sessionId'?: string;
     'startedAt'?: string;
     'status'?: GenerationTaskSummaryStatusEnum;
 }

@@ -1,36 +1,45 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
     CheckRectangleIcon,
     DeleteIcon,
     ImageIcon,
     SearchErrorIcon,
+    SoundIcon,
+    UploadIcon,
     VideoIcon,
     ViewModuleIcon,
 } from "tdesign-icons-react";
-import { Alert, Button } from "tdesign-react";
+import { Alert, Button, Popconfirm, Upload } from "tdesign-react";
 
-import { confirmGlobalDialog } from "@/components/ui";
 import { useMessagePrompt } from "@/hooks/ui/use-message-prompt";
 import { useDebounce } from "@/hooks/utils/use-debounce";
+import { useDownload } from "@/hooks/utils/use-download";
 import { consoleErrorMessage } from "@/modules/_workspace/_console/composables/_errors";
-import { formatCount } from "@/modules/_workspace/_console/composables/_format";
-import type { WorkspaceAsset } from "@/modules/_workspace/_index/composables/_workspace-assets";
+import { creationModelsForFeature } from "@/modules/_workspace/_index/components/ai-chat-composer/chat-input-catalog";
+import { type WorkspaceAsset, uploadWorkspaceAssets } from "@/modules/_workspace/_index/composables/_workspace-assets";
+import {
+    CREATION_CATALOG_QUERY_KEY,
+    getCreationCatalog,
+} from "@/modules/_workspace/_index/modules/create/composables/_generation";
 
 import {
     ASSET_LIBRARY_QUERY_ROOT,
+    assetMetadataText,
     assetSourceLabel,
     deleteWorkspaceAsset,
+    fetchWorkspaceAssetFile,
     renameWorkspaceAsset,
-    workspaceAssetKindCount,
 } from "../composables/_library-data";
-import { useWorkspaceAssetFacetsQuery, useWorkspaceAssetItemsQuery } from "../composables/_library-queries";
+import { useWorkspaceAssetItemsQuery } from "../composables/_library-queries";
+import { useAssetBatchSelection } from "../composables/use-asset-batch-selection";
 import styles from "../styles/assets-view.module.css";
 import { AssetCard } from "./asset-card";
 import { AssetSourceIcon } from "./asset-source-badge";
+import { FilePreviewDialog } from "./file-preview-dialog";
 import { LibraryEmptyState } from "./library-empty-state";
 import { LibraryHeader } from "./library-header";
 import { LibraryInlineError, LibraryLoadingState, LibraryPagination } from "./library-state";
@@ -38,11 +47,25 @@ import { LibraryTextDialog } from "./library-text-dialog";
 import { type LibraryFilterOption, LibraryToolbar } from "./library-toolbar";
 import { MediaPreviewDialog } from "./media-preview-dialog";
 
+type MediaKind = "audio" | "image" | "video";
+
 type MediaLibraryProps = {
-    kind: "image" | "video";
+    kind: MediaKind;
 };
 
 type MediaSourceFilter = "all" | "chat" | "create" | "upload";
+
+const MEDIA_KIND_ICONS = {
+    audio: <SoundIcon size={20} />,
+    image: <ImageIcon size={20} />,
+    video: <VideoIcon size={20} />,
+} as const;
+
+const MEDIA_KIND_UPLOAD_ACCEPT: Record<MediaKind, string> = {
+    audio: "audio/*",
+    image: "image/*",
+    video: "video/*",
+};
 
 function sourceFilterLabel(source: "creation" | "chat" | "upload") {
     return (
@@ -69,8 +92,19 @@ const SOURCE_FILTER_OPTIONS: readonly LibraryFilterOption[] = [
 ];
 
 const MEDIA_LIBRARY_CONFIG = {
+    audio: {
+        description: "展示当前工作区的音频资产，可以播放原文件或回到生成记录。",
+        emptyDescription: "上传、创作或对话中产生的音频会显示在这里。",
+        emptyTitle: "还没有音频资产",
+        iconTone: "violet" as const,
+        loadingLabel: "正在加载音频资产",
+        searchPlaceholder: "搜索音频名称或描述",
+        sourceLabel: "音频来源",
+        title: "音频库",
+        typeLabel: "音频",
+    },
     image: {
-        description: "展示当前工作区的图片资产，可以打开原文件或回到生成记录。",
+        description: "展示当前工作区的图片资产，可以打开原文件、带入创作或回到生成记录。",
         emptyDescription: "上传、创作或对话中产生的图片会显示在这里。",
         emptyTitle: "还没有图片资产",
         iconTone: "brand" as const,
@@ -81,7 +115,7 @@ const MEDIA_LIBRARY_CONFIG = {
         typeLabel: "图片",
     },
     video: {
-        description: "展示当前工作区的视频资产，可以播放原文件或回到生成记录。",
+        description: "展示当前工作区的视频资产，可以播放原文件、带入创作或回到生成记录。",
         emptyDescription: "上传、创作或对话中产生的视频会显示在这里。",
         emptyTitle: "还没有视频资产",
         iconTone: "green" as const,
@@ -97,68 +131,76 @@ export function MediaLibrary({ kind }: MediaLibraryProps) {
     const config = MEDIA_LIBRARY_CONFIG[kind];
     const prompt = useMessagePrompt();
     const queryClient = useQueryClient();
+    const { download } = useDownload();
     const [source, setSource] = useState<MediaSourceFilter>("all");
     const [keyword, setKeyword] = useState("");
     const [previewAsset, setPreviewAsset] = useState<WorkspaceAsset | null>(null);
     const [renamingAsset, setRenamingAsset] = useState<WorkspaceAsset | null>(null);
-    const [batchMode, setBatchMode] = useState(false);
-    const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+    const [uploading, setUploading] = useState(false);
     const [batchPending, setBatchPending] = useState(false);
+    const [downloadingId, setDownloadingId] = useState<string | null>(null);
     const debouncedKeyword = useDebounce(keyword.trim(), 300);
     const sourceQuery = source === "create" ? "creation" : source;
     const assetsQuery = useWorkspaceAssetItemsQuery(kind, sourceQuery, debouncedKeyword);
-    const facetsQuery = useWorkspaceAssetFacetsQuery();
+    const catalogQuery = useQuery({
+        queryKey: CREATION_CATALOG_QUERY_KEY,
+        queryFn: getCreationCatalog,
+        staleTime: 60_000,
+    });
+    const modelLabels = useMemo(() => {
+        const models = creationModelsForFeature(catalogQuery.data, kind === "audio" ? "podcast" : kind);
+        const labels = new Map<string, string>();
+
+        for (const model of models) {
+            if (model.label !== model.id) {
+                labels.set(model.id, model.label);
+            }
+        }
+
+        return labels;
+    }, [catalogQuery.data, kind]);
     const items = assetsQuery.data?.pages.flatMap((page) => page.items) ?? [];
-    const kindCount = workspaceAssetKindCount(facetsQuery.data, [kind]);
+    const batch = useAssetBatchSelection(items);
     const filtered = source !== "all" || debouncedKeyword.length > 0;
     const errorMessage = assetsQuery.isError
         ? consoleErrorMessage(assetsQuery.error, `${config.typeLabel}资产加载失败，请稍后重试。`)
         : null;
+    const modelLabelFor = (asset: WorkspaceAsset) => {
+        const modelId = assetMetadataText(asset, "modelId");
+
+        return modelId ? modelLabels.get(modelId) : undefined;
+    };
     const resetFilters = () => {
         setSource("all");
         setKeyword("");
     };
-    const allCurrentSelected = items.length > 0 && items.every((asset) => selectedIds.has(asset.id));
-    const toggleSelection = (asset: WorkspaceAsset) => {
-        setSelectedIds((current) => {
-            const next = new Set(current);
-
-            if (next.has(asset.id)) {
-                next.delete(asset.id);
-            } else {
-                next.add(asset.id);
-            }
-
-            return next;
-        });
-    };
-    const toggleCurrentSelection = () => {
-        setSelectedIds((current) => {
-            const next = new Set(current);
-
-            for (const asset of items) {
-                if (allCurrentSelected) {
-                    next.delete(asset.id);
-                } else {
-                    next.add(asset.id);
-                }
-            }
-
-            return next;
-        });
-    };
     const refreshAssets = async () => {
         await queryClient.invalidateQueries({ queryKey: ASSET_LIBRARY_QUERY_ROOT });
+    };
+    const uploadSelected = async (files: File[]) => {
+        if (files.length === 0 || uploading) {
+            return;
+        }
+
+        setUploading(true);
+        try {
+            await uploadWorkspaceAssets(files, { module: "assets", source: "upload" });
+            await refreshAssets();
+            setSource("upload");
+            setKeyword("");
+            prompt.success({ content: `已上传 ${files.length} 个${config.typeLabel}文件。` });
+        } catch (error) {
+            await refreshAssets();
+            prompt.error({ content: consoleErrorMessage(error, "上传失败，请稍后重试。") });
+        } finally {
+            setUploading(false);
+        }
     };
     const deleteAsset = async (asset: WorkspaceAsset) => {
         try {
             await deleteWorkspaceAsset(asset.id);
             await refreshAssets();
-            setSelectedIds((current) => {
-                const next = new Set(current);
-                next.delete(asset.id);
-                return next;
-            });
+            batch.removeIds([asset.id]);
             if (previewAsset?.id === asset.id) {
                 setPreviewAsset(null);
             }
@@ -167,45 +209,51 @@ export function MediaLibrary({ kind }: MediaLibraryProps) {
             prompt.error({ content: consoleErrorMessage(error, "删除失败，请稍后重试。") });
         }
     };
-    const confirmDeleteAsset = (asset: WorkspaceAsset) => {
-        confirmGlobalDialog({
-            confirmText: "删除",
-            content: `删除「${asset.name?.trim() || `未命名${config.typeLabel}`}」后将无法恢复。`,
-            danger: true,
-            onConfirm: () => void deleteAsset(asset),
-            title: `删除${config.typeLabel}`,
-        });
-    };
     const deleteSelected = async () => {
-        const ids = [...selectedIds];
+        const ids = [...batch.selectedIds];
 
         setBatchPending(true);
         try {
-            await Promise.all(ids.map((id) => deleteWorkspaceAsset(id)));
+            const results = await Promise.allSettled(
+                ids.map(async (id) => {
+                    await deleteWorkspaceAsset(id);
+
+                    return id;
+                }),
+            );
+            const deletedIds = results.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
+            const failedCount = results.length - deletedIds.length;
+
             await refreshAssets();
-            setSelectedIds(new Set());
-            if (previewAsset && ids.includes(previewAsset.id)) {
+            batch.removeIds(deletedIds);
+            if (previewAsset && deletedIds.includes(previewAsset.id)) {
                 setPreviewAsset(null);
             }
-            prompt.success({ content: `已批量删除 ${ids.length} 个${config.typeLabel}。` });
+            if (failedCount > 0) {
+                prompt.warning({
+                    content: `已删除 ${deletedIds.length} 个${config.typeLabel}，另有 ${failedCount} 个删除失败。`,
+                });
+            } else {
+                prompt.success({ content: `已批量删除 ${deletedIds.length} 个${config.typeLabel}。` });
+            }
         } catch (error) {
             prompt.error({ content: consoleErrorMessage(error, "批量删除失败，请稍后重试。") });
         } finally {
             setBatchPending(false);
         }
     };
-    const confirmBatchDelete = () => {
-        if (selectedIds.size === 0) {
-            return;
-        }
+    const downloadAsset = async (asset: WorkspaceAsset) => {
+        const name = asset.name?.trim() || `未命名${config.typeLabel}`;
 
-        confirmGlobalDialog({
-            confirmText: "批量删除",
-            content: `已选择 ${selectedIds.size} 个${config.typeLabel}，删除后将无法恢复。`,
-            danger: true,
-            onConfirm: () => void deleteSelected(),
-            title: "批量删除",
-        });
+        setDownloadingId(asset.id);
+        try {
+            download(await fetchWorkspaceAssetFile(asset), name);
+            prompt.success({ content: `已开始下载「${name}」。` });
+        } catch (error) {
+            prompt.error({ content: consoleErrorMessage(error, "下载失败，请稍后重试。") });
+        } finally {
+            setDownloadingId(null);
+        }
     };
     const renameAsset = async (name: string): Promise<boolean> => {
         if (!renamingAsset) {
@@ -227,24 +275,42 @@ export function MediaLibrary({ kind }: MediaLibraryProps) {
         <section aria-labelledby={`media-library-${kind}-title`} className={styles.library}>
             <LibraryHeader
                 actions={
-                    <Button
-                        aria-pressed={batchMode}
-                        icon={<CheckRectangleIcon />}
-                        onClick={() => {
-                            setBatchMode((current) => !current);
-                            setSelectedIds(new Set());
-                        }}
-                        size="small"
-                        theme={batchMode ? "primary" : "default"}
-                        variant="outline"
-                    >
-                        {batchMode ? "退出批量管理" : "批量管理"}
-                    </Button>
+                    <>
+                        <Upload
+                            accept={MEDIA_KIND_UPLOAD_ACCEPT[kind]}
+                            allowUploadDuplicateFile
+                            autoUpload={false}
+                            disabled={uploading}
+                            fileListDisplay={() => null}
+                            multiple
+                            onSelectChange={(files) => void uploadSelected(files)}
+                            theme="custom"
+                        >
+                            <Button
+                                disabled={uploading}
+                                icon={<UploadIcon />}
+                                loading={uploading}
+                                size="small"
+                                theme="primary"
+                            >
+                                上传{config.typeLabel}
+                            </Button>
+                        </Upload>
+                        <Button
+                            aria-pressed={batch.selectionMode}
+                            icon={<CheckRectangleIcon />}
+                            onClick={batch.toggleSelectionMode}
+                            size="small"
+                            theme={batch.selectionMode ? "primary" : "default"}
+                            variant="text"
+                        >
+                            {batch.selectionMode ? "退出批量管理" : "批量管理"}
+                        </Button>
+                    </>
                 }
                 description={config.description}
-                icon={kind === "image" ? <ImageIcon size={20} /> : <VideoIcon size={20} />}
+                icon={MEDIA_KIND_ICONS[kind]}
                 id={`media-library-${kind}-title`}
-                meta={kindCount === null ? undefined : `${formatCount(kindCount)} 项`}
                 title={config.title}
                 tone={config.iconTone}
             />
@@ -263,30 +329,38 @@ export function MediaLibrary({ kind }: MediaLibraryProps) {
                 searchPlaceholder={config.searchPlaceholder}
             />
 
-            {batchMode ? (
+            {batch.selectionMode ? (
                 <Alert
                     className={styles.selectionBar}
                     message={
                         <span>
-                            已选择 <strong>{selectedIds.size}</strong> 个{config.typeLabel}
+                            已选择 <strong>{batch.selectedIds.size}</strong> 个{config.typeLabel}
                         </span>
                     }
                     operation={
                         <div className={styles.selectionActions}>
-                            <Button onClick={toggleCurrentSelection} size="small" variant="text">
-                                {allCurrentSelected ? "取消全选" : "全选当前"}
+                            <Button onClick={batch.toggleCurrent} size="small" variant="text">
+                                {batch.allCurrentSelected ? "取消全选" : "全选当前"}
                             </Button>
-                            <Button
-                                disabled={selectedIds.size === 0 || batchPending}
-                                icon={<DeleteIcon />}
-                                loading={batchPending}
-                                onClick={confirmBatchDelete}
-                                size="small"
+                            <Popconfirm
+                                cancelBtn="取消"
+                                confirmBtn={{ content: "批量删除", theme: "danger" }}
+                                content={`已选择 ${batch.selectedIds.size} 个${config.typeLabel}，删除后将无法恢复。`}
+                                onConfirm={() => void deleteSelected()}
+                                placement="top"
                                 theme="danger"
-                                variant="outline"
                             >
-                                批量删除
-                            </Button>
+                                <Button
+                                    disabled={batch.selectedIds.size === 0 || batchPending}
+                                    icon={<DeleteIcon />}
+                                    loading={batchPending}
+                                    size="small"
+                                    theme="danger"
+                                    variant="outline"
+                                >
+                                    批量删除
+                                </Button>
+                            </Popconfirm>
                         </div>
                     }
                     theme="info"
@@ -318,8 +392,10 @@ export function MediaLibrary({ kind }: MediaLibraryProps) {
                             <SearchErrorIcon size={28} />
                         ) : kind === "image" ? (
                             <ImageIcon size={30} />
-                        ) : (
+                        ) : kind === "video" ? (
                             <VideoIcon size={30} />
+                        ) : (
+                            <SoundIcon size={30} />
                         )
                     }
                     iconTone={config.iconTone}
@@ -339,13 +415,16 @@ export function MediaLibrary({ kind }: MediaLibraryProps) {
                         {items.map((asset) => (
                             <AssetCard
                                 asset={asset}
+                                downloading={downloadingId === asset.id}
                                 key={asset.id}
-                                onDelete={confirmDeleteAsset}
-                                onOpen={batchMode ? undefined : setPreviewAsset}
+                                modelLabel={modelLabelFor(asset)}
+                                onDelete={deleteAsset}
+                                onDownload={(target) => void downloadAsset(target)}
+                                onOpen={batch.selectionMode ? undefined : setPreviewAsset}
                                 onRename={setRenamingAsset}
-                                onToggleSelect={() => toggleSelection(asset)}
-                                selected={selectedIds.has(asset.id)}
-                                selectionMode={batchMode}
+                                onToggleSelect={() => batch.toggle(asset.id)}
+                                selected={batch.selectedIds.has(asset.id)}
+                                selectionMode={batch.selectionMode}
                             />
                         ))}
                     </div>
@@ -357,12 +436,24 @@ export function MediaLibrary({ kind }: MediaLibraryProps) {
                 </>
             )}
             {previewAsset ? (
-                <MediaPreviewDialog
-                    asset={previewAsset}
-                    onClose={() => setPreviewAsset(null)}
-                    onDelete={confirmDeleteAsset}
-                    onRename={setRenamingAsset}
-                />
+                previewAsset.kind === "audio" ? (
+                    <FilePreviewDialog
+                        asset={previewAsset}
+                        downloading={downloadingId === previewAsset.id}
+                        onClose={() => setPreviewAsset(null)}
+                        onDownload={(target) => void downloadAsset(target)}
+                    />
+                ) : (
+                    <MediaPreviewDialog
+                        asset={previewAsset}
+                        downloading={downloadingId === previewAsset.id}
+                        modelLabel={modelLabelFor(previewAsset)}
+                        onClose={() => setPreviewAsset(null)}
+                        onDelete={deleteAsset}
+                        onDownload={(target) => void downloadAsset(target)}
+                        onRename={setRenamingAsset}
+                    />
+                )
             ) : null}
             {renamingAsset ? (
                 <LibraryTextDialog

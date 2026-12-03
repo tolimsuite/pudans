@@ -22,8 +22,17 @@ rules:
     resources:
       - "assets/register"
       - "assets/-"
+      - "storagefiles/upload"
+      - "storagefiles/download-url"
     verbs:
       - "create"
+  - apiGroups:
+      - "api.pudans.tolim.cn"
+    resources:
+      - "assets"
+    verbs:
+      - "patch"
+      - "delete"
 ---
 apiVersion: pudans.tolim.cn/v1alpha1
 kind: Role
@@ -41,6 +50,7 @@ rules:
       - "catalogs/explore"
       - "explore/feed"
       - "explore/mine"
+      - "works/mine"
       - "works/view"
       - "works/play"
       - "works/related"
@@ -62,6 +72,7 @@ rules:
       - "api.pudans.tolim.cn"
     resources:
       - "works/-"
+      - "works/self-publish"
       - "templates/draft"
       - "templates/submit"
       - "subjects/create"

@@ -13,13 +13,10 @@ import {
     CONVERSATION_SESSIONS_QUERY_KEY,
     CONVERSATION_SUMMARY_QUERY_KEY,
     type ConversationSession,
+    deleteConversationSession,
 } from "@/modules/_workspace/_index/composables/_conversation";
 
-import {
-    ASSET_CHAT_SESSIONS_QUERY_KEY,
-    CHAT_SESSION_LIMIT,
-    deleteWorkspaceConversationSession,
-} from "../composables/_library-data";
+import { ASSET_CHAT_SESSIONS_QUERY_KEY, CHAT_SESSION_LIMIT } from "../composables/_library-data";
 import { useWorkspaceChatSessionsQuery } from "../composables/_library-queries";
 import styles from "../styles/assets-view.module.css";
 import { ChatCard } from "./chat-card";
@@ -42,7 +39,7 @@ export function ChatLibrary() {
     const resetFilters = () => setKeyword("");
     const deleteSession = async (session: ConversationSession) => {
         try {
-            await deleteWorkspaceConversationSession(session.id);
+            await deleteConversationSession(session.id);
             await Promise.all([
                 queryClient.invalidateQueries({ queryKey: ASSET_CHAT_SESSIONS_QUERY_KEY }),
                 queryClient.invalidateQueries({ queryKey: CONVERSATION_SESSIONS_QUERY_KEY }),

@@ -61,6 +61,18 @@ class SdkDashScopeMediaClientParamTest {
     }
 
     @Test
+    void normalizesBcp47SpeechLanguageToProviderCode() throws Exception {
+        var param = SdkDashScopeMediaClient.speechParam(
+                speechRequest("你好", "Cherry", "wav", null, null, "zh-CN", null));
+        var languageHints = param.getHttpBody()
+                .getAsJsonObject("input")
+                .getAsJsonArray("language_hints");
+
+        assertThat(languageHints).hasSize(1);
+        assertThat(languageHints.get(0).getAsString()).isEqualTo("zh");
+    }
+
+    @Test
     void omitsBlankOptionalSpeechInputs() throws Exception {
         var param = SdkDashScopeMediaClient.speechParam(
                 speechRequest("你好", "Cherry", "wav", null, null, " ", " "));
