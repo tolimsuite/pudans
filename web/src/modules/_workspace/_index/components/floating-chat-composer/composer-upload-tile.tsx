@@ -1,7 +1,7 @@
-import { useEffect, useMemo } from "react";
-
 import { ImageAddIcon, VideoIcon } from "tdesign-icons-react";
 import { Button, Tooltip } from "tdesign-react";
+
+import { useObjectUrl } from "@/hooks/utils/use-object-url";
 
 import styles from "../../styles/floating-chat-composer.module.css";
 
@@ -12,23 +12,8 @@ type ComposerUploadTileProps = {
     onSelect: () => void;
 };
 
-function usePreviewUrl(file: File | null): string | undefined {
-    const previewUrl = useMemo(() => (file ? URL.createObjectURL(file) : undefined), [file]);
-
-    useEffect(
-        () => () => {
-            if (previewUrl) {
-                URL.revokeObjectURL(previewUrl);
-            }
-        },
-        [previewUrl],
-    );
-
-    return previewUrl;
-}
-
 export function ComposerUploadTile({ file, label, mediaType, onSelect }: ComposerUploadTileProps) {
-    const previewUrl = usePreviewUrl(file);
+    const previewUrl = useObjectUrl(file);
     const action = file ? `替换${label}` : `上传${label}`;
 
     return (
