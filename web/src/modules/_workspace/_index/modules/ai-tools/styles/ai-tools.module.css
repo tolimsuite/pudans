@@ -50,7 +50,20 @@
     display: flex;
     align-items: center;
     justify-content: center;
+    gap: 8px;
     margin-top: 18px;
+}
+
+.tabsBar {
+    display: flex;
+    min-width: 0;
+    justify-content: center;
+    margin-top: 24px;
+}
+
+.catalogAlert {
+    margin-top: 16px;
+    text-align: left;
 }
 
 .grid {
@@ -66,6 +79,17 @@
     height: 100%;
     border-radius: 16px;
     transition: transform 220ms ease;
+}
+
+.cardDisabled {
+    opacity: 0.66;
+}
+
+.badge {
+    position: absolute;
+    z-index: 2;
+    top: 12px;
+    right: 12px;
 }
 
 .card {
@@ -86,6 +110,49 @@
     flex: 1 1 auto;
     align-items: flex-start;
     padding: 18px 18px 16px;
+}
+
+.cardFooter {
+    min-width: 0;
+    padding: 12px 18px 14px;
+    border-top: 1px solid var(--td-component-stroke);
+}
+
+.footerStatus {
+    color: var(--td-text-color-secondary);
+    font-size: 12px;
+    line-height: 20px;
+}
+
+.models {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.modelsLabel {
+    flex: 0 0 auto;
+    color: var(--td-text-color-secondary);
+    font-size: 12px;
+    line-height: 20px;
+}
+
+.modelTag:global(.t-tag) {
+    max-width: 132px;
+}
+
+.modelTag :global(.t-tag__text) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.modelMore {
+    color: var(--td-text-color-placeholder);
+    font-size: 12px;
+    line-height: 20px;
 }
 
 .body {
@@ -133,14 +200,16 @@
     white-space: nowrap;
 }
 
-.key {
+.keyTag:global(.t-tag) {
     flex: 0 0 auto;
-    padding: 1px 6px;
-    border: 1px solid var(--td-component-stroke);
-    border-radius: 6px;
-    color: var(--td-text-color-placeholder);
+    font-family: var(--td-font-family-mono, monospace);
     font-size: 11px;
-    line-height: 16px;
+}
+
+.iconDisabled {
+    color: var(--td-text-color-placeholder);
+    background: var(--td-bg-color-secondarycontainer);
+    filter: grayscale(1);
 }
 
 .description {
@@ -233,6 +302,216 @@
     margin-top: 8px;
 }
 
+.drawerBody {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    padding-bottom: 8px;
+}
+
+.drawerToolHeader {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--td-component-stroke);
+}
+
+.drawerToolIcon {
+    display: inline-flex;
+    width: 40px;
+    height: 40px;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    border-radius: 12px;
+    color: var(--td-brand-color);
+    background: color-mix(in srgb, var(--td-brand-color) 12%, transparent);
+}
+
+.drawerToolText {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.drawerToolTitleRow {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.drawerToolTitle {
+    color: var(--td-text-color-primary);
+    font-size: 18px;
+    font-weight: 650;
+    line-height: 26px;
+}
+
+.drawerToolDescription {
+    color: var(--td-text-color-secondary);
+    font-size: 13px;
+    line-height: 20px;
+}
+
+.drawerForm :global(.t-form__item) {
+    margin-bottom: 18px;
+}
+
+.formGrid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 16px;
+}
+
+.voiceState {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 0;
+    color: var(--td-text-color-secondary);
+    font-size: 13px;
+}
+
+.uploadBox {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 16px;
+    border: 1px dashed var(--td-component-stroke);
+    border-radius: 12px;
+    background: var(--td-bg-color-container);
+    cursor: pointer;
+    transition: border-color 160ms ease;
+}
+
+.uploadBox:hover {
+    border-color: var(--td-brand-color);
+}
+
+.uploadIcon {
+    display: inline-flex;
+    width: 38px;
+    height: 38px;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    border-radius: 10px;
+    color: var(--td-brand-color);
+    background: color-mix(in srgb, var(--td-brand-color) 10%, transparent);
+}
+
+.uploadText {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.uploadTitle {
+    color: var(--td-text-color-primary);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 20px;
+}
+
+.uploadCopy {
+    color: var(--td-text-color-secondary);
+    font-size: 12px;
+    line-height: 18px;
+}
+
+.uploadFile {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 8px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    background: var(--td-bg-color-secondarycontainer);
+}
+
+.uploadFileName {
+    overflow: hidden;
+    color: var(--td-text-color-secondary);
+    font-size: 12px;
+    line-height: 18px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.progressPanel {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 16px;
+    border: 1px solid var(--td-component-stroke);
+    border-radius: 12px;
+    background: var(--td-bg-color-container);
+}
+
+.progressHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.progressTitle {
+    color: var(--td-text-color-primary);
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 22px;
+}
+
+.progressHint {
+    color: var(--td-text-color-secondary);
+    font-size: 12px;
+    line-height: 18px;
+}
+
+.resultPanel {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 12px;
+    border-radius: 10px;
+    background: var(--td-bg-color-secondarycontainer);
+    color: var(--td-text-color-secondary);
+    font-size: 12px;
+    line-height: 18px;
+}
+
+.resultHeader {
+    color: var(--td-text-color-primary);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 20px;
+}
+
+.resultText {
+    max-height: 220px;
+    margin: 0;
+    overflow: auto;
+    color: var(--td-text-color-primary);
+    font-family: var(--td-font-family-mono, monospace);
+    font-size: 12px;
+    line-height: 20px;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.drawerActions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 12px;
+    margin-top: 4px;
+}
+
 @media (hover: hover) {
     .cardShell:hover {
         transform: translateY(-4px);
@@ -244,6 +523,15 @@
             0 0 0 1px color-mix(in srgb, var(--td-brand-color) 22%, transparent),
             0 20px 42px -24px color-mix(in srgb, var(--td-brand-color) 58%, transparent),
             0 12px 28px -18px rgba(2, 6, 23, 0.45);
+    }
+
+    .cardDisabled:hover {
+        transform: none;
+    }
+
+    .cardDisabled:hover .card {
+        border-color: var(--td-component-stroke);
+        box-shadow: none;
     }
 }
 
@@ -271,6 +559,23 @@
 
     .cardBody {
         padding: 14px;
+    }
+
+    .tabsBar {
+        justify-content: flex-start;
+        overflow-x: auto;
+    }
+
+    .formGrid {
+        grid-template-columns: 1fr;
+    }
+
+    .drawerActions {
+        flex-direction: column-reverse;
+    }
+
+    .drawerActions :global(.t-button) {
+        width: 100%;
     }
 }
 

@@ -2,6 +2,7 @@
 
 import {
     ArrowUp,
+    AudioLines,
     Boxes,
     ChevronRight,
     FolderOpen,
@@ -20,12 +21,10 @@ import {
     type ChatInputFeatureParamsCatalog,
     hasFeatureParams,
 } from "./chat-input-feature-params";
-import { ChatInputModeMenu } from "./chat-input-mode-menu";
 import { ChatInputModelMenu, type ChatInputModelMenuProps } from "./chat-input-model-menu";
 import type {
     AiChatComposerCapsule,
     AiChatComposerFeatureParams,
-    AiChatComposerMode,
     AiChatComposerPanel,
     AiChatComposerTool,
     AiChatComposerVariant,
@@ -41,6 +40,7 @@ const TOOL_OPTIONS: ReadonlyArray<{
     { icon: <FolderOpen size={16} strokeWidth={1.8} />, label: "项目", submenu: true, value: "project" },
     { icon: <SquarePlay size={16} strokeWidth={1.8} />, label: "视频生成", value: "video" },
     { icon: <Image size={16} strokeWidth={1.8} />, label: "图片生成", value: "image" },
+    { icon: <AudioLines size={16} strokeWidth={1.8} />, label: "音频生成", value: "audio" },
 ];
 
 const WORK_ACTIONS: ReadonlyArray<{
@@ -57,12 +57,11 @@ type ChatInputToolbarProps = {
     capsule: AiChatComposerCapsule | null;
     chatModelMenu: ChatInputModelMenuProps;
     disabled: boolean;
+    enabledCapabilities: ReadonlySet<string>;
     featureCatalog: ChatInputFeatureParamsCatalog;
     featureParams: AiChatComposerFeatureParams;
     hasValue: boolean;
-    mode: AiChatComposerMode;
     onFeatureParamsChange: (next: AiChatComposerFeatureParams) => void;
-    onModeChange: (mode: AiChatComposerMode) => void;
     onSend: () => void;
     onStop: () => void;
     onToggleAddPanel: () => void;
@@ -81,12 +80,11 @@ export function ChatInputToolbar({
     capsule,
     chatModelMenu,
     disabled,
+    enabledCapabilities,
     featureCatalog,
     featureParams,
     hasValue,
-    mode,
     onFeatureParamsChange,
-    onModeChange,
     onSend,
     onStop,
     onToggleAddPanel,
@@ -101,7 +99,10 @@ export function ChatInputToolbar({
 }: ChatInputToolbarProps) {
     const showFeatureParams = capsule !== null && hasFeatureParams(capsule.kind);
     const actionLabel = running ? "停止生成" : hasValue ? "发送消息" : voiceListening ? "停止语音输入" : "语音输入";
-    const dense = capsule?.kind === "image" || capsule?.kind === "video";
+    const dense = capsule?.kind === "image" || capsule?.kind === "podcast" || capsule?.kind === "video";
+    const visibleTools = TOOL_OPTIONS.filter(
+        (tool) => tool.value === "chat" || tool.value === "project" || enabledCapabilities.has(tool.value),
+    );
 
     return (
         <div className={`${styles.toolbar} ${dense ? styles.toolbarDense : ""}`}>
@@ -149,7 +150,7 @@ export function ChatInputToolbar({
                 </div>
             ) : (
                 <div className={styles.toolbarMain}>
-                    {TOOL_OPTIONS.map((tool) => (
+                    {visibleTools.map((tool) => (
                         <Button
                             aria-pressed={activeTool === tool.value}
                             className={`${styles.toolButton} ${activeTool === tool.value ? styles.toolButtonActive : ""}`}
@@ -178,12 +179,7 @@ export function ChatInputToolbar({
                         params={featureParams}
                     />
                 ) : (
-                    <>
-                        <ChatInputModelMenu {...chatModelMenu} />
-                        {variant === "chat" && capsule === null ? (
-                            <ChatInputModeMenu onChange={onModeChange} value={mode} />
-                        ) : null}
-                    </>
+                    <ChatInputModelMenu {...chatModelMenu} />
                 )}
                 {running ? (
                     <Button

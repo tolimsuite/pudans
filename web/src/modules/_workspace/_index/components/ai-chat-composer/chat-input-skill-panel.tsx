@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 
 import { Image, Search, SquarePlay } from "lucide-react";
 import { Empty, Input } from "tdesign-react";
@@ -37,6 +37,7 @@ const IS_MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/.test(n
 const SHORTCUT_MODIFIER = IS_MAC ? "⌘" : "Ctrl";
 
 type ChatInputSkillPanelProps = {
+    enabledCapabilities: ReadonlySet<string>;
     onSelect: (skill: AiChatComposerSkill) => void;
     selectedKinds?: readonly AiChatComposerSkill["kind"][];
 };
@@ -51,9 +52,12 @@ function matchesQuery(skill: SkillDefinition, query: string): boolean {
     return `${skill.label} ${skill.description ?? ""}`.toLocaleLowerCase().includes(normalizedQuery);
 }
 
-export function ChatInputSkillPanel({ onSelect, selectedKinds = [] }: ChatInputSkillPanelProps) {
+export function ChatInputSkillPanel({ enabledCapabilities, onSelect, selectedKinds = [] }: ChatInputSkillPanelProps) {
     const [query, setQuery] = useState("");
-    const visibleSkills = SKILLS.filter((skill) => matchesQuery(skill, query));
+    const visibleSkills = useMemo(
+        () => SKILLS.filter((skill) => enabledCapabilities.has(skill.kind) && matchesQuery(skill, query)),
+        [enabledCapabilities, query],
+    );
 
     useEffect(() => {
         const selectByShortcut = (event: KeyboardEvent) => {
@@ -63,11 +67,11 @@ export function ChatInputSkillPanel({ onSelect, selectedKinds = [] }: ChatInputS
 
             const index = Number.parseInt(event.key, 10);
 
-            if (!Number.isInteger(index) || index < 1 || index > SKILLS.length) {
+            if (!Number.isInteger(index) || index < 1 || index > visibleSkills.length) {
                 return;
             }
 
-            const skill = SKILLS[index - 1];
+            const skill = visibleSkills[index - 1];
 
             if (!skill) {
                 return;
@@ -81,7 +85,7 @@ export function ChatInputSkillPanel({ onSelect, selectedKinds = [] }: ChatInputS
         window.addEventListener("keydown", selectByShortcut);
 
         return () => window.removeEventListener("keydown", selectByShortcut);
-    }, [onSelect]);
+    }, [onSelect, visibleSkills]);
 
     return (
         <div className={styles.skillPanel}>
@@ -111,9 +115,9 @@ export function ChatInputSkillPanel({ onSelect, selectedKinds = [] }: ChatInputS
                                 selected={selectedKinds.includes(skill.kind)}
                                 tone={skill.tone}
                                 trailing={
-                                    SKILLS.indexOf(skill) < 9 ? (
+                                    visibleSkills.indexOf(skill) < 9 ? (
                                         <span aria-hidden className={styles.skillShortcut}>
-                                            {SHORTCUT_MODIFIER} {SKILLS.indexOf(skill) + 1}
+                                            {SHORTCUT_MODIFIER} {visibleSkills.indexOf(skill) + 1}
                                         </span>
                                     ) : undefined
                                 }
