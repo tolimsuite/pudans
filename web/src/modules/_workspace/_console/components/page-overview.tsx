@@ -20,7 +20,7 @@ type ConsolePageOverviewProps = {
 
 export function ConsolePageOverview({ actions, icon, metrics, title }: ConsolePageOverviewProps) {
     return (
-        <Card className="overflow-hidden" shadow>
+        <Card className="shrink-0 overflow-hidden" shadow>
             <div className="flex flex-col gap-5 xl:flex-row xl:items-center xl:justify-between">
                 <div className="flex min-w-0 items-start gap-3">
                     <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[var(--td-brand-color-light)] text-[var(--td-brand-color)]">

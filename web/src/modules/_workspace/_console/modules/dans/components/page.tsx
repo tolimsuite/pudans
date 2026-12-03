@@ -9,6 +9,7 @@ import { type ConsoleOverviewMetric, ConsolePageOverview } from "../../../compon
 
 type DansPageProps = {
     actions?: ReactNode;
+    breadcrumbParents?: string[];
     children: ReactNode;
     description?: string;
     icon: ReactNode;
@@ -21,6 +22,7 @@ type DansPageProps = {
 
 export function DansPage({
     actions,
+    breadcrumbParents,
     children,
     description,
     icon,
@@ -33,7 +35,7 @@ export function DansPage({
     return (
         <div className="flex min-w-0 flex-col gap-4 overflow-x-hidden">
             <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
-                <PageBreadcrumb current={title} parents={["DANS 管控", section]} />
+                <PageBreadcrumb current={title} parents={breadcrumbParents ?? ["DANS 管控", section]} />
                 {!showOverview && actions ? <div className="ml-auto shrink-0">{actions}</div> : null}
             </div>
             {showOverview ? (

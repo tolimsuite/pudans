@@ -14,6 +14,7 @@ export type ChatInputModelMenuProps = {
     loading: boolean;
     models: readonly AiChatModelChoice[];
     onChange: (modelId: string) => void;
+    onOpen: () => void;
     onReasoningChange: (reasoning: string | undefined) => void;
     onRetry: () => void;
     reasoning?: string;
@@ -26,6 +27,7 @@ export function ChatInputModelMenu({
     loading,
     models,
     onChange,
+    onOpen,
     onReasoningChange,
     onRetry,
     reasoning,
@@ -52,13 +54,8 @@ export function ChatInputModelMenu({
                             models.map((model) => (
                                 <Button
                                     className={styles.modelOption}
-                                    disabled={model.placeholder}
                                     key={model.id}
                                     onClick={() => {
-                                        if (model.placeholder) {
-                                            return;
-                                        }
-
                                         onChange(model.id);
                                         setOpen(false);
                                     }}
@@ -157,7 +154,9 @@ export function ChatInputModelMenu({
             onVisibleChange={(visible) => {
                 setOpen(visible);
 
-                if (!visible) {
+                if (visible) {
+                    onOpen();
+                } else {
                     setReasoningOpen(false);
                 }
             }}
@@ -170,7 +169,7 @@ export function ChatInputModelMenu({
                 <span aria-hidden className={styles.modelButtonIcon}>
                     <ChatInputModelIcon provider={selectedModel?.provider ?? ""} />
                 </span>
-                {triggerLabel}
+                <span className={styles.modelButtonLabel}>{triggerLabel}</span>
                 {activeReasoning ? <span className={styles.modelButtonReasoning}>{activeReasoning.label}</span> : null}
                 <ChevronRight className={styles.modeArrow} size={14} strokeWidth={1.8} />
             </Button>

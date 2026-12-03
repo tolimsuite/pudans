@@ -53,12 +53,14 @@ export function ComposerModeBar({
             <div aria-label="创作模式" className={styles.modeActions} role="tablist">
                 {toolModes.map((mode) => (
                     <Button
+                        aria-label={`${TOOL_MODE_META[mode].label}模式`}
                         aria-selected={activeMode === mode}
                         className={`${styles.modeButton} ${activeMode === mode ? styles.modeButtonActive : ""}`}
                         key={mode}
                         onClick={() => onChangeMode(mode)}
                         role="tab"
                         size="small"
+                        title={TOOL_MODE_META[mode].label}
                         type="button"
                         variant="text"
                     >

@@ -5,18 +5,26 @@ import type {
     AiCreationModel,
     AiModelCatalogItem,
 } from "@pudans-dev/api-client";
+import { apiClient } from "@pudans-dev/api-client";
+
+import { AI_CHAT_CATALOG_QUERY_KEY } from "@/modules/_workspace/_console/modules/dans/composables/_query-keys";
 
 import {
     type AiCreationParameterDefinition,
     creationModelLogicalId,
     creationParameterDefinitions,
+    safeVideoResolution,
 } from "../../composables/_creation-parameters";
 import type { AiChatComposerFeatureKind, AiChatComposerFeatureParams } from "./chat-input-types";
 
 export type { AiCreationParameterDefinition };
 export { creationParameterDefinitions };
 
-export const AI_CHAT_CATALOG_QUERY_KEY = ["index", "ai-chat-catalog"] as const;
+export { AI_CHAT_CATALOG_QUERY_KEY };
+
+export async function getAiChatCatalog(): Promise<AiChatCatalog> {
+    return (await apiClient.aiCatalog.getAiChatCatalog()).data;
+}
 
 export type AiChatComposerCreationMode = "audio" | "image" | "video";
 
@@ -27,7 +35,6 @@ export type AiChatModelChoice = {
     id: string;
     label: string;
     logicalName?: string;
-    placeholder?: boolean;
     provider: string;
     supportsReasoning: boolean;
 };
@@ -54,107 +61,44 @@ const STANDARD_REASONING_CHOICES: readonly AiReasoningChoice[] = [
     { label: "最高", standard: true, value: "max" },
 ];
 
-type ApprovedChatModel = {
-    badge?: string;
-    default?: boolean;
-    description: string;
-    key: string;
-    label: string;
-    placeholder?: boolean;
-    provider: string;
-    supportsReasoning: boolean;
-};
-
-// 对话模型按确认清单固定展示，未接入项降级为占位。
-const APPROVED_CHAT_MODELS: readonly ApprovedChatModel[] = [
-    {
-        badge: "默认",
-        default: true,
-        description: "DeepSeek V4.1 Flash，1M 上下文，支持思考模式。",
-        key: "deepseek-flash",
-        label: "DeepSeek V4.1 Flash",
-        provider: "deepseek",
-        supportsReasoning: true,
-    },
-    {
-        badge: "占位",
-        description: "DeepSeek V4 Pro，面向复杂推理与长链路任务。",
-        key: "deepseek-v4-pro",
-        label: "DeepSeek V4 Pro",
-        placeholder: true,
-        provider: "deepseek",
-        supportsReasoning: false,
-    },
-    {
-        badge: "推理",
-        description: "MiniMax M3.1 Flash，1M 上下文原生多模态模型。",
-        key: "minimax-m3.1-flash",
-        label: "MiniMax M3.1 Flash",
-        provider: "minimax",
-        supportsReasoning: true,
-    },
-];
-
 export function chatModelChoices(catalog: AiChatCatalog | undefined): readonly AiChatModelChoice[] {
     if (!catalog) {
         return [];
     }
 
-    const models = catalog.models ?? [];
+    const defaultModelId = catalog.defaultModelId?.trim();
+    const seen = new Set<string>();
+    const choices = (catalog.models ?? []).flatMap((model): AiChatModelChoice[] => {
+        const id = model.id?.trim();
 
-    return APPROVED_CHAT_MODELS.map((approved) => {
-        const model = models.find((candidate) => matchesApprovedChatModel(candidate, approved));
-        const id = model?.id?.trim();
-        const placeholder = approved.placeholder === true || !model || !id || hasCapability(model, "placeholder");
-        const supportsReasoning =
-            !placeholder && (approved.supportsReasoning || (model !== undefined && modelSupportsReasoning(model)));
+        if (!id || seen.has(id)) {
+            return [];
+        }
 
-        return {
-            badge: placeholder ? (approved.placeholder ? "占位" : "未接入") : approved.badge,
-            default: approved.default === true,
-            description: model?.description?.trim() || approved.description,
-            id: id || approved.key,
-            label: approved.label,
-            logicalName: model?.logicalName?.trim() || undefined,
-            placeholder,
-            provider: approved.provider,
-            supportsReasoning,
-        };
+        seen.add(id);
+        const logicalName = model.logicalName?.trim();
+        const provider = logicalName?.includes("/") ? logicalName.slice(0, logicalName.indexOf("/")) : "";
+        const selected = id === defaultModelId;
+
+        return [
+            {
+                badge: selected ? "默认" : undefined,
+                default: selected,
+                description: model.description?.trim() || undefined,
+                id,
+                label: model.displayName?.trim() || logicalName || id,
+                logicalName: logicalName || undefined,
+                provider,
+                supportsReasoning: modelSupportsReasoning(model),
+            },
+        ];
     });
-}
 
-function matchesApprovedChatModel(model: AiModelCatalogItem, approved: ApprovedChatModel): boolean {
-    const keys = [model.id, model.logicalName].flatMap(modelKey);
-    if (keys.includes(approved.key)) {
-        return true;
-    }
+    return choices.sort((left, right) => {
+        const defaultOrder = Number(right.default === true) - Number(left.default === true);
 
-    const searchable = [model.id, model.logicalName, model.displayName]
-        .filter((value): value is string => Boolean(value?.trim()))
-        .join(" ")
-        .toLowerCase();
-
-    if (approved.provider === "deepseek") {
-        return approved.key === "deepseek-v4-pro"
-            ? searchable.includes("deepseek") && searchable.includes("pro")
-            : searchable.includes("deepseek") && searchable.includes("flash") && !searchable.includes("pro");
-    }
-    if (approved.provider === "minimax") {
-        return searchable.includes("minimax") && (searchable.includes("flash") || searchable.includes("m3.1"));
-    }
-
-    return false;
-}
-
-function modelKey(value: string | undefined): readonly string[] {
-    const normalized = value?.trim().toLowerCase();
-    if (!normalized) {
-        return [];
-    }
-
-    const separator = normalized.lastIndexOf("/");
-
-    return separator >= 0 ? [normalized.slice(separator + 1)] : [normalized];
+        return defaultOrder || left.label.localeCompare(right.label, "zh-CN");
+    });
 }
 
 export function reasoningChoices(
@@ -218,9 +162,9 @@ export function creationModelsForFeature(
         return [];
     }
 
+    const defaultModelId = mode.defaultModelId?.trim();
     const seen = new Set<string>();
-
-    return (mode.models ?? []).flatMap((model) => {
+    const choices = (mode.models ?? []).flatMap((model) => {
         const id = model.id?.trim();
         const logicalId = creationModelLogicalId(model);
 
@@ -240,6 +184,10 @@ export function creationModelsForFeature(
             },
         ];
     });
+
+    return defaultModelId
+        ? choices.sort((left, right) => Number(right.id === defaultModelId) - Number(left.id === defaultModelId))
+        : choices;
 }
 
 export function resolveCreationModel(
@@ -279,7 +227,7 @@ export function normalizeCreationFeatureParams(
     };
 
     for (const parameter of creationParameterDefinitions(model.model, kind)) {
-        const value = normalizeParameterValue(parameter, parameterValue(params, parameter.key));
+        const value = normalizeParameterValue(parameter, parameterValue(params, parameter.key), kind);
 
         if (value !== undefined) {
             assignParameterValue(next, parameter.key, value);
@@ -290,28 +238,7 @@ export function normalizeCreationFeatureParams(
 }
 
 function modelSupportsReasoning(model: AiModelCatalogItem): boolean {
-    if (hasCapability(model, "reasoning")) {
-        return true;
-    }
-
-    return containsReasoningKey(model.parameterSchema);
-}
-
-function hasCapability(model: AiModelCatalogItem, capability: string): boolean {
-    return (model.capabilities ?? []).some((item) => item.trim().toLowerCase() === capability);
-}
-
-function containsReasoningKey(value: unknown, depth = 0): boolean {
-    if (!value || typeof value !== "object" || depth > 4) {
-        return false;
-    }
-    if (Array.isArray(value)) {
-        return value.some((item) => containsReasoningKey(item, depth + 1));
-    }
-
-    return Object.entries(value).some(
-        ([key, nested]) => /reason|thinking/i.test(key) || containsReasoningKey(nested, depth + 1),
-    );
+    return model.supportsReasoning === true;
 }
 
 function parameterValue(params: AiChatComposerFeatureParams, key: string): unknown {
@@ -323,6 +250,7 @@ function parameterValue(params: AiChatComposerFeatureParams, key: string): unkno
 function normalizeParameterValue(
     parameter: AiCreationParameterDefinition,
     value: unknown,
+    kind: AiChatComposerFeatureKind,
 ): boolean | number | string | undefined {
     if (parameter.type === "boolean") {
         if (typeof value === "boolean") {
@@ -343,9 +271,15 @@ function normalizeParameterValue(
         const selected =
             current !== undefined && parameter.options.some((option) => option.value === current)
                 ? current
-                : safeEnumFallback(parameter);
+                : safeEnumFallback(parameter, kind);
 
-        return parameter.options.find((option) => option.value === selected)?.value ?? safeEnumFallback(parameter);
+        return (
+            parameter.options.find((option) => option.value === selected)?.value ?? safeEnumFallback(parameter, kind)
+        );
+    }
+
+    if (parameter.type === "text") {
+        return textValue(value) ?? textValue(parameter.defaultValue);
     }
 
     const options = parameter.options
@@ -389,12 +323,22 @@ function normalizeParameterValue(
     const bounded = clampNumber(outOfRange ? (fallback ?? min ?? 0) : (current ?? fallback ?? min ?? 0), min, max);
     const step = parameter.step && parameter.step > 0 ? parameter.step : 1;
     const aligned = min === undefined ? bounded : min + Math.round((bounded - min) / step) * step;
+    const clamped = clampNumber(aligned, min, max);
 
-    return Math.round(clampNumber(aligned, min, max));
+    return parameter.type === "number" ? Math.round(clamped * 100) / 100 : Math.round(clamped);
 }
 
 // 分辨率与尺寸缺失时只取最低档，避免默认值落在高扣费档
-function safeEnumFallback(parameter: AiCreationParameterDefinition): string | undefined {
+function safeEnumFallback(
+    parameter: AiCreationParameterDefinition,
+    kind: AiChatComposerFeatureKind,
+): string | undefined {
+    if (parameter.key === "resolution" && kind === "video") {
+        return safeVideoResolution(
+            parameter.options.map((option) => option.value),
+            textValue(parameter.defaultValue),
+        );
+    }
     if (parameter.key === "resolution" || parameter.key === "size") {
         return [...parameter.options].sort((left, right) => resolutionCost(left.value) - resolutionCost(right.value))[0]
             ?.value;

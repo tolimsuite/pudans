@@ -15,6 +15,10 @@ export function useRemixPreset(): ComposerTemplatePreset | null {
     return useStore(remixPresetStore).preset;
 }
 
+export function setRemixPreset(preset: ComposerTemplatePreset): void {
+    remixPresetStore.setState(() => ({ preset }));
+}
+
 export function clearRemixPreset(key?: string): void {
     remixPresetStore.setState((state) => {
         if (state.preset && (key === undefined || state.preset.key === key)) {

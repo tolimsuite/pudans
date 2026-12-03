@@ -2,13 +2,14 @@
 
 import { type ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 
-import { type AiChatCatalog, apiClient } from "@pudans-dev/api-client";
 import { useQuery } from "@tanstack/react-query";
 import { type TdChatSenderParams } from "@tdesign-react/chat";
 import { MessagePlugin, Tag } from "tdesign-react";
 
 import { useSpeechRecognition } from "@/hooks/ai/use-speech-recognition";
 import { useClickOutside } from "@/hooks/ui/use-click-outside";
+import { listAiCapabilities } from "@/modules/_workspace/_console/modules/dans/composables/_dans";
+import { AI_CAPABILITIES_KEY } from "@/modules/_workspace/_console/modules/dans/composables/_query-keys";
 
 import type { ConversationProject } from "../../composables/_conversation";
 import { CREATION_CATALOG_QUERY_KEY, getCreationCatalog } from "../../modules/create/composables/_generation";
@@ -22,6 +23,7 @@ import {
     creationModelsForFeature,
     defaultCreationFeatureParams,
     defaultReasoningChoice,
+    getAiChatCatalog,
     normalizeCreationFeatureParams,
     reasoningChoices,
     resolveCreationModel,
@@ -38,17 +40,13 @@ import {
     AI_CHAT_TOOL_PLACEHOLDERS,
     type AiChatComposerCapsule,
     type AiChatComposerFeatureParams,
-    type AiChatComposerMode,
     type AiChatComposerPanel,
     type AiChatComposerRequest,
     type AiChatComposerSkill,
     type AiChatComposerTool,
     type AiChatComposerVariant,
+    featureKindForTool,
 } from "./chat-input-types";
-
-async function getAiChatCatalog(): Promise<AiChatCatalog> {
-    return (await apiClient.aiCatalog.getAiChatCatalog()).data;
-}
 
 // 语音转写沿用当前输入，缺少分隔符时补一个空格。
 function mergeVoiceText(base: string, spoken: string): string {
@@ -84,6 +82,7 @@ type AiChatComposerProps = {
     disabled?: boolean;
     initialCapsule?: AiChatComposerCapsule | null;
     initialFeatureParams?: AiChatComposerFeatureParams;
+    initialModelId?: string;
     onProjectChange?: (project: ConversationProject | null) => void;
     onStop?: () => Promise<void> | void;
     onSubmit: (request: AiChatComposerRequest) => Promise<void> | void;
@@ -101,6 +100,7 @@ export function AiChatComposer({
     disabled = false,
     initialCapsule,
     initialFeatureParams,
+    initialModelId,
     onProjectChange,
     onStop,
     onSubmit,
@@ -117,21 +117,58 @@ export function AiChatComposer({
     const [files, setFiles] = useState<File[]>([]);
     const [submitting, setSubmitting] = useState(false);
     const [stopping, setStopping] = useState(false);
-    const [answerMode, setAnswerMode] = useState<AiChatComposerMode>("fast");
     const [activeTool, setActiveTool] = useState<AiChatComposerTool>("chat");
     const [capsule, setCapsule] = useState<AiChatComposerCapsule | null>(null);
     const [selections, setSelections] = useState<AiChatComposerCapsule[]>([]);
     const [featureParams, setFeatureParams] = useState<AiChatComposerFeatureParams>({});
     const [panel, setPanel] = useState<AiChatComposerPanel>(null);
-    const [chatModelId, setChatModelId] = useState<string>();
+    const [selectedChatModelId, setSelectedChatModelId] = useState<string>();
     const [internalProject, setInternalProject] = useState<ConversationProject | null>(null);
     const [reasoning, setReasoning] = useState<string>();
+
+    const chatModelId = selectedChatModelId ?? initialModelId;
+
     const chatCatalogQuery = useQuery({
         queryFn: getAiChatCatalog,
         queryKey: AI_CHAT_CATALOG_QUERY_KEY,
         staleTime: 60_000,
     });
-    const creationMode = creationModeForFeature(capsule?.kind);
+    const capabilitiesQuery = useQuery({
+        queryFn: listAiCapabilities,
+        queryKey: AI_CAPABILITIES_KEY,
+        staleTime: 30_000,
+    });
+    const enabledCapabilities = useMemo(() => {
+        const keys = new Set<string>();
+        for (const capability of capabilitiesQuery.data ?? []) {
+            if (capability.enabled) {
+                keys.add(capability.key);
+            }
+        }
+
+        return keys;
+    }, [capabilitiesQuery.data]);
+    const capabilitiesReady = !capabilitiesQuery.isPending && !capabilitiesQuery.isError;
+    const visibleSelections = useMemo(
+        () =>
+            capabilitiesReady
+                ? selections.filter((selection) =>
+                      enabledCapabilities.has(creationModeForFeature(selection.kind) ?? "chat"),
+                  )
+                : selections,
+        [capabilitiesReady, enabledCapabilities, selections],
+    );
+    const effectiveCapsule = useMemo(() => {
+        if (!capsule || !capabilitiesReady) {
+            return capsule;
+        }
+
+        const capability = creationModeForFeature(capsule.kind);
+
+        return capability && !enabledCapabilities.has(capability) ? null : capsule;
+    }, [capabilitiesReady, capsule, enabledCapabilities]);
+    const effectiveActiveTool = !effectiveCapsule && featureKindForTool(activeTool) ? "chat" : activeTool;
+    const creationMode = creationModeForFeature(effectiveCapsule?.kind);
     const creationCatalogQuery = useQuery({
         enabled: creationMode !== null,
         queryFn: getCreationCatalog,
@@ -140,13 +177,13 @@ export function AiChatComposer({
     });
     const chatModels = useMemo(() => chatModelChoices(chatCatalogQuery.data), [chatCatalogQuery.data]);
     const creationModels = useMemo(
-        () => creationModelsForFeature(creationCatalogQuery.data, capsule?.kind),
-        [capsule?.kind, creationCatalogQuery.data],
+        () => creationModelsForFeature(creationCatalogQuery.data, effectiveCapsule?.kind),
+        [effectiveCapsule?.kind, creationCatalogQuery.data],
     );
     const selectedChatModel =
-        chatModels.find((model) => model.id === chatModelId && !model.placeholder) ??
-        chatModels.find((model) => model.default && !model.placeholder) ??
-        chatModels.find((model) => !model.placeholder) ??
+        chatModels.find((model) => model.id === chatModelId) ??
+        chatModels.find((model) => model.default) ??
+        chatModels[0] ??
         null;
     const selectedCreationModel = useMemo(
         () => resolveCreationModel(creationModels, featureParams),
@@ -163,14 +200,14 @@ export function AiChatComposer({
         : undefined;
     const normalizedFeatureParams = useMemo(
         () =>
-            capsule && creationMode && creationModels.length > 0
+            effectiveCapsule && creationMode && creationModels.length > 0
                 ? normalizeCreationFeatureParams(
-                      capsule.kind,
+                      effectiveCapsule.kind,
                       featureParams,
                       selectedCreationModel ?? creationModels[0],
                   )
                 : {},
-        [capsule, creationMode, creationModels, featureParams, selectedCreationModel],
+        [effectiveCapsule, creationMode, creationModels, featureParams, selectedCreationModel],
     );
     const senderRef = useRef<HTMLElement>(null);
     const selectionSequenceRef = useRef(0);
@@ -198,10 +235,10 @@ export function AiChatComposer({
     const updateValueRef = useRef(updateValue);
     const defaultPlaceholder =
         variant === "work" ? "发消息或创建任务... / 使用技能 @ 添加资料" : AI_CHAT_TOOL_PLACEHOLDERS.chat;
-    const singleSelection = selections.length === 1 ? selections[0] : null;
+    const singleSelection = visibleSelections.length === 1 ? visibleSelections[0] : null;
     const resolvedPlaceholder =
         placeholder ??
-        (selections.length > 1
+        (visibleSelections.length > 1
             ? ""
             : singleSelection
               ? AI_CHAT_FEATURE_PLACEHOLDERS[singleSelection.kind]
@@ -257,12 +294,37 @@ export function AiChatComposer({
             return;
         }
 
+        if (capabilitiesQuery.isPending) {
+            void MessagePlugin.warning("能力状态正在加载，请稍后重试。");
+            return;
+        }
+        if (capabilitiesQuery.isError) {
+            void MessagePlugin.error("能力状态加载失败，无法发送请求。");
+            return;
+        }
+        const requiredCapability = creationModeForFeature(capsule?.kind) ?? "chat";
+        if (!enabledCapabilities.has(requiredCapability)) {
+            void MessagePlugin.error("该能力已停用，前台相关模型不可用。");
+            if (capsule) {
+                setCapsule(null);
+                setFeatureParams({});
+                setActiveTool("chat");
+                setSelections((current) =>
+                    current.filter((selection) =>
+                        enabledCapabilities.has(creationModeForFeature(selection.kind) ?? "chat"),
+                    ),
+                );
+            }
+            return;
+        }
+
+        const activeCapsule = effectiveCapsule;
         let normalizedParams = featureParams;
         let runChatModelId: string | undefined;
         let runReasoning: string | undefined;
 
         if (creationMode) {
-            const models = creationModelsForFeature(creationCatalogQuery.data, capsule?.kind);
+            const models = creationModelsForFeature(creationCatalogQuery.data, activeCapsule?.kind);
             const model = resolveCreationModel(models, featureParams) ?? models[0] ?? null;
 
             if (!model) {
@@ -282,8 +344,8 @@ export function AiChatComposer({
             }
 
             // 生成前收敛到模型最低保底档，避免空值或越界参数产生高扣费
-            normalizedParams = normalizeCreationFeatureParams(capsule?.kind ?? "image", featureParams, model);
-        } else if (usesChatModel(capsule?.kind)) {
+            normalizedParams = normalizeCreationFeatureParams(activeCapsule?.kind ?? "image", featureParams, model);
+        } else if (usesChatModel(activeCapsule?.kind)) {
             const model = selectedChatModel;
 
             if (!model) {
@@ -312,14 +374,14 @@ export function AiChatComposer({
         try {
             setFeatureParams(normalizedParams);
             await onSubmit({
-                capsule,
+                capsule: activeCapsule,
                 files,
                 modelId: runChatModelId,
                 params: normalizedParams,
                 projectId: project?.id,
                 prompt,
                 reasoning: runReasoning,
-                skills: selections,
+                skills: visibleSelections,
             });
             updateValue("");
             setFiles([]);
@@ -363,6 +425,14 @@ export function AiChatComposer({
     };
 
     const applyActiveFeature = (feature: AiChatComposerCapsule | null) => {
+        if (feature) {
+            const capability = creationModeForFeature(feature.kind);
+            if (capability && capabilitiesReady && !enabledCapabilities.has(capability)) {
+                void MessagePlugin.error("该能力已停用，前台相关模型不可用。");
+                return;
+            }
+        }
+
         setCapsule(feature);
         const models = feature ? creationModelsForFeature(creationCatalogQuery.data, feature.kind) : [];
         setFeatureParams(feature ? defaultCreationFeatureParams(feature.kind, models[0] ?? null) : {});
@@ -433,9 +503,15 @@ export function AiChatComposer({
             return;
         }
 
+        const kind = featureKindForTool(tool);
+
+        if (!kind) {
+            return;
+        }
+
         toggleFeature({
             id: tool,
-            kind: tool,
+            kind,
             label: AI_CHAT_TOOL_LABELS[tool],
         });
     };
@@ -468,8 +544,9 @@ export function AiChatComposer({
         <>
             {panel === "skills" ? (
                 <ChatInputSkillPanel
+                    enabledCapabilities={enabledCapabilities}
                     onSelect={handleSelectMenuItem}
-                    selectedKinds={selections.map((selection) => selection.kind)}
+                    selectedKinds={visibleSelections.map((selection) => selection.kind)}
                 />
             ) : panel === "add" ? (
                 <ChatInputAddPanel onSelect={handleAddAction} />
@@ -487,7 +564,12 @@ export function AiChatComposer({
         error: chatCatalogQuery.isError,
         loading: chatCatalogQuery.isLoading,
         models: chatModels,
-        onChange: setChatModelId,
+        onChange: setSelectedChatModelId,
+        onOpen: () => {
+            if (chatCatalogQuery.isStale) {
+                void chatCatalogQuery.refetch();
+            }
+        },
         onReasoningChange: setReasoning,
         onRetry: () => {
             void chatCatalogQuery.refetch();
@@ -506,16 +588,15 @@ export function AiChatComposer({
     };
     const toolbar = (
         <ChatInputToolbar
-            activeTool={activeTool}
-            capsule={capsule}
+            activeTool={effectiveActiveTool}
+            capsule={effectiveCapsule}
             chatModelMenu={chatModelMenu}
             disabled={disabled}
+            enabledCapabilities={enabledCapabilities}
             featureCatalog={featureCatalog}
             featureParams={normalizedFeatureParams}
             hasValue={value.trim().length > 0}
-            mode={answerMode}
             onFeatureParamsChange={setFeatureParams}
-            onModeChange={setAnswerMode}
             onSend={() => submit(value)}
             onStop={handleStop}
             onToggleAddPanel={() => togglePanel("add")}
@@ -582,14 +663,14 @@ export function AiChatComposer({
                     footerPrefix={toolbar}
                     inputPrefix={
                         <div className={styles.inputPrefix}>
-                            {selections.length > 0 || project ? (
+                            {visibleSelections.length > 0 || project ? (
                                 <ChatInputSelectionChips
                                     onRemove={removeSelection}
                                     onRemoveProject={() => updateProject(null)}
                                     project={
                                         project ? { id: project.id, name: project.name?.trim() || "未命名项目" } : null
                                     }
-                                    selections={selections}
+                                    selections={visibleSelections}
                                 />
                             ) : null}
                         </div>

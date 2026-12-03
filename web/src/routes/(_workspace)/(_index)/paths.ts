@@ -14,6 +14,12 @@ export const INDEX_PAGE_KEYS = {
     assets: "assets",
     deepUnderstanding: "deep-understanding",
     conversation: "conversation",
+    modelPlaza: "model-plaza",
+    capabilities: "capabilities",
+    voiceLibrary: "voice-library",
+    generationTasks: "generation-tasks",
+    agentSessions: "agent-sessions",
+    agentSandboxes: "agent-sandboxes",
 } as const;
 
 export type IndexPageKey = (typeof INDEX_PAGE_KEYS)[keyof typeof INDEX_PAGE_KEYS];
@@ -105,12 +111,12 @@ export function indexPageHref(
         for (const sessionId of sessionIds) {
             params.append(INDEX_SESSION_PARAM, sessionId);
         }
-        if (activeSessionId && sessionIds.includes(activeSessionId)) {
-            params.set(INDEX_ACTIVE_SESSION_PARAM, activeSessionId);
-        }
         if (runId) {
             params.set(INDEX_RUN_PARAM, runId);
         }
+    }
+    if (activeSessionId) {
+        params.set(INDEX_ACTIVE_SESSION_PARAM, activeSessionId);
     }
 
     const search = params.toString();

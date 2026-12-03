@@ -2,7 +2,10 @@ import type { AiCreationModel } from "@pudans-dev/api-client";
 
 import {
     type AiCreationParameterDefinition,
+    SAFE_VIDEO_DURATION_SECONDS,
     creationParameterDefinitions,
+    nearestNumber,
+    safeVideoResolution,
 } from "../../composables/_creation-parameters";
 import type { AiChatComposerFeatureKind } from "../ai-chat-composer/chat-input-types";
 
@@ -47,6 +50,7 @@ export type ComposerModelValue = string;
 export type ComposerModelOption = {
     description?: string;
     id: string;
+    isDefault?: boolean;
     label: string;
     model?: AiCreationModel;
     parameterKeys?: readonly string[];
@@ -58,6 +62,7 @@ export type ComposerModelOption = {
 export type ComposerModelReference = string | ComposerModelOption | undefined;
 
 export type ComposerTemplatePreset = {
+    audioEnabled?: boolean;
     key: string;
     mediaMode: "image" | "video";
     modelId?: string;
@@ -87,6 +92,8 @@ export const DEFAULT_COMPOSER_MEDIA_MODE: ComposerMediaMode = "video";
 const DEFAULT_COMPOSER_TOOL_MODE: ComposerToolMode = "text";
 const DEFAULT_COMPOSER_IMAGE_TOOL_MODE: ComposerToolMode = "default";
 const FALLBACK_BACKGROUND: ComposerBackground = "auto";
+
+const SAFE_IMAGE_AREA = 1024 * 1024;
 
 export const DEFAULT_COMPOSER_AUDIO_SETTINGS: ComposerAudioSettingsValue = {
     speed: 1,
@@ -119,6 +126,11 @@ export function composerModelsForToolMode(
     }
 
     return models.filter((option) => !option.supportedModes || option.supportedModes.includes(toolMode));
+}
+
+// 优先选中管理员配置的默认模型，缺失时回落到首个可用模型。
+export function preferredComposerModelOption(models: readonly ComposerModelOption[]): ComposerModelOption | undefined {
+    return models.find((option) => option.isDefault) ?? models[0];
 }
 
 export function getComposerBackgroundLabel(background: ComposerBackground): string {
@@ -293,7 +305,7 @@ export function composerDefaultSettings(
     const resolutionOptions = composerResolutionOptions(model, mediaMode);
     const resolution =
         mediaMode === "video"
-            ? lowestVideoResolution(resolutionOptions)
+            ? safeVideoResolution(resolutionOptions, undefined)
             : safeImageResolution(resolutionOptions, undefined, ratio);
     const backgroundParameterValue = textValue(backgroundParameter?.defaultValue);
 
@@ -339,7 +351,7 @@ export function normalizeComposerSettings(
 export function composerRemixSettings(
     mediaMode: "image" | "video",
     model: ComposerModelReference,
-    source: Partial<Pick<ComposerSettingsValue, "duration" | "ratio" | "resolution">>,
+    source: Partial<Pick<ComposerSettingsValue, "background" | "duration" | "ratio" | "resolution">>,
     toolMode?: ComposerToolMode,
 ): ComposerSettingsValue {
     const defaults = composerDefaultSettings(mediaMode, model, toolMode);
@@ -358,7 +370,7 @@ export function composerRemixSettings(
         mediaMode,
         model,
         {
-            background: defaults.background,
+            background: source.background ?? defaults.background,
             duration,
             previewMode: false,
             ratio,
@@ -377,17 +389,6 @@ function composerNumericOptionMax(parameter: AiCreationParameterDefinition | und
 
     return values.length > 0 ? Math.max(...values) : undefined;
 }
-
-const VIDEO_RESOLUTION_RANK: Record<string, number> = {
-    "360P": 0,
-    "480P": 1,
-    "540P": 2,
-    "720P": 3,
-    "768P": 4,
-    "1080P": 5,
-    "2K": 6,
-    "4K": 7,
-};
 
 const IMAGE_RESOLUTION_RANK: Record<string, number> = {
     "1K": 0,
@@ -423,26 +424,6 @@ function parseComposerRatio(value: string | undefined): { height: number; width:
     return Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0 ? { height, width } : undefined;
 }
 
-function safeVideoResolution(options: readonly string[], requested: string | undefined): string {
-    const normalized = requested?.trim().toUpperCase();
-
-    if (normalized && options.includes(normalized)) {
-        return normalized;
-    }
-
-    return lowestVideoResolution(options);
-}
-
-function lowestVideoResolution(options: readonly string[]): string {
-    return (
-        [...options].sort(
-            (left, right) =>
-                (VIDEO_RESOLUTION_RANK[left.toUpperCase()] ?? Number.MAX_SAFE_INTEGER) -
-                (VIDEO_RESOLUTION_RANK[right.toUpperCase()] ?? Number.MAX_SAFE_INTEGER),
-        )[0] ?? ""
-    );
-}
-
 function safeImageResolution(options: readonly string[], requested: string | undefined, ratio: string): string {
     const normalized = normalizePixelSize(requested)?.toUpperCase();
 
@@ -468,21 +449,32 @@ function safeImageResolution(options: readonly string[], requested: string | und
               )
             : [];
         const candidates = matching.length > 0 ? matching : pixelOptions;
+        const atLeastSafeArea = candidates.filter(({ area }) => area.width * area.height >= SAFE_IMAGE_AREA);
 
-        return candidates.reduce((smallest, candidate) =>
-            candidate.area.width * candidate.area.height < smallest.area.width * smallest.area.height
+        if (atLeastSafeArea.length > 0) {
+            return atLeastSafeArea.reduce((smallest, candidate) =>
+                candidate.area.width * candidate.area.height < smallest.area.width * smallest.area.height
+                    ? candidate
+                    : smallest,
+            ).option;
+        }
+
+        return candidates.reduce((largest, candidate) =>
+            candidate.area.width * candidate.area.height > largest.area.width * largest.area.height
                 ? candidate
-                : smallest,
+                : largest,
         ).option;
     }
 
-    return (
-        [...options].sort(
-            (left, right) =>
-                (IMAGE_RESOLUTION_RANK[left.toUpperCase()] ?? Number.MAX_SAFE_INTEGER) -
-                (IMAGE_RESOLUTION_RANK[right.toUpperCase()] ?? Number.MAX_SAFE_INTEGER),
-        )[0] ?? ""
-    );
+    const ranked = options.flatMap((option) => {
+        const rank = IMAGE_RESOLUTION_RANK[option.toUpperCase()];
+
+        return rank === undefined ? [] : [{ option, rank }];
+    });
+    const sorted = ranked.sort((left, right) => left.rank - right.rank);
+    const floor = IMAGE_RESOLUTION_RANK["1K"];
+
+    return sorted.find((entry) => entry.rank >= floor)?.option ?? sorted[sorted.length - 1]?.option ?? options[0] ?? "";
 }
 
 function composerDurationOptions(model: ComposerModelReference, mediaMode: ComposerMediaMode): readonly number[] {
@@ -512,22 +504,16 @@ function normalizeComposerDuration(
 ): number {
     const bounds = composerDurationBounds(model, mediaMode);
     const options = composerDurationOptions(model, mediaMode);
-    const fallback = nearestNumber(bounds.defaultValue, options);
+    const preferred =
+        mediaMode === "video"
+            ? Math.min(bounds.max, Math.max(bounds.min, SAFE_VIDEO_DURATION_SECONDS))
+            : bounds.defaultValue;
+    const fallback = nearestNumber(preferred, options);
     const parsed =
         typeof duration === "number" && Number.isFinite(duration) && duration > 0 ? Math.round(duration) : fallback;
     const bounded = parsed < bounds.min || parsed > bounds.max ? fallback : parsed;
 
     return nearestNumber(bounded, options);
-}
-
-function nearestNumber(value: number, options: readonly number[]): number {
-    if (options.length === 0) {
-        return value;
-    }
-
-    return options.reduce((closest, option) =>
-        Math.abs(option - value) < Math.abs(closest - value) ? option : closest,
-    );
 }
 
 function textValue(value: unknown): string | undefined {
