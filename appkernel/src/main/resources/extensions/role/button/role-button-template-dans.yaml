@@ -252,6 +252,29 @@ rules:
 apiVersion: pudans.tolim.cn/v1alpha1
 kind: Role
 metadata:
+  name: role-template-edit-creation-content
+  labels:
+    pudans.tolim.cn/role-template: "true"
+  annotations:
+    rbac.authorization.pudans.tolim.cn/dependencies: '[ "role-template-view-all-creation-content" ]'
+    rbac.authorization.pudans.tolim.cn/ui-type: "button"
+    rbac.authorization.pudans.tolim.cn/ui-menu: "console.creation-content"
+    rbac.authorization.pudans.tolim.cn/ui-operation: "edit"
+    rbac.authorization.pudans.tolim.cn/ui-label: "内容编辑"
+    rbac.authorization.pudans.tolim.cn/ui-description: "编辑尚未上架的模板标题、描述、标签与分类。"
+    rbac.authorization.pudans.tolim.cn/ui-order: "5"
+    rbac.authorization.pudans.tolim.cn/ui-permissions: '["creation-content:edit"]'
+rules:
+  - apiGroups:
+      - "api.pudans.tolim.cn"
+    resources:
+      - "templates"
+    verbs:
+      - "update"
+---
+apiVersion: pudans.tolim.cn/v1alpha1
+kind: Role
+metadata:
   name: role-template-manage-voices
   labels:
     pudans.tolim.cn/role-template: "true"

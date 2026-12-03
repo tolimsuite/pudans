@@ -122,6 +122,7 @@ class BuiltinRoleDefinitionsTest {
                         "role-template-force-cancel-generation-tasks",
                         "role-template-view-all-creation-assets",
                         "role-template-view-all-creation-content",
+                        "role-template-edit-creation-content",
                         "role-template-approve-creation-content",
                         "role-template-reject-creation-content",
                         "role-template-publish-creation-content",
@@ -146,6 +147,7 @@ class BuiltinRoleDefinitionsTest {
         assertThat(dependencyClosure("role-template-view-dans-creation-content"))
                 .contains("role-template-view-all-creation-content")
                 .doesNotContain(
+                        "role-template-edit-creation-content",
                         "role-template-approve-creation-content",
                         "role-template-reject-creation-content",
                         "role-template-publish-creation-content",

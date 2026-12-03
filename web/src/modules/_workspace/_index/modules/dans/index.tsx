@@ -10,14 +10,22 @@ import { Layers2, Trash2 } from "lucide-react";
 import { MessagePlugin } from "tdesign-react";
 
 import { consoleErrorMessage } from "@/modules/_workspace/_console/composables/_errors";
+import {
+    DANS_AGENT_SESSIONS_KEY,
+    DANS_AGENT_SESSION_SUMMARY_KEY,
+} from "@/modules/_workspace/_console/modules/dans/composables/_query-keys";
 import { INDEX_PAGE_KEYS, indexPageHref } from "@/routes/(_workspace)/(_index)/paths";
 
 import { AiChatComposer } from "../../components/ai-chat-composer";
-import { creationModelsForFeature, resolveCreationModel } from "../../components/ai-chat-composer/chat-input-catalog";
-import type { AiChatComposerRequest, AiChatComposerVariant } from "../../components/ai-chat-composer/chat-input-types";
+import type {
+    AiChatComposerFeatureKind,
+    AiChatComposerRequest,
+    AiChatComposerVariant,
+} from "../../components/ai-chat-composer/chat-input-types";
 import { conversationTitleFromPrompt } from "../../components/conversation/conversation-utils";
-import { TypewriterText } from "../../components/typewriter-text";
 import {
+    CONVERSATION_DEFAULT_MAX_OUTPUT_TOKENS,
+    CONVERSATION_DEFAULT_TEMPERATURE,
     CONVERSATION_PROJECTS_QUERY_KEY,
     CONVERSATION_SESSIONS_QUERY_KEY,
     CONVERSATION_SUMMARY_QUERY_KEY,
@@ -26,21 +34,14 @@ import {
     startConversationRun,
     uploadConversationAssets,
 } from "../../composables/_conversation";
-import { creationModelDefaultSettings } from "../../composables/_creation-parameters";
+import { startComposerGeneration } from "../../composables/_creation-generation";
 import {
     DEFAULT_DANS_PREFILL_NOTICE,
     type DansComposerPrefill,
     clearDansComposerPrefill,
     readDansComposerPrefill,
 } from "../../composables/_dans-prefill";
-import {
-    CREATION_CATALOG_QUERY_KEY,
-    CREATION_TASKS_QUERY_KEY,
-    creationSettings,
-    getCreationCatalog,
-    resolveCreationOperation,
-    startCreationGeneration,
-} from "../create/composables/_generation";
+import { CREATION_TASKS_QUERY_KEY } from "../create/composables/_generation";
 import { DansGenerationThread, type DansGenerationTurn } from "./components/dans-generation-thread";
 import { CHAT_RECOMMENDATIONS, WORK_RECOMMENDATIONS } from "./composables/_dans";
 import styles from "./styles/dans.module.css";
@@ -126,99 +127,24 @@ export function DansView() {
             queryClient.invalidateQueries({ queryKey: CONVERSATION_PROJECTS_QUERY_KEY }),
             queryClient.invalidateQueries({ queryKey: CONVERSATION_SESSIONS_QUERY_KEY }),
             queryClient.invalidateQueries({ queryKey: CONVERSATION_SUMMARY_QUERY_KEY }),
+            queryClient.invalidateQueries({ queryKey: DANS_AGENT_SESSIONS_KEY }),
+            queryClient.invalidateQueries({ queryKey: DANS_AGENT_SESSION_SUMMARY_KEY }),
         ]);
     };
 
     const startGeneration = async (
         request: AiChatComposerRequest,
         mediaMode: "audio" | "image" | "video",
-        capsuleKind: string,
+        capsuleKind: AiChatComposerFeatureKind,
     ) => {
         try {
-            await createConversationSession(conversationTitleFromPrompt(request.prompt), request.projectId);
+            const session = await createConversationSession(
+                conversationTitleFromPrompt(request.prompt),
+                request.projectId,
+            );
+            router.replace(indexPageHref(INDEX_PAGE_KEYS.dans, [], undefined, session.id));
             await refreshConversationLists();
-
-            const catalog = await queryClient.fetchQuery({
-                queryKey: CREATION_CATALOG_QUERY_KEY,
-                queryFn: getCreationCatalog,
-                staleTime: 60_000,
-            });
-            const mode = catalog.mediaModes?.find((item) => item.id === mediaMode);
-
-            if (!mode) {
-                throw new Error("当前工作区未配置该生成类型。");
-            }
-
-            const modelChoice = resolveCreationModel(
-                creationModelsForFeature(catalog, capsuleKind as "image" | "video" | "podcast"),
-                request.params,
-            );
-            const model = modelChoice?.model;
-
-            if (!model?.id) {
-                throw new Error("未找到可用的生成模型，请刷新后重试。");
-            }
-
-            const hasInput = request.files.length > 0;
-            const toolMode = mediaMode === "video" ? (hasInput ? "reference" : "text") : "default";
-            const operation = resolveCreationOperation(mode, toolMode, hasInput, model.supportedModes);
-
-            if (!operation) {
-                throw new Error("当前生成方式不在模型的可用操作范围内。");
-            }
-
-            const parameterKeys = (model.params ?? []).flatMap((parameter) =>
-                typeof parameter.key === "string" ? [parameter.key] : [],
-            );
-            const defaults = creationModelDefaultSettings(model, mediaMode === "audio" ? "podcast" : mediaMode);
-            const duration = Number.parseInt(request.params.duration ?? "", 10);
-            const task = await startCreationGeneration({
-                files: request.files,
-                mediaMode,
-                modelId: model.id,
-                operation,
-                prompt: request.prompt,
-                settings: creationSettings({
-                    audioEnabled: request.params.audio ?? (typeof defaults.audio === "boolean" ? defaults.audio : true),
-                    audioSettings: {
-                        backgroundPrompt: undefined,
-                        language: undefined,
-                        speed: typeof defaults.rate === "number" ? defaults.rate : 1,
-                        voiceId: request.params.voice,
-                        volume: typeof defaults.volume === "number" ? defaults.volume : 50,
-                    },
-                    mediaMode,
-                    multiCamera: false,
-                    operation,
-                    parameterKeys,
-                    provider: model.provider,
-                    quantity:
-                        request.params.quantity ?? (typeof defaults.quantity === "number" ? defaults.quantity : 1),
-                    settings: {
-                        background:
-                            request.params.background ??
-                            (typeof defaults.background === "string" ? defaults.background : ""),
-                        duration:
-                            Number.isFinite(duration) && duration > 0
-                                ? duration
-                                : typeof defaults.duration === "number"
-                                  ? defaults.duration
-                                  : 0,
-                        previewMode:
-                            request.params.previewMode ??
-                            (typeof defaults.previewMode === "boolean" ? defaults.previewMode : false),
-                        ratio: request.params.ratio ?? (typeof defaults.ratio === "string" ? defaults.ratio : ""),
-                        resolution:
-                            request.params.resolution ??
-                            (typeof defaults.resolution === "string" ? defaults.resolution : ""),
-                        size: request.params.size,
-                    },
-                }),
-            });
-
-            if (!task.id) {
-                throw new Error("生成任务响应缺少任务标识。");
-            }
+            const task = await startComposerGeneration(queryClient, session.id, request, mediaMode, capsuleKind);
 
             appendGenerationTurn(request, mediaMode, task.id);
             void queryClient.invalidateQueries({ queryKey: CREATION_TASKS_QUERY_KEY });
@@ -245,6 +171,7 @@ export function DansView() {
             const session = await createConversationSession(
                 conversationTitleFromPrompt(request.prompt),
                 request.projectId,
+                request.modelId,
             );
 
             await refreshConversationLists();
@@ -253,9 +180,11 @@ export function DansView() {
             const run = await startConversationRun({
                 assetIds,
                 content: request.prompt,
+                maxOutputTokens: CONVERSATION_DEFAULT_MAX_OUTPUT_TOKENS,
                 modelId: request.modelId,
                 reasoning: request.reasoning,
                 sessionId: session.id,
+                temperature: CONVERSATION_DEFAULT_TEMPERATURE,
             });
 
             setPrompt("");
@@ -284,7 +213,7 @@ export function DansView() {
                         </div>
                     ) : null}
                     <h1 className={styles.title} id="dans-page-title">
-                        <TypewriterText key={variant} text={title} />
+                        {title}
                     </h1>
                     <div aria-label="交互模式" className={styles.segmented} role="group">
                         <button
@@ -328,9 +257,7 @@ export function DansView() {
                                     onClick={() => setPrompt(recommendation.prompt)}
                                     type="button"
                                 >
-                                    {variant === "work" ? (
-                                        <Layers2 className={styles.recommendationIcon} size={16} strokeWidth={1.8} />
-                                    ) : null}
+                                    <Layers2 className={styles.recommendationIcon} size={16} strokeWidth={1.8} />
                                     {recommendation.title ? (
                                         <span className={styles.recommendationTitle}>{recommendation.title}</span>
                                     ) : null}

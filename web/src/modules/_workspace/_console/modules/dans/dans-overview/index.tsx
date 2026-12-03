@@ -23,11 +23,20 @@ import { DansPage } from "../components/page";
 import {
     getAgentSessionSummary,
     getAssetFacets,
-    getDansOverview,
-    listAiChannels,
+    listAiModels,
     listGenerationTasks,
     listMemoryPool,
+    listSandboxes,
+    listWorkspaceAiChannels,
 } from "../composables/_dans";
+import {
+    AGENT_SANDBOXES_KEY,
+    AI_CHANNELS_KEY,
+    AI_MODELS_KEY,
+    DANS_AGENT_SESSION_SUMMARY_KEY,
+    DANS_CREATION_ASSET_FACETS_KEY,
+    DANS_CREATION_TASKS_KEY,
+} from "../composables/_query-keys";
 
 const DANS_MENU_PATHS = {
     aiBilling: "/workspace/console?dans=ai-billing",
@@ -44,11 +53,15 @@ const DANS_MENU_PATHS = {
 } as const;
 
 export function DansOverviewView() {
-    const overviewQuery = useQuery({ queryFn: getDansOverview, queryKey: ["dans", "overview"] });
-    const channelsQuery = useQuery({ queryFn: listAiChannels, queryKey: ["dans", "ai", "channels"] });
+    const modelsQuery = useQuery({ queryFn: listAiModels, queryKey: AI_MODELS_KEY });
+    const channelsQuery = useQuery({ queryFn: listWorkspaceAiChannels, queryKey: AI_CHANNELS_KEY });
+    const sandboxesQuery = useQuery({
+        queryFn: () => listSandboxes(100),
+        queryKey: AGENT_SANDBOXES_KEY,
+    });
     const agentSummaryQuery = useQuery({
         queryFn: getAgentSessionSummary,
-        queryKey: ["dans", "agent", "session-summary"],
+        queryKey: DANS_AGENT_SESSION_SUMMARY_KEY,
     });
     const memoryPoolQuery = useQuery({
         queryFn: () => listMemoryPool("published", 100),
@@ -56,15 +69,16 @@ export function DansOverviewView() {
     });
     const generationTasksQuery = useQuery({
         queryFn: () => listGenerationTasks(100),
-        queryKey: ["dans", "creation", "generation-tasks"],
+        queryKey: DANS_CREATION_TASKS_KEY,
     });
     const assetFacetsQuery = useQuery({
         queryFn: getAssetFacets,
-        queryKey: ["dans", "creation", "asset-facets"],
+        queryKey: DANS_CREATION_ASSET_FACETS_KEY,
     });
     const failedQueries = [
-        overviewQuery,
+        modelsQuery,
         channelsQuery,
+        sandboxesQuery,
         agentSummaryQuery,
         memoryPoolQuery,
         generationTasksQuery,
@@ -72,9 +86,13 @@ export function DansOverviewView() {
     ].filter((query) => query.isError);
     const metrics = [
         { label: "AI 渠道", value: formatCountOrDash(channelsQuery.data?.length) },
-        { label: "逻辑模型", value: formatCountOrDash(overviewQuery.data?.adaptedModels) },
+        {
+            label: "逻辑模型",
+            value: formatCountOrDash(modelsQuery.data?.filter((model) => model.status === "active").length),
+        },
         { label: "会话总数", value: formatCountOrDash(agentSummaryQuery.data?.total) },
-        { label: "沙箱实例", value: formatCountOrDash(overviewQuery.data?.sandboxes?.total) },
+        { label: "Token 总量", value: formatCountOrDash(agentSummaryQuery.data?.totalTokens) },
+        { label: "沙箱实例", value: formatCountOrDash(sandboxesQuery.data?.items?.length) },
         { label: "已发布记忆", value: formatCountOrDash(memoryPoolQuery.data?.length) },
         { label: "生成任务", value: formatCountOrDash(generationTasksQuery.data?.items?.length) },
         { label: "资产总量", value: formatCountOrDash(assetFacetsQuery.data?.total) },

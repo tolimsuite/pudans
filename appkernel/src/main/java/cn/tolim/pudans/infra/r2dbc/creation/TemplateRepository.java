@@ -163,6 +163,23 @@ public class TemplateRepository {
                 created_at, updated_at
             """;
 
+    private static final String UPDATE_CONTENT_SQL = """
+            UPDATE creation_templates
+               SET title = :title,
+                   description = :description,
+                   category_key = :categoryKey,
+                   tags_jsonb = CAST(:tags AS jsonb),
+                   updated_at = :updatedAt
+             WHERE id = :id
+               AND status NOT IN (:publishedStatus, :approvedStatus, :archivedStatus)
+            RETURNING id, owner_id, workspace_id, name, title, description, media_type, category_key,
+                prompt, settings_jsonb::text AS settings_json,
+                parameter_schema_jsonb::text AS parameter_schema_json, cover_asset_id,
+                tags_jsonb::text AS tags_json, metadata_jsonb::text AS metadata_json,
+                status, visibility, published_at,
+                created_at, updated_at
+            """;
+
     private final DatabaseClient databaseClient;
 
     public Mono<Template> findById(UUID id) {
@@ -317,6 +334,23 @@ public class TemplateRepository {
                 .sql(UPDATE_CATEGORY_SQL)
                 .bind("id", id);
         spec = bindNullable(spec, "categoryKey", categoryKey, String.class);
+        return spec.bind("updatedAt", CreationRows.offset(updatedAt))
+                .map((row, metadata) -> map(row))
+                .one();
+    }
+
+    // 内容更新不触碰状态，审核与上下架由独立操作控制。
+    public Mono<Template> updateContent(Template template, Instant updatedAt) {
+        var spec = databaseClient
+                .sql(UPDATE_CONTENT_SQL)
+                .bind("id", template.id())
+                .bind("title", template.title());
+        spec = bindNullable(spec, "description", template.description(), String.class);
+        spec = bindNullable(spec, "categoryKey", template.categoryKey(), String.class);
+        spec = spec.bind("tags", CreationRows.jsonList(template.tags()))
+                .bind("publishedStatus", CreationValues.CONTENT_STATUS_PUBLISHED)
+                .bind("approvedStatus", CreationValues.CONTENT_STATUS_APPROVED)
+                .bind("archivedStatus", CreationValues.CONTENT_STATUS_ARCHIVED);
         return spec.bind("updatedAt", CreationRows.offset(updatedAt))
                 .map((row, metadata) -> map(row))
                 .one();

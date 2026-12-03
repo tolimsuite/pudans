@@ -1,18 +1,25 @@
 .page {
-    min-height: calc(100dvh - 112px);
+    display: flex;
+    height: 100%;
+    min-height: 0;
+    flex-direction: column;
+    overflow: hidden;
 }
 
 .content {
     display: flex;
     width: min(1068px, 100%);
-    min-height: calc(100dvh - 112px);
+    min-height: 0;
+    flex: 1 1 auto;
     margin: 0 auto;
     flex-direction: column;
     justify-content: flex-end;
+    padding-bottom: var(--app-shell-edge-inset);
+    padding-inline: var(--app-shell-edge-inset);
 }
 
 .contentActive {
-    height: calc(100dvh - 112px);
+    height: auto;
     min-height: 0;
     justify-content: flex-start;
     padding-top: 6px;
@@ -112,7 +119,11 @@
 }
 
 .recommendations {
+    min-height: 0;
     margin-bottom: 46px;
+    overflow-y: auto;
+    scrollbar-color: var(--td-scrollbar-color) transparent;
+    scrollbar-width: thin;
 }
 
 .recommendationLabel {
@@ -483,9 +494,13 @@
 }
 
 @media (max-width: 767px) {
-    .page,
+    .page {
+        height: 100%;
+        min-height: 0;
+    }
+
     .content {
-        min-height: calc(100dvh - 96px);
+        min-height: 0;
     }
 
     .hero {
@@ -524,7 +539,7 @@
     }
 
     .contentActive {
-        height: calc(100dvh - 96px);
+        height: auto;
         padding-top: 2px;
     }
 

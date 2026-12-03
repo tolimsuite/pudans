@@ -110,6 +110,39 @@ class CreationRepositorySqlTest {
     }
 
     @Test
+    void assetSourceQueriesClassifySessionGenerationResultsAsChat() {
+        var repository = new AssetRepository(databaseClient);
+
+        assertSql(
+                () -> repository.list(IDENTITY, null, "chat", null, null, 20),
+                "CASE",
+                "WHEN source = 'creation'",
+                "FROM generation_tasks task",
+                "task.id = assets.generation_task_id",
+                "task.session_id IS NOT NULL",
+                "THEN 'chat'",
+                "ELSE source",
+                "END AS source",
+                "END = :source",
+                "ORDER BY updated_at DESC, id DESC",
+                "LIMIT :fetchLimit");
+        verify(lastSpec).bind("source", "chat");
+
+        assertSql(
+                () -> repository.sourceFacets(IDENTITY),
+                "SELECT effective_source AS facet_key",
+                "CASE",
+                "WHEN source = 'creation'",
+                "FROM generation_tasks task",
+                "task.id = assets.generation_task_id",
+                "task.session_id IS NOT NULL",
+                "THEN 'chat'",
+                "GROUP BY effective_source",
+                "ORDER BY effective_source");
+        verify(lastSpec).bind("activeStatus", CreationValues.ASSET_STATUS_ACTIVE);
+    }
+
+    @Test
     void workQueriesReadJsonbAsText() {
         var repository = new WorkRepository(databaseClient);
         var work = work();
@@ -117,6 +150,19 @@ class CreationRepositorySqlTest {
         assertSql(() -> repository.insert(work), WORK_JSON_ALIASES);
         assertSql(() -> repository.findById(work.id()), WORK_JSON_ALIASES);
         assertThat(queries.getLast()).contains("deleted_at IS NULL");
+        var assetId = UUID.randomUUID();
+        assertSql(
+                () -> repository.findByPrimaryAssetId(
+                        assetId, IDENTITY.ownerId(), IDENTITY.workspaceId()),
+                WORK_JSON_ALIASES);
+        assertThat(queries.getLast())
+                .contains(
+                        "primary_asset_id = :primaryAssetId",
+                        "owner_id = :ownerId",
+                        "workspace_id = :workspaceId",
+                        "deleted_at IS NULL",
+                        "ORDER BY created_at DESC",
+                        "LIMIT 1");
         assertSql(() -> repository.related(work, 12), WORK_JSON_ALIASES);
         assertSql(
                 () -> repository.publicByActivity(work.id(), null, 12),
@@ -136,6 +182,26 @@ class CreationRepositorySqlTest {
                 () -> repository.allFeed(null, null, null, null, null, null, 20),
                 "deleted_at IS NULL");
         assertSql(() -> repository.softDelete(work.id(), NOW), "deleted_at = :deletedAt");
+    }
+
+    @Test
+    void ownerPublishedWorkFeedScopesByOwnerWorkspaceAndPublishedVisibility() {
+        var repository = new WorkRepository(databaseClient);
+
+        assertSql(
+                () -> repository.ownedPublishedFeed(
+                        IDENTITY.ownerId(), IDENTITY.workspaceId(), null, 100),
+                WORK_JSON_ALIASES);
+        assertThat(queries.getLast())
+                .contains(
+                        "owner_id = :ownerId",
+                        "workspace_id = :workspaceId",
+                        "deleted_at IS NULL",
+                        "status = :publishedStatus",
+                        "visibility = :publicVisibility",
+                        "published_at IS NOT NULL",
+                        "ORDER BY published_at DESC, id DESC",
+                        "LIMIT :fetchLimit");
     }
 
     @Test
@@ -359,6 +425,23 @@ class CreationRepositorySqlTest {
         assertThat(queries.getLast())
                 .contains("settings_jsonb = CAST(:settingsJson AS jsonb)");
         verify(lastSpec).bind("settingsJson", "{\"resolution\":\"720P\"}");
+    }
+
+    @Test
+    void generationTaskListFiltersBySessionBeforePagination() {
+        var repository = new GenerationTaskStore(databaseClient);
+        var sessionId = UUID.randomUUID();
+
+        assertSql(
+                () -> repository.listMine(
+                        IDENTITY.ownerId(), IDENTITY.workspaceId(), sessionId, null, 21),
+                "CAST(:sessionId AS uuid) IS NULL",
+                "session_id = CAST(:sessionId AS uuid)");
+        var query = queries.getLast();
+        assertThat(query.indexOf("session_id = CAST(:sessionId AS uuid)"))
+                .isLessThan(query.indexOf("ORDER BY created_at DESC"))
+                .isLessThan(query.indexOf("LIMIT :limit"));
+        verify(lastSpec).bind("sessionId", sessionId);
     }
 
     @Test
