@@ -7,7 +7,7 @@ import { Button, Form, Input, RadioGroup, Textarea, Upload } from "tdesign-react
 
 import { GlobalDialog } from "@/components/ui";
 
-import { type WorkspaceSubject, subjectKindLabel } from "../composables/_library-data";
+import { type WorkspaceSubject, subjectKindLabel, subjectReferenceImages } from "../composables/_library-data";
 import styles from "../styles/assets-view.module.css";
 
 type SubjectCreateInput = {
@@ -35,7 +35,7 @@ const SUBJECT_KINDS = ["character", "product", "scene", "style"] as const;
 export function SubjectCreateDialog({ onClose, onSubmit, subject }: SubjectCreateDialogProps) {
     const [form] = Form.useForm();
     const editing = Boolean(subject);
-    const [referenceImages, setReferenceImages] = useState<string[]>(() => referenceImagesOf(subject));
+    const [referenceImages, setReferenceImages] = useState<string[]>(() => subjectReferenceImages(subject));
     const [error, setError] = useState<string | null>(null);
     const [notice, setNotice] = useState<string | null>(null);
     const [reading, setReading] = useState(false);
@@ -197,18 +197,6 @@ export function SubjectCreateDialog({ onClose, onSubmit, subject }: SubjectCreat
             </Form>
         </GlobalDialog>
     );
-}
-
-function referenceImagesOf(subject?: WorkspaceSubject): string[] {
-    const images = subject?.metadata?.referenceImages;
-
-    if (Array.isArray(images)) {
-        return images.filter((image): image is string => typeof image === "string" && image.trim().length > 0);
-    }
-
-    const avatarUrl = subject?.metadata?.avatarUrl;
-
-    return typeof avatarUrl === "string" && avatarUrl.trim() ? [avatarUrl] : [];
 }
 
 function readImageAsDataUrl(file: File): Promise<string> {

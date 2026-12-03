@@ -1,11 +1,12 @@
 import { type Asset, type MemoryItem, axiosInstance } from "@pudans-dev/api-client";
 
 import { formatDateTime } from "@/modules/_workspace/_console/composables/_format";
-import type {
-    WorkspaceAsset,
-    WorkspaceAssetFacets,
-    WorkspaceAssetKind,
-    WorkspaceAssetSource,
+import {
+    type WorkspaceAsset,
+    type WorkspaceAssetFacets,
+    type WorkspaceAssetKind,
+    type WorkspaceAssetSource,
+    getWorkspaceAssetDownloadUrl,
 } from "@/modules/_workspace/_index/composables/_workspace-assets";
 
 import { EXPLORE_KIND_LABELS } from "../../explore/composables/_explore";
@@ -126,6 +127,11 @@ const SUBJECT_KIND_LABELS: Record<string, string> = {
 const SUBJECT_STATUS_LABELS: Record<string, string> = {
     active: "有效",
     archived: "已归档",
+};
+
+const ASSET_STATUS_LABELS: Record<string, string> = {
+    active: "有效",
+    deleted: "已删除",
 };
 
 const SUBJECT_VISIBILITY_LABELS: Record<string, string> = {
@@ -303,8 +309,30 @@ export async function deleteWorkspaceAsset(id: string): Promise<void> {
     await axiosInstance.delete(`${API_ROOT}/assets/${encodeURIComponent(id)}`);
 }
 
-export async function deleteWorkspaceConversationSession(id: string): Promise<void> {
-    await axiosInstance.delete(`${API_ROOT}/agentsessions/${encodeURIComponent(id)}`);
+// 读取真实文件内容，下载和创作引用共用同一份校验。
+export async function fetchWorkspaceAssetFile(
+    asset: Pick<WorkspaceAsset, "contentType" | "name" | "storageFileId">,
+): Promise<File> {
+    if (!asset.storageFileId) {
+        throw new Error("该素材没有关联存储文件。");
+    }
+
+    const url = await getWorkspaceAssetDownloadUrl(asset.storageFileId);
+    const response = await fetch(url);
+
+    if (!response.ok) {
+        throw new Error(`文件读取失败（${response.status}）`);
+    }
+
+    const blob = await response.blob();
+
+    if (blob.size < 1) {
+        throw new Error("文件内容为空。");
+    }
+
+    const name = asset.name?.trim() || "asset";
+
+    return new File([blob], name, { type: asset.contentType || blob.type || "application/octet-stream" });
 }
 
 // 记忆与主体沿用工作区标识，由后端返回完整记录
@@ -358,8 +386,8 @@ export async function updateWorkspaceSubject(
     return response.data;
 }
 
-export async function deleteWorkspaceSubject(id: string): Promise<void> {
-    await axiosInstance.delete(`${API_ROOT}/subjects/${encodeURIComponent(id)}`);
+export async function archiveWorkspaceSubject(id: string): Promise<void> {
+    await axiosInstance.post(`${API_ROOT}/subjects/${encodeURIComponent(id)}/archive`);
 }
 
 export function assetKindLabel(kind?: string | null): string {
@@ -373,6 +401,21 @@ export function assetSourceLabel(source?: string | null): string {
 
 export function assetSourceVerb(source?: string | null): string {
     return source ? (ASSET_SOURCE_VERBS[source] ?? "来自") : "来自";
+}
+
+export function assetStatusLabel(status?: string | null): string {
+    return status ? (ASSET_STATUS_LABELS[status] ?? status) : "未知状态";
+}
+
+export function assetStatusTheme(status?: string | null): MemoryTagTheme {
+    if (status === "active") {
+        return "success";
+    }
+    if (status === "deleted") {
+        return "danger";
+    }
+
+    return "default";
 }
 
 export function assetSourceIsGenerated(source?: string | null): boolean {
@@ -405,6 +448,25 @@ export function assetMetadataText(asset: { metadata?: Record<string, unknown> } 
 
 export function subjectKindLabel(kind?: string | null): string {
     return kind ? (SUBJECT_KIND_LABELS[kind] ?? kind) : "主体";
+}
+
+export function subjectReferenceImages(subject?: WorkspaceSubject): string[] {
+    // 参考图优先，旧数据只有 avatarUrl 时回落到头像。
+    const images = subject?.metadata?.referenceImages;
+
+    if (Array.isArray(images)) {
+        const references = images.filter(
+            (image): image is string => typeof image === "string" && image.trim().length > 0,
+        );
+
+        if (references.length > 0) {
+            return references;
+        }
+    }
+
+    const avatarUrl = subject?.metadata?.avatarUrl;
+
+    return typeof avatarUrl === "string" && avatarUrl.trim() ? [avatarUrl] : [];
 }
 
 export function subjectStatusLabel(status?: string | null): string {

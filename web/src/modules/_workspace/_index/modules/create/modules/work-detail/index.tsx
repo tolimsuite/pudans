@@ -20,6 +20,7 @@ import {
 } from "tdesign-icons-react";
 import { Loading, Tag } from "tdesign-react";
 
+import { shareLink } from "@/composables/share";
 import { useCopyToClipboard } from "@/hooks/ui/use-copy-to-clipboard";
 import { useMessagePrompt } from "@/hooks/ui/use-message-prompt";
 import { consoleErrorMessage } from "@/modules/_workspace/_console/composables/_errors";
@@ -66,10 +67,6 @@ const WORK_VIEW_QUERY_KEY = (name: string) => ["index", "work", "view", name] as
 type WorkDetailViewProps = {
     name: string;
 };
-
-function isShareCancelled(error: unknown): boolean {
-    return typeof error === "object" && error !== null && "name" in error && error.name === "AbortError";
-}
 
 function backToCreate(router: ReturnType<typeof useRouter>) {
     if (window.history.length > 1) {
@@ -230,10 +227,9 @@ export function WorkDetailView({ name }: WorkDetailViewProps) {
     const ownWork = Boolean(sessionQuery.data?.username && work?.ownerId === sessionQuery.data.username);
     const kind = work ? resolveWorkKind(work, feedItem?.kind ?? undefined, playQuery.data?.downloadUrl) : undefined;
     const title = work?.title?.trim() || "未命名作品";
-    const authorName =
-        feedItem?.authorName?.trim() ||
-        (ownWork ? sessionQuery.data?.displayName || sessionQuery.data?.username : undefined) ||
-        "创作者";
+    const authorName = ownWork
+        ? sessionQuery.data?.username || sessionQuery.data?.displayName || "创作者"
+        : feedItem?.authorName?.trim() || "创作者";
     const authorMeta = "创作者";
     const promptText = work ? resolveWorkPrompt(work.metadata) : undefined;
     const aiGenerated = work ? hasAiGenerationEvidence(work.metadata) : false;
@@ -263,27 +259,16 @@ export function WorkDetailView({ name }: WorkDetailViewProps) {
 
         try {
             const shareUrl = window.location.href;
-            let sharedNatively = false;
+            const outcome = await shareLink({ copy, title, url: shareUrl });
 
-            if (typeof navigator.share === "function") {
-                try {
-                    await navigator.share({ title, url: shareUrl });
-                    sharedNatively = true;
-                } catch (error) {
-                    if (isShareCancelled(error)) {
-                        return;
-                    }
-                }
+            if (outcome === "cancelled") {
+                return;
             }
-
-            if (!sharedNatively) {
-                const copied = await copy(shareUrl);
-
-                if (!copied) {
-                    prompt.error("复制分享链接失败，请手动复制浏览器地址。");
-                    return;
-                }
+            if (outcome === "failed") {
+                prompt.error("复制分享链接失败，请手动复制浏览器地址。");
+                return;
             }
+            const sharedNatively = outcome === "shared";
 
             try {
                 await shareMutation.mutateAsync();

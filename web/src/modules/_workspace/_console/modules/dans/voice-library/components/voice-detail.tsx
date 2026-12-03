@@ -15,7 +15,9 @@ import { GlobalDialog } from "@/components/ui";
 import { formatDateTime } from "@/modules/_workspace/_console/composables/_format";
 
 import type { VoiceProfile } from "../../composables/_dans";
+import { voiceLanguageLabel } from "../composables/_voice-language";
 import {
+    voiceInstruction,
     voiceKindLabel,
     voiceMetaNumber,
     voiceMetaText,
@@ -28,13 +30,14 @@ import {
 } from "../composables/_voice-meta";
 
 type VoiceDetailProps = {
-    canManage: boolean;
-    onArchive: () => void;
+    canArchive: boolean;
+    canEdit: boolean;
+    onArchive?: () => void;
     onClose: () => void;
-    onDisable: () => void;
+    onDisable?: () => void;
     onEdit: () => void;
     onPlay: () => void;
-    onPublish: () => void;
+    onPublish?: () => void;
     pending: boolean;
     playing: boolean;
     voice: VoiceProfile;
@@ -42,7 +45,8 @@ type VoiceDetailProps = {
 
 // 详情弹窗沿用列表的试听与管理动作，保持操作结果一致。
 export function VoiceDetail({
-    canManage,
+    canArchive,
+    canEdit,
     onArchive,
     onClose,
     onDisable,
@@ -54,11 +58,12 @@ export function VoiceDetail({
     voice,
 }: VoiceDetailProps) {
     const status = voiceStatusMeta(voice.status);
-    const language = voiceMetaText(voice, "language");
-    const gender = voiceMetaText(voice, "gender");
-    const style = voiceMetaText(voice, "style");
+    const language = voiceLanguageLabel(voiceMetaText(voice, "language"));
+    const instruction = voiceInstruction(voice);
     const sampleText = voiceMetaText(voice, "sampleText");
-    const duration = voiceMetaNumber(voice, "durationSeconds");
+    const durationMs = voiceMetaNumber(voice, "durationMs");
+    const durationSeconds = voiceMetaNumber(voice, "durationSeconds");
+    const duration = durationMs ? Math.round(durationMs / 1000) : durationSeconds;
     // 试听入口复用列表规则，归档音色统一显示为暂无试听。
     const hasPreview = Boolean(voicePreviewUrl(voice));
     const canPublish = voice.status === "ACTIVE" && voice.visibility !== "public";
@@ -70,22 +75,22 @@ export function VoiceDetail({
                     <Button onClick={onClose} variant="outline">
                         关闭
                     </Button>
-                    {canManage ? (
+                    {canEdit ? (
                         <Button disabled={pending} icon={<EditIcon />} onClick={onEdit} variant="outline">
                             编辑
                         </Button>
                     ) : null}
-                    {canManage && canPublish ? (
+                    {onPublish && canPublish ? (
                         <Button disabled={pending} icon={<PlayCircleIcon />} onClick={onPublish} theme="primary">
                             公开发布
                         </Button>
                     ) : null}
-                    {canManage && voice.status !== "DISABLED" ? (
+                    {onDisable && voice.status !== "DISABLED" ? (
                         <Button disabled={pending} icon={<PoweroffIcon />} onClick={onDisable} variant="outline">
                             停用
                         </Button>
                     ) : null}
-                    {canManage ? (
+                    {canArchive && onArchive ? (
                         <Button disabled={pending} icon={<DeleteIcon />} onClick={onArchive} theme="danger">
                             归档
                         </Button>
@@ -148,8 +153,7 @@ export function VoiceDetail({
                     <DetailItem label="厂商" value={voiceProviderLabel(voice.provider)} />
                     <DetailItem label="厂商模型" mono value={voice.providerModelId} />
                     <DetailItem label="语言" value={language} />
-                    <DetailItem label="声音特征" value={gender} />
-                    <DetailItem label="风格" value={style} />
+                    <DetailItem label="声音指令" value={instruction} />
                     <DetailItem label="音色 ID" mono value={voice.id} />
                     <DetailItem label="创建时间" value={formatDateTime(voice.createdAt)} />
                     <DetailItem label="更新时间" value={formatDateTime(voice.updatedAt)} />

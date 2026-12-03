@@ -6,10 +6,22 @@ import dynamic from "next/dynamic";
 
 import type { AiCreationCatalog, AiCreationMediaMode } from "@pudans-dev/api-client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Tabs } from "tdesign-react";
+import { Button, Tabs, Tag } from "tdesign-react";
 
 import { useMessagePrompt } from "@/hooks/ui/use-message-prompt";
+import { useEffectiveUserRole } from "@/hooks/utils/use-effective-user-role";
+import {
+    generationTaskStatusLabel,
+    generationTaskStatusTheme,
+} from "@/modules/_workspace/_console/modules/dans/creation-tasks/composables/_task-status";
+import { clearCreationReference, useCreationReference } from "@/stores/_workspace/creation-reference-store";
 import { clearRemixPreset, useRemixPreset } from "@/stores/_workspace/remix-preset-store";
+import {
+    beginTaskSubmission,
+    markTaskSubmissionFailed,
+    markTaskSubmitted,
+    useTaskStore,
+} from "@/stores/_workspace/task-store";
 
 import { consoleErrorMessage } from "../../../_console/composables/_errors";
 import type {
@@ -22,7 +34,11 @@ import {
     normalizeComposerQuantity,
     normalizeComposerSettings,
 } from "../../components/floating-chat-composer/composer-types";
-import { creationModelLogicalId, creationParameterDefinitions } from "../../composables/_creation-parameters";
+import {
+    creationModelLogicalId,
+    creationParameterDefinitions,
+    safeCreationSettings,
+} from "../../composables/_creation-parameters";
 import { CreateFeed } from "./components/create-feed";
 import {
     CREATE_CATEGORY_QUERY_KEY,
@@ -34,7 +50,6 @@ import {
 } from "./composables/_create";
 import {
     CREATION_CATALOG_QUERY_KEY,
-    CREATION_TASKS_QUERY_KEY,
     creationSettings,
     getCreationCatalog,
     resolveCreationOperation,
@@ -55,6 +70,14 @@ const CREATION_MEDIA_MODES: readonly ("audio" | "image" | "video")[] = ["video",
 
 function isCreationMediaMode(value: string): value is "audio" | "image" | "video" {
     return value === "image" || value === "video" || value === "audio";
+}
+
+function mediaFilterFor(mediaMode: ComposerMediaMode): CreateMediaFilter {
+    if (mediaMode === "video") {
+        return "VIDEO";
+    }
+
+    return mediaMode === "audio" ? "AUDIO" : "IMAGE";
 }
 
 function catalogModels(
@@ -83,6 +106,7 @@ function catalogModels(
             return [
                 {
                     id: logicalId,
+                    isDefault: model.id === mode.defaultModelId,
                     label: model.label?.trim() || model.logicalName?.trim() || logicalId,
                     model,
                     parameterKeys: creationParameterDefinitions(
@@ -107,15 +131,9 @@ function availableMediaModes(
     const configured = new Set(
         (catalog?.mediaModes ?? []).flatMap((mode) => (mode.id && isCreationMediaMode(mode.id) ? [mode.id] : [])),
     );
-    const available = CREATION_MEDIA_MODES.filter((mode) => (modesByMediaMode[mode]?.length ?? 0) > 0);
 
-    if (available.length > 0) {
-        return available;
-    }
-
-    const visible = CREATION_MEDIA_MODES.filter((mode) => configured.has(mode));
-
-    return visible.length > 0 ? visible : CREATION_MEDIA_MODES;
+    // 只展示目录中仍有已启用模型的媒体模式，停用能力后入口立即消失。
+    return CREATION_MEDIA_MODES.filter((mode) => configured.has(mode) && (modesByMediaMode[mode]?.length ?? 0) > 0);
 }
 
 export function CreateView() {
@@ -125,7 +143,11 @@ export function CreateView() {
     const [activeMediaType, setActiveMediaType] = useState<CreateMediaFilter>("ALL");
     const [templatePreset, setTemplatePreset] = useState<ComposerTemplatePreset | null>(null);
     const remixPreset = useRemixPreset();
+    const creationReference = useCreationReference();
     const prompt = useMessagePrompt();
+    const taskSync = useTaskStore();
+    const { ready, userRole } = useEffectiveUserRole();
+    const isAdmin = ready && userRole === "admin";
     const creationCatalog = useQuery({
         queryKey: CREATION_CATALOG_QUERY_KEY,
         queryFn: getCreationCatalog,
@@ -190,6 +212,12 @@ export function CreateView() {
     };
 
     const handleSend = async (submission: ComposerSubmission) => {
+        if (taskSync.submitting) {
+            return;
+        }
+
+        beginTaskSubmission();
+
         try {
             const effectiveSubmission = normalizeSubmission(submission);
 
@@ -210,11 +238,16 @@ export function CreateView() {
                     creationModelLogicalId(model) === effectiveSubmission.modelId ||
                     model.id === effectiveSubmission.modelId,
             );
+
+            if (!selectedModel) {
+                throw new Error("未找到可用的生成模型，请刷新后重试。");
+            }
+
             const operation = resolveCreationOperation(
                 mode,
                 effectiveSubmission.toolMode,
                 effectiveSubmission.files.length > 0,
-                selectedModel?.supportedModes,
+                selectedModel.supportedModes,
             );
 
             if (!operation) {
@@ -223,26 +256,35 @@ export function CreateView() {
 
             const parameterKeys =
                 effectiveSubmission.parameterKeys ??
-                (selectedModel?.params ?? []).flatMap((parameter) =>
+                (selectedModel.params ?? []).flatMap((parameter) =>
                     typeof parameter.key === "string" ? [parameter.key] : [],
                 );
-            await startCreationGeneration({
-                files: effectiveSubmission.files,
-                mediaMode: effectiveSubmission.mediaMode,
-                modelId: effectiveSubmission.requestId ?? selectedModel?.id ?? effectiveSubmission.modelId,
-                operation,
-                prompt: effectiveSubmission.prompt,
-                settings: creationSettings({
+            const settings = safeCreationSettings(
+                selectedModel,
+                effectiveSubmission.mediaMode === "audio" ? "podcast" : effectiveSubmission.mediaMode,
+                creationSettings({
                     ...effectiveSubmission,
                     mediaMode: effectiveSubmission.mediaMode,
                     operation,
                     parameterKeys,
-                    provider: selectedModel?.provider,
+                    provider: selectedModel.provider,
                 }),
+            );
+            const task = await startCreationGeneration({
+                files: effectiveSubmission.files,
+                mediaMode: effectiveSubmission.mediaMode,
+                modelId: effectiveSubmission.requestId ?? selectedModel.id ?? effectiveSubmission.modelId,
+                operation,
+                prompt: effectiveSubmission.prompt,
+                settings,
             });
-            void queryClient.invalidateQueries({ queryKey: CREATION_TASKS_QUERY_KEY });
+            markTaskSubmitted(task, queryClient);
+            setActiveSection(CREATE_SECTIONS.discover);
+            setActiveCategory(null);
+            setActiveMediaType(mediaFilterFor(effectiveSubmission.mediaMode));
             prompt.success("生成任务已提交。");
         } catch (error) {
+            markTaskSubmissionFailed();
             const message = consoleErrorMessage(error, error instanceof Error ? error.message : undefined);
 
             prompt.error({
@@ -277,38 +319,44 @@ export function CreateView() {
                 {activeSection === CREATE_SECTIONS.discover ? (
                     <div aria-label="媒体类型" className={styles.filters} role="group">
                         {CREATE_MEDIA_FILTERS.map((filter) => (
-                            <button
+                            <Button
                                 aria-pressed={activeMediaType === filter.key}
                                 className={`${styles.filter} ${activeMediaType === filter.key ? styles.filterActive : ""}`}
                                 key={filter.key}
                                 onClick={() => setActiveMediaType(filter.key)}
-                                type="button"
+                                shape="round"
+                                size="small"
+                                variant="text"
                             >
                                 {filter.label}
-                            </button>
+                            </Button>
                         ))}
                     </div>
                 ) : null}
                 {activeSection === CREATE_SECTIONS.templates && categories.length > 0 ? (
                     <div aria-label="内容分类" className={styles.filters} role="group">
-                        <button
+                        <Button
                             aria-pressed={activeCategory === null}
                             className={`${styles.filter} ${activeCategory === null ? styles.filterActive : ""}`}
                             onClick={() => setActiveCategory(null)}
-                            type="button"
+                            shape="round"
+                            size="small"
+                            variant="text"
                         >
                             全部
-                        </button>
+                        </Button>
                         {categories.map((category) => (
-                            <button
+                            <Button
                                 aria-pressed={activeCategory === category.key}
                                 className={`${styles.filter} ${activeCategory === category.key ? styles.filterActive : ""}`}
                                 key={category.key}
                                 onClick={() => setActiveCategory(category.key)}
-                                type="button"
+                                shape="round"
+                                size="small"
+                                variant="text"
                             >
                                 {category.label}
-                            </button>
+                            </Button>
                         ))}
                     </div>
                 ) : null}
@@ -320,6 +368,7 @@ export function CreateView() {
                 <div className={styles.feed}>
                     <CreateFeed
                         category={activeCategory}
+                        isAdmin={isAdmin}
                         mediaType={activeMediaType}
                         modelsByMediaMode={modelsByMediaMode}
                         onUseTemplate={setTemplatePreset}
@@ -329,6 +378,25 @@ export function CreateView() {
             </div>
 
             <div className={styles.composerDock}>
+                {taskSync.submitting || taskSync.lastTaskId ? (
+                    <div className={styles.composerNotice} role="status">
+                        {taskSync.submitting ? (
+                            "正在提交生成任务…"
+                        ) : (
+                            <>
+                                <span>最近任务 {taskSync.lastTaskId?.slice(0, 8)}</span>
+                                <Tag
+                                    size="small"
+                                    style={{ marginLeft: 8 }}
+                                    theme={generationTaskStatusTheme(taskSync.lastTaskStatus)}
+                                    variant="light"
+                                >
+                                    {generationTaskStatusLabel(taskSync.lastTaskStatus)}
+                                </Tag>
+                            </>
+                        )}
+                    </div>
+                ) : null}
                 {catalogNotice ? (
                     <div className={styles.composerNotice} role="status">
                         {catalogNotice}
@@ -336,12 +404,14 @@ export function CreateView() {
                 ) : null}
                 {catalogLoading ? (
                     <div aria-hidden className={styles.composerPlaceholder} />
-                ) : (
+                ) : mediaModes.length > 0 ? (
                     <FloatingChatComposer
                         availableMediaModes={mediaModes}
+                        creationReference={creationReference}
                         defaultMediaMode={mediaModes[0]}
                         modelsByMediaMode={modelsByMediaMode}
                         modelsLoading={catalogLoading}
+                        onCreationReferenceApplied={clearCreationReference}
                         onSend={handleSend}
                         onTemplatePresetApplied={clearRemixPreset}
                         placeholderOverride={
@@ -349,7 +419,7 @@ export function CreateView() {
                         }
                         templatePreset={remixPreset ?? templatePreset}
                     />
-                )}
+                ) : null}
             </div>
         </section>
     );

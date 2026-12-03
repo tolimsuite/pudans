@@ -1,25 +1,29 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { FolderIcon, RefreshIcon } from "tdesign-icons-react";
-import { Button, Tabs, Tag } from "tdesign-react";
+import { Button, Select, Tabs, Tag } from "tdesign-react";
 import type { TableProps } from "tdesign-react";
 
 import {
     assetKindLabel,
     assetSourceLabel,
+    assetStatusLabel,
+    assetStatusTheme,
     subjectKindLabel,
     subjectStatusLabel,
     subjectVisibilityLabel,
 } from "@/modules/_workspace/_index/modules/assets/composables/_library-data";
+import { ASSET_KIND_ALL, setAssetKindFilter, useAssetStore } from "@/stores/_workspace/asset-store";
 
 import { ConsoleTable } from "../../../components/console-table";
 import { EmptyValue } from "../../../components/empty-value";
 import { formatBytes, formatCountOrDash, formatDateTime } from "../../../composables/_format";
 import { DansPage } from "../components/page";
 import { type Asset, type Subject, getAssetFacets, listAssets, listSubjects } from "../composables/_dans";
+import { DANS_CREATION_ASSETS_KEY, DANS_CREATION_ASSET_FACETS_KEY } from "../composables/_query-keys";
 import { AssetDetailDrawer, type AssetWithStorage } from "./components/asset-detail-drawer";
 import { SubjectDetailDrawer, type SubjectWithAvatar } from "./components/subject-detail-drawer";
 
@@ -39,13 +43,17 @@ export function CreationAssetsView() {
     const [tab, setTab] = useState<AssetTab>("assets");
     const [selectedAsset, setSelectedAsset] = useState<AssetWithStorage>();
     const [selectedSubject, setSelectedSubject] = useState<SubjectWithAvatar>();
+    const assetSync = useAssetStore();
+    const kindFilter = assetSync.kindFilter;
     const facetsQuery = useQuery({
         queryFn: getAssetFacets,
-        queryKey: ["dans", "creation", "asset-facets"],
+        queryKey: DANS_CREATION_ASSET_FACETS_KEY,
+        refetchInterval: 15000,
     });
     const assetsQuery = useQuery({
-        queryFn: () => listAssets(100),
-        queryKey: ["dans", "creation", "assets"],
+        queryFn: () => listAssets(100, kindFilter === ASSET_KIND_ALL ? undefined : kindFilter),
+        queryKey: [...DANS_CREATION_ASSETS_KEY, kindFilter],
+        refetchInterval: 15000,
     });
     const subjectsQuery = useQuery({
         queryFn: () => listSubjects(100),
@@ -53,6 +61,15 @@ export function CreationAssetsView() {
     });
     const assets = assetsQuery.data?.items ?? [];
     const subjects = subjectsQuery.data?.items ?? [];
+    const kindOptions = useMemo(
+        () => [
+            { label: "全部类型", value: ASSET_KIND_ALL },
+            ...(facetsQuery.data?.kinds ?? []).flatMap((facet) =>
+                facet.key ? [{ label: assetKindLabel(facet.key), value: facet.key }] : [],
+            ),
+        ],
+        [facetsQuery.data?.kinds],
+    );
     const activeQuery = tab === "assets" ? assetsQuery : subjectsQuery;
     const refresh = () => {
         void facetsQuery.refetch();
@@ -95,8 +112,8 @@ export function CreationAssetsView() {
         { cell: ({ row }) => formatBytes(row.size), colKey: "size", title: "大小" },
         {
             cell: ({ row }) => (
-                <Tag theme={row.status === "ready" ? "success" : "primary"} variant="light">
-                    {row.status ?? "未知"}
+                <Tag theme={assetStatusTheme(row.status)} variant="light">
+                    {assetStatusLabel(row.status)}
                 </Tag>
             ),
             colKey: "status",
@@ -211,6 +228,22 @@ export function CreationAssetsView() {
                         rowKey="id"
                         tableProps={{ onRowClick: ({ row }) => setSelectedAsset(row) }}
                         title="资产列表"
+                        toolbar={
+                            <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-sm text-[var(--td-text-color-secondary)]">类型</span>
+                                <Select
+                                    onChange={(value) => setAssetKindFilter(String(value ?? ASSET_KIND_ALL))}
+                                    options={kindOptions}
+                                    style={{ width: 160 }}
+                                    value={kindFilter}
+                                />
+                                {assetSync.lastAssetId ? (
+                                    <Tag theme="success" variant="light">
+                                        最近入库 {assetSync.lastAssetId.slice(0, 8)}
+                                    </Tag>
+                                ) : null}
+                            </div>
+                        }
                     />
                 ) : (
                     <ConsoleTable

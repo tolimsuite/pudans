@@ -1,5 +1,6 @@
 package cn.tolim.pudans.core.creation.provider;
 
+import cn.tolim.pudans.core.ai.provider.dashscope.DashScopeLanguageHints;
 import com.alibaba.dashscope.aigc.imagegeneration.ImageGeneration;
 import com.alibaba.dashscope.aigc.imagegeneration.ImageGenerationMessage;
 import com.alibaba.dashscope.aigc.imagegeneration.ImageGenerationParam;
@@ -238,8 +239,9 @@ class SdkDashScopeMediaClient implements DashScopeMediaClient {
                 .sampleRate(SPEECH_SAMPLE_RATE)
                 .volume(request.volume())
                 .rate(request.rate() == null ? null : request.rate().floatValue());
-        if (StringUtils.hasText(request.language())) {
-            builder.parameter("language_hints", List.of(request.language().trim()));
+        var languageHint = DashScopeLanguageHints.normalize(request.language());
+        if (languageHint != null) {
+            builder.parameter("language_hints", List.of(languageHint));
         }
         if (StringUtils.hasText(request.instruction())) {
             builder.parameter("instruction", request.instruction().trim());

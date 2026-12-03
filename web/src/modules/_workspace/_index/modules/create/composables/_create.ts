@@ -10,6 +10,10 @@ const CREATE_SECTION_VALUES: readonly string[] = Object.values(CREATE_SECTIONS);
 
 export const CREATE_CATEGORY_QUERY_KEY = ["index", "creation", "categories"] as const;
 
+export const CREATE_PUBLIC_WORKS_QUERY_KEY = ["index", "creation", "public-works"] as const;
+
+export const CREATE_RESULT_ASSETS_QUERY_KEY = ["index", "assets", "creation-results"] as const;
+
 export const CREATE_MEDIA_FILTERS = [
     { key: "ALL", label: "全部" },
     { key: "VIDEO", label: "视频" },

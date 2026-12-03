@@ -1,6 +1,6 @@
 "use client";
 
-import { type MouseEvent, useRef, useState } from "react";
+import { type MouseEvent, useState } from "react";
 
 import Image from "next/image";
 import { useRouter } from "next/navigation";
@@ -10,7 +10,6 @@ import {
     DeleteIcon,
     DownloadIcon,
     Edit1Icon,
-    EllipsisIcon,
     FileExcelIcon,
     FileIcon,
     FilePdfIcon,
@@ -22,7 +21,7 @@ import {
     PlayCircleFilledIcon,
     SoundIcon,
 } from "tdesign-icons-react";
-import { Button, Checkbox, Dropdown, type DropdownOption, Loading, Tag } from "tdesign-react";
+import { Button, Card, Checkbox, Loading, Popconfirm, Space, Tag } from "tdesign-react";
 
 import { formatBytes, formatDateTime, formatElapsedTime } from "@/modules/_workspace/_console/composables/_format";
 import type { WorkspaceAsset } from "@/modules/_workspace/_index/composables/_workspace-assets";
@@ -44,6 +43,7 @@ import { AssetSourceBadge, AssetSourceIcon, assetSourceTone } from "./asset-sour
 type AssetCardProps = {
     asset: WorkspaceAsset;
     downloading?: boolean;
+    modelLabel?: string;
     onOpen?: (asset: WorkspaceAsset) => void;
     onDelete?: (asset: WorkspaceAsset) => void;
     onDownload?: (asset: WorkspaceAsset) => void;
@@ -53,23 +53,10 @@ type AssetCardProps = {
     selectionMode?: boolean;
 };
 
-const MEDIA_MENU_OPTIONS: DropdownOption[] = [
-    {
-        content: "重命名",
-        prefixIcon: <Edit1Icon />,
-        value: "rename",
-    },
-    {
-        content: "删除",
-        prefixIcon: <DeleteIcon />,
-        theme: "error",
-        value: "delete",
-    },
-];
-
 export function AssetCard({
     asset,
     downloading = false,
+    modelLabel,
     onDelete,
     onDownload,
     onOpen,
@@ -79,7 +66,6 @@ export function AssetCard({
     selectionMode = false,
 }: AssetCardProps) {
     const router = useRouter();
-    const menuGuard = useRef(0);
     const fileUrl = useWorkspaceAssetUrl(asset.storageFileId);
     const [failedUrl, setFailedUrl] = useState<string | null>(null);
     const signedUrl = fileUrl.data;
@@ -95,27 +81,25 @@ export function AssetCard({
     const size = asset.size !== undefined && asset.size > 0 ? formatBytes(asset.size) : null;
     const duration = asset.durationMs ? formatElapsedTime(asset.durationMs) : null;
     const coverUrl = assetMetadataText(asset, "previewUrl");
+    const resolvedModelLabel = isMedia ? modelLabel?.trim() || assetMetadataText(asset, "model") : null;
     const primaryImageUrl = coverUrl ?? (isImage ? (signedUrl ?? null) : null);
     const imageUrl = primaryImageUrl && failedUrl !== primaryImageUrl ? primaryImageUrl : null;
     const videoPreviewUrl = !primaryImageUrl && signedUrl && failedUrl !== signedUrl ? signedUrl : null;
     const interactive = Boolean(onOpen) && (isMedia || asset.kind !== "other");
-    const openPreview = () => {
-        onOpen?.(asset);
-    };
-    const previewAction = selectionMode ? onToggleSelect : interactive ? openPreview : undefined;
     const handleCardClick = (event: MouseEvent<HTMLElement>) => {
-        if (!interactive || selectionMode) {
-            return;
-        }
-        if (Date.now() < menuGuard.current || (event.target as HTMLElement).closest("a,button,input,label")) {
+        if ((event.target as HTMLElement).closest("a,button,input,label")) {
             return;
         }
 
-        openPreview();
-    };
-    // 关闭下拉后短暂屏蔽卡片打开，避免选项点击穿透到预览。
-    const guardCardOpen = (visible: boolean) => {
-        menuGuard.current = visible ? Number.MAX_SAFE_INTEGER : Date.now() + 500;
+        if (selectionMode) {
+            onToggleSelect?.();
+            return;
+        }
+        if (!interactive) {
+            return;
+        }
+
+        onOpen?.(asset);
     };
 
     const previewContent = (
@@ -164,182 +148,182 @@ export function AssetCard({
     );
 
     return (
-        <article
-            className={`${styles.assetCard} ${isMedia ? styles.assetMediaCard : styles.assetFileCard} ${
-                selected ? styles.assetCardSelected : ""
-            }`}
-            onClick={handleCardClick}
-        >
-            {isMedia ? (
-                previewAction ? (
-                    <Button
-                        aria-label={selectionMode ? `${selected ? "取消选择" : "选择"}${title}` : `预览${title}`}
-                        className={`${styles.assetPreview} ${styles.assetPreviewButton} ${
-                            isVideo ? styles.assetVideoPreview : ""
-                        }`}
-                        onClick={previewAction}
-                        type="button"
-                        variant="text"
-                    >
-                        {previewContent}
-                    </Button>
-                ) : (
-                    <div className={`${styles.assetPreview} ${isVideo ? styles.assetVideoPreview : ""}`}>
-                        {previewContent}
-                    </div>
-                )
-            ) : null}
-
-            {selectionMode ? (
-                <span className={styles.selectionControl}>
-                    <Checkbox aria-label={`选择${title}`} checked={selected} onChange={() => onToggleSelect?.()} />
-                </span>
-            ) : null}
-
-            {isMedia && !selectionMode && (onRename || onDelete) ? (
-                <span className={styles.assetCardMenu}>
-                    <Dropdown
-                        minColumnWidth={160}
-                        onClick={(option) => {
-                            if (option.value === "rename") {
-                                onRename?.(asset);
-                            }
-                            if (option.value === "delete") {
-                                onDelete?.(asset);
-                            }
-                        }}
-                        options={MEDIA_MENU_OPTIONS}
-                        popupProps={{ onVisibleChange: guardCardOpen }}
-                        placement="bottom-right"
-                        trigger="click"
-                    >
-                        <Button
-                            aria-label={`管理${title}`}
-                            icon={<EllipsisIcon />}
-                            shape="square"
-                            size="small"
-                            variant="text"
-                        />
-                    </Dropdown>
-                </span>
-            ) : null}
-
-            <div className={styles.assetBody}>
+        <div className={styles.assetCardShell} onClick={handleCardClick}>
+            <Card
+                bordered={false}
+                bodyClassName={styles.assetCardBody}
+                bodyStyle={{ padding: 0 }}
+                className={`${styles.assetCard} ${isMedia ? styles.assetMediaCard : styles.assetFileCard} ${
+                    selected ? styles.assetCardSelected : ""
+                }`}
+            >
                 {isMedia ? (
-                    <span className={styles.assetTitle} title={title}>
-                        {title}
-                    </span>
-                ) : (
-                    <div className={styles.fileHeading}>
-                        <span
-                            aria-hidden
-                            className={`${styles.fileGlyph} ${fileFormat ? fileGlyphTone(asset.kind, fileFormat) : ""}`}
-                        >
-                            {fileGlyphIcon(asset.kind, fileFormat)}
-                        </span>
-                        <span className={styles.fileHeadingCopy}>
-                            <span className={styles.assetTitle} title={title}>
-                                {title}
-                            </span>
-                            <span className={styles.fileKind}>{assetKindLabel(asset.kind)}</span>
-                        </span>
-                    </div>
-                )}
-
-                {asset.description?.trim() ? (
-                    <p className={styles.assetDescription}>{asset.description.trim()}</p>
-                ) : null}
-
-                <div className={styles.assetMeta}>
-                    <span className={`${styles.assetSourceMeta} ${assetSourceTone(asset.source)}`}>
-                        <AssetSourceIcon source={asset.source} />
-                        <span>{`${assetSourceVerb(asset.source)} ${formatDateTime(updatedAt)}`}</span>
-                    </span>
-                    {!isMedia && fileFormat ? (
-                        <span>
-                            {fileFormat}
-                            {size ? ` · ${size}` : null}
-                        </span>
-                    ) : size ? (
-                        <span>{size}</span>
-                    ) : null}
-                    {dimensions ? <span>{dimensions}</span> : null}
-                    {duration ? <span>{duration}</span> : null}
-                </div>
-
-                {tags.length > 0 ? (
-                    <div className={styles.tagList}>
-                        {tags.slice(0, 4).map((tag) => (
-                            <Tag key={tag} size="small" variant="light">
-                                {tag}
-                            </Tag>
-                        ))}
-                        {tags.length > 4 ? (
-                            <span className={styles.tagOverflow}>另有 {tags.length - 4} 个标签</span>
-                        ) : null}
-                    </div>
-                ) : null}
-
-                <div className={styles.assetActions}>
-                    {!isMedia && asset.kind !== "other" && onOpen ? (
+                    onOpen && !selectionMode ? (
                         <Button
-                            icon={fileActionIcon(asset.kind)}
+                            aria-label={`预览${title}`}
+                            className={`${styles.assetPreview} ${styles.assetPreviewButton} ${
+                                isVideo ? styles.assetVideoPreview : ""
+                            }`}
                             onClick={() => onOpen(asset)}
-                            size="small"
+                            type="button"
                             variant="text"
                         >
-                            {assetFileActionLabel(asset.kind)}
+                            {previewContent}
                         </Button>
+                    ) : (
+                        <div className={`${styles.assetPreview} ${isVideo ? styles.assetVideoPreview : ""}`}>
+                            {previewContent}
+                        </div>
+                    )
+                ) : null}
+
+                {selectionMode ? (
+                    <span className={styles.selectionControl}>
+                        <Checkbox aria-label={`选择${title}`} checked={selected} onChange={() => onToggleSelect?.()} />
+                    </span>
+                ) : null}
+
+                <div className={styles.assetBody}>
+                    {isMedia ? (
+                        <span className={styles.assetTitle} title={title}>
+                            {title}
+                        </span>
+                    ) : (
+                        <div className={styles.fileHeading}>
+                            <span
+                                aria-hidden
+                                className={`${styles.fileGlyph} ${
+                                    fileFormat ? fileGlyphTone(asset.kind, fileFormat) : ""
+                                }`}
+                            >
+                                {fileGlyphIcon(asset.kind, fileFormat)}
+                            </span>
+                            <span className={styles.fileHeadingCopy}>
+                                <span className={styles.assetTitle} title={title}>
+                                    {title}
+                                </span>
+                                <span className={styles.fileKind}>{assetKindLabel(asset.kind)}</span>
+                            </span>
+                        </div>
+                    )}
+
+                    {asset.description?.trim() ? (
+                        <p className={styles.assetDescription}>{asset.description.trim()}</p>
                     ) : null}
-                    {!isMedia && asset.kind === "other" && onDownload ? (
-                        <Button
-                            icon={<DownloadIcon />}
-                            loading={downloading}
-                            onClick={() => onDownload(asset)}
-                            size="small"
-                            variant="text"
-                        >
-                            下载文件
-                        </Button>
-                    ) : !isMedia && onDownload ? (
-                        <Button
-                            icon={<DownloadIcon />}
-                            loading={downloading}
-                            onClick={() => onDownload(asset)}
-                            size="small"
-                            variant="text"
-                        >
-                            下载
-                        </Button>
+
+                    <div className={styles.assetMeta}>
+                        <span className={`${styles.assetSourceMeta} ${assetSourceTone(asset.source)}`}>
+                            <AssetSourceIcon source={asset.source} />
+                            <span>{`${assetSourceVerb(asset.source)} ${formatDateTime(updatedAt)}`}</span>
+                        </span>
+                        {resolvedModelLabel ? (
+                            <span className={styles.assetModelMeta} title={resolvedModelLabel}>
+                                <span>模型</span>
+                                <span>{resolvedModelLabel}</span>
+                            </span>
+                        ) : null}
+                        {!isMedia && fileFormat ? (
+                            <span>
+                                {fileFormat}
+                                {size ? ` · ${size}` : null}
+                            </span>
+                        ) : size ? (
+                            <span>{size}</span>
+                        ) : null}
+                        {dimensions ? <span>{dimensions}</span> : null}
+                        {duration ? <span>{duration}</span> : null}
+                    </div>
+
+                    {tags.length > 0 ? (
+                        <div className={styles.tagList}>
+                            {tags.slice(0, 4).map((tag) => (
+                                <Tag key={tag} size="small" variant="light">
+                                    {tag}
+                                </Tag>
+                            ))}
+                            {tags.length > 4 ? (
+                                <span className={styles.tagOverflow}>另有 {tags.length - 4} 个标签</span>
+                            ) : null}
+                        </div>
                     ) : null}
-                    {generatedSource && asset.generationTaskId ? (
-                        <Button
-                            icon={<HistoryIcon />}
-                            onClick={() => router.push(indexGenerationHref(asset.generationTaskId ?? ""))}
-                            size="small"
-                            variant="text"
-                        >
-                            查看生成记录
-                        </Button>
-                    ) : !isMedia && asset.source === "upload" && onRename ? (
-                        <Button icon={<Edit1Icon />} onClick={() => onRename(asset)} size="small" variant="text">
-                            重命名
-                        </Button>
-                    ) : null}
-                    {!isMedia && onDelete ? (
-                        <Button
-                            icon={<DeleteIcon />}
-                            onClick={() => onDelete(asset)}
-                            size="small"
-                            theme="danger"
-                            variant="text"
-                        >
-                            删除
-                        </Button>
-                    ) : null}
+
+                    <Space breakLine className={styles.assetActions} size="small">
+                        {!isMedia && asset.kind !== "other" && onOpen ? (
+                            <Button
+                                icon={fileActionIcon(asset.kind)}
+                                onClick={() => onOpen(asset)}
+                                size="small"
+                                variant="text"
+                            >
+                                {assetFileActionLabel(asset.kind)}
+                            </Button>
+                        ) : null}
+                        {!isMedia && asset.kind === "other" && onDownload ? (
+                            <Button
+                                icon={<DownloadIcon />}
+                                loading={downloading}
+                                onClick={() => onDownload(asset)}
+                                size="small"
+                                variant="text"
+                            >
+                                下载文件
+                            </Button>
+                        ) : null}
+                        {!isMedia && asset.kind !== "other" && onDownload ? (
+                            <Button
+                                icon={<DownloadIcon />}
+                                loading={downloading}
+                                onClick={() => onDownload(asset)}
+                                size="small"
+                                variant="text"
+                            >
+                                下载
+                            </Button>
+                        ) : null}
+                        {isMedia && onDownload ? (
+                            <Button
+                                icon={<DownloadIcon />}
+                                loading={downloading}
+                                onClick={() => onDownload(asset)}
+                                size="small"
+                                variant="text"
+                            >
+                                下载原文件
+                            </Button>
+                        ) : null}
+                        {generatedSource && asset.generationTaskId ? (
+                            <Button
+                                icon={<HistoryIcon />}
+                                onClick={() => router.push(indexGenerationHref(asset.generationTaskId ?? ""))}
+                                size="small"
+                                variant="text"
+                            >
+                                查看生成记录
+                            </Button>
+                        ) : null}
+                        {onRename && (isMedia || asset.source === "upload") ? (
+                            <Button icon={<Edit1Icon />} onClick={() => onRename(asset)} size="small" variant="text">
+                                重命名
+                            </Button>
+                        ) : null}
+                        {onDelete ? (
+                            <Popconfirm
+                                cancelBtn="取消"
+                                confirmBtn={{ content: "删除", theme: "danger" }}
+                                content={`删除「${title}」后将无法恢复。`}
+                                onConfirm={() => onDelete(asset)}
+                                placement="top"
+                                theme="danger"
+                            >
+                                <Button icon={<DeleteIcon />} size="small" theme="danger" variant="text">
+                                    删除
+                                </Button>
+                            </Popconfirm>
+                        ) : null}
+                    </Space>
                 </div>
-            </div>
-        </article>
+            </Card>
+        </div>
     );
 }
 

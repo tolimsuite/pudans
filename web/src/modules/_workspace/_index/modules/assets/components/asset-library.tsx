@@ -6,25 +6,19 @@ import { useQueryClient } from "@tanstack/react-query";
 import { AddIcon, FolderIcon, SearchErrorIcon } from "tdesign-icons-react";
 import { Button } from "tdesign-react";
 
-import { confirmGlobalDialog } from "@/components/ui";
 import { useMessagePrompt } from "@/hooks/ui/use-message-prompt";
 import { useDebounce } from "@/hooks/utils/use-debounce";
 import { useDownload } from "@/hooks/utils/use-download";
 import { consoleErrorMessage } from "@/modules/_workspace/_console/composables/_errors";
-import { formatCount } from "@/modules/_workspace/_console/composables/_format";
-import {
-    type WorkspaceAsset,
-    getWorkspaceAssetDownloadUrl,
-    uploadWorkspaceAssets,
-} from "@/modules/_workspace/_index/composables/_workspace-assets";
+import { type WorkspaceAsset, uploadWorkspaceAssets } from "@/modules/_workspace/_index/composables/_workspace-assets";
 
 import {
     ASSET_LIBRARY_QUERY_ROOT,
     assetKindLabel,
     deleteWorkspaceAsset,
-    workspaceAssetKindCount,
+    fetchWorkspaceAssetFile,
 } from "../composables/_library-data";
-import { useWorkspaceAssetFacetsQuery, useWorkspaceAssetItemsQuery } from "../composables/_library-queries";
+import { useWorkspaceAssetItemsQuery } from "../composables/_library-queries";
 import styles from "../styles/assets-view.module.css";
 import { AssetCard } from "./asset-card";
 import { AssetUploadDialog } from "./asset-upload-dialog";
@@ -34,7 +28,7 @@ import { LibraryHeader } from "./library-header";
 import { LibraryInlineError, LibraryLoadingState, LibraryPagination } from "./library-state";
 import { type LibraryFilterOption, LibraryToolbar } from "./library-toolbar";
 
-const FILE_KINDS = ["audio", "document", "other"] as const;
+const FILE_KINDS = ["document", "other"] as const;
 
 type FileKind = (typeof FILE_KINDS)[number];
 type FileKindFilter = FileKind | "all";
@@ -54,12 +48,6 @@ export function AssetLibrary() {
     const [previewAsset, setPreviewAsset] = useState<WorkspaceAsset | null>(null);
     const [downloadingId, setDownloadingId] = useState<string | null>(null);
     const debouncedKeyword = useDebounce(keyword.trim(), 300);
-    const audioQuery = useWorkspaceAssetItemsQuery(
-        "audio",
-        "all",
-        debouncedKeyword,
-        kind === "all" || kind === "audio",
-    );
     const documentQuery = useWorkspaceAssetItemsQuery(
         "document",
         "all",
@@ -72,11 +60,9 @@ export function AssetLibrary() {
         debouncedKeyword,
         kind === "all" || kind === "other",
     );
-    const facetsQuery = useWorkspaceAssetFacetsQuery();
-    const queryByKind = { audio: audioQuery, document: documentQuery, other: otherQuery } as const;
-    const activeQueries = kind === "all" ? [audioQuery, documentQuery, otherQuery] : [queryByKind[kind]];
+    const queryByKind = { document: documentQuery, other: otherQuery } as const;
+    const activeQueries = kind === "all" ? [documentQuery, otherQuery] : [queryByKind[kind]];
     const items = sortAssets(activeQueries.flatMap((query) => query.data?.pages.flatMap((page) => page.items) ?? []));
-    const totalCount = workspaceAssetKindCount(facetsQuery.data, kind === "all" ? FILE_KINDS : [kind]);
     const filtered = kind !== "all" || debouncedKeyword.length > 0;
     const failedQuery = activeQueries.find((query) => query.isError);
     const errorMessage = failedQuery ? consoleErrorMessage(failedQuery.error, "文件资产加载失败，请稍后重试。") : null;
@@ -101,7 +87,6 @@ export function AssetLibrary() {
         try {
             await uploadWorkspaceAssets(files, { module: "assets", source: "upload" });
             await refreshAssets();
-            setKind("all");
             setKeyword("");
             prompt.success({ content: `已上传 ${files.length} 个文件。` });
             return true;
@@ -120,34 +105,13 @@ export function AssetLibrary() {
             prompt.error({ content: consoleErrorMessage(error, "删除失败，请稍后重试。") });
         }
     };
-    const confirmDeleteAsset = (asset: WorkspaceAsset) => {
-        confirmGlobalDialog({
-            confirmText: "删除",
-            content: `删除「${asset.name?.trim() || "未命名文件"}」后将无法恢复。`,
-            danger: true,
-            onConfirm: () => void deleteAsset(asset),
-            title: "删除文件",
-        });
-    };
     const downloadAsset = async (asset: WorkspaceAsset) => {
         const name = asset.name?.trim() || "未命名文件";
-
-        if (!asset.storageFileId) {
-            prompt.error({ content: "该文件没有关联存储文件，无法下载。" });
-            return;
-        }
 
         setDownloadingId(asset.id);
 
         try {
-            const url = await getWorkspaceAssetDownloadUrl(asset.storageFileId);
-            const response = await fetch(url);
-
-            if (!response.ok) {
-                throw new Error(`下载请求失败（${response.status}）`);
-            }
-
-            download(await response.blob(), name);
+            download(await fetchWorkspaceAssetFile(asset), name);
             prompt.success({ content: `已开始下载「${name}」。` });
         } catch (error) {
             prompt.error({ content: consoleErrorMessage(error, "下载失败，请稍后重试。") });
@@ -164,10 +128,9 @@ export function AssetLibrary() {
                         上传文件
                     </Button>
                 }
-                description="查看当前工作区的音频、文档与其他文件，可打开原文件或回到生成记录。"
+                description="查看当前工作区的文档与其他文件，可打开原文件或回到生成记录。"
                 icon={<FolderIcon size={20} />}
                 id="asset-library-title"
-                meta={totalCount === null ? undefined : `${formatCount(totalCount)} 项`}
                 title="文件资产"
                 tone="brand"
             />
@@ -204,7 +167,7 @@ export function AssetLibrary() {
                     description={
                         filtered
                             ? "当前文件类型或关键词下还没有文件，清空筛选后再看看。"
-                            : "上传、创作或对话中产生的音频、文档与其他文件会显示在这里。"
+                            : "上传、创作或对话中产生的文档与其他文件会显示在这里。"
                     }
                     icon={filtered ? <SearchErrorIcon size={28} /> : <FolderIcon size={30} />}
                     onAction={filtered ? resetFilters : undefined}
@@ -221,7 +184,7 @@ export function AssetLibrary() {
                                 asset={asset}
                                 downloading={downloadingId === asset.id}
                                 key={asset.id}
-                                onDelete={confirmDeleteAsset}
+                                onDelete={deleteAsset}
                                 onDownload={(target) => void downloadAsset(target)}
                                 onOpen={setPreviewAsset}
                             />

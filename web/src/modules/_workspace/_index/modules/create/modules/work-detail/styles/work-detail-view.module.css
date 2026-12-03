@@ -180,6 +180,73 @@
     font-size: 13px;
 }
 
+.generationResultStrip {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.generationResultCount {
+    color: var(--td-text-color-secondary);
+    font-size: 12px;
+}
+
+.generationResultThumbs {
+    display: flex;
+    min-width: 0;
+    gap: 10px;
+    overflow-x: auto;
+    padding-bottom: 2px;
+}
+
+.generationResultThumb {
+    position: relative;
+    width: 92px;
+    height: 92px;
+    flex: 0 0 auto;
+    overflow: hidden;
+    padding: 0;
+    border: 1px solid var(--td-component-stroke);
+    border-radius: 10px;
+    background: #0e1014;
+    cursor: pointer;
+}
+
+.generationResultThumb[data-active="true"] {
+    border-color: var(--td-brand-color);
+    box-shadow: 0 0 0 2px var(--td-brand-color-light);
+}
+
+.generationResultThumbMedia {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.generationResultThumbState {
+    display: grid;
+    width: 100%;
+    height: 100%;
+    place-items: center;
+    color: rgb(255 255 255 / 64%);
+}
+
+.generationResultThumbIndex {
+    position: absolute;
+    right: 6px;
+    bottom: 6px;
+    display: grid;
+    min-width: 20px;
+    height: 20px;
+    place-items: center;
+    padding: 0 5px;
+    border-radius: 10px;
+    color: #fff;
+    background: rgb(0 0 0 / 60%);
+    font-size: 11px;
+}
+
 .generationAudioStage {
     display: flex;
     width: 100%;

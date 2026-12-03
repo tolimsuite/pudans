@@ -7,6 +7,7 @@ import java.util.UUID;
 
 public record GenerationTaskSummary(
         UUID id,
+        UUID sessionId,
         String mediaType,
         String operation,
         UUID modelId,

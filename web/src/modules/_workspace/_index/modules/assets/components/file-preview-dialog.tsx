@@ -2,13 +2,16 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { DownloadIcon, FileIcon, SoundIcon } from "tdesign-icons-react";
+import { useRouter } from "next/navigation";
+
+import { DownloadIcon, FileIcon, HistoryIcon, SoundIcon } from "tdesign-icons-react";
 import { Button, Loading } from "tdesign-react";
 
 import { GlobalDialog } from "@/components/ui";
 import { useFileParser } from "@/hooks/utils/use-file-parser";
 import { formatBytes, formatDateTime } from "@/modules/_workspace/_console/composables/_format";
 import type { WorkspaceAsset } from "@/modules/_workspace/_index/composables/_workspace-assets";
+import { indexGenerationHref } from "@/routes/(_workspace)/(_index)/paths";
 
 import { useWorkspaceAssetUrl } from "../composables/_asset-url";
 import { assetFileFormat, assetKindLabel } from "../composables/_library-data";
@@ -18,7 +21,7 @@ type FilePreviewDialogProps = {
     asset: WorkspaceAsset;
     downloading?: boolean;
     onClose: () => void;
-    onDownload: (asset: WorkspaceAsset) => void;
+    onDownload?: (asset: WorkspaceAsset) => void;
 };
 
 type PreviewKind = "audio" | "docx" | "pdf" | "sheet" | "text" | "unsupported";
@@ -30,6 +33,7 @@ type SheetPreview = {
 };
 
 export function FilePreviewDialog({ asset, downloading = false, onClose, onDownload }: FilePreviewDialogProps) {
+    const router = useRouter();
     const fileUrl = useWorkspaceAssetUrl(asset.storageFileId);
     const { loading: parsing, renderDocx, parseSpreadsheet } = useFileParser();
     const docxRef = useRef<HTMLDivElement>(null);
@@ -135,9 +139,16 @@ export function FilePreviewDialog({ asset, downloading = false, onClose, onDownl
                     <FileIcon size={32} />
                     <strong>暂时无法预览这个文件</strong>
                     <span>{error}</span>
-                    <Button icon={<DownloadIcon />} onClick={() => onDownload(asset)} size="small" variant="outline">
-                        下载文件
-                    </Button>
+                    {onDownload ? (
+                        <Button
+                            icon={<DownloadIcon />}
+                            onClick={() => onDownload(asset)}
+                            size="small"
+                            variant="outline"
+                        >
+                            下载文件
+                        </Button>
+                    ) : null}
                 </div>
             );
         }
@@ -232,9 +243,11 @@ export function FilePreviewDialog({ asset, downloading = false, onClose, onDownl
                 <FileIcon size={32} />
                 <strong>当前格式暂不支持在线预览</strong>
                 <span>{format} 文件请下载后查看。</span>
-                <Button icon={<DownloadIcon />} onClick={() => onDownload(asset)} size="small" variant="outline">
-                    下载文件
-                </Button>
+                {onDownload ? (
+                    <Button icon={<DownloadIcon />} onClick={() => onDownload(asset)} size="small" variant="outline">
+                        下载文件
+                    </Button>
+                ) : null}
             </div>
         );
     };
@@ -247,9 +260,22 @@ export function FilePreviewDialog({ asset, downloading = false, onClose, onDownl
                         {format} · {formatBytes(asset.size)} · 上传于{" "}
                         {formatDateTime(asset.updatedAt ?? asset.createdAt)}
                     </span>
-                    <Button icon={<DownloadIcon />} loading={downloading} onClick={() => onDownload(asset)}>
-                        下载文件
-                    </Button>
+                    <div className={styles.filePreviewActions}>
+                        {asset.generationTaskId ? (
+                            <Button
+                                icon={<HistoryIcon />}
+                                onClick={() => router.push(indexGenerationHref(asset.generationTaskId ?? ""))}
+                                variant="text"
+                            >
+                                查看生成记录
+                            </Button>
+                        ) : null}
+                        {onDownload ? (
+                            <Button icon={<DownloadIcon />} loading={downloading} onClick={() => onDownload(asset)}>
+                                下载文件
+                            </Button>
+                        ) : null}
+                    </div>
                 </div>
             }
             onClose={onClose}

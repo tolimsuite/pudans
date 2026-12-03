@@ -107,7 +107,12 @@ class VoicesTest {
                     assertThat(item.sourceAssetId()).isNull();
                     assertThat(item.consentReference()).isNull();
                     assertThat(item.designPrompt()).isNull();
-                    assertThat(item.metadata()).isEmpty();
+                    assertThat(item.metadata())
+                            .containsEntry("language", "ja")
+                            .containsEntry("instruction", "温柔")
+                            .containsEntry("sampleText", "こんにちは、これは音声テストです。")
+                            .containsEntry("durationMs", 12000)
+                            .doesNotContainKeys("tone", "credential");
                 })
                 .verifyComplete();
     }
@@ -694,7 +699,13 @@ class VoicesTest {
                 UUID.randomUUID(),
                 "consent-1",
                 "calm narrator",
-                Map.of("tone", "warm"),
+                Map.of(
+                        "tone", "warm",
+                        "credential", "secret",
+                        "language", "ja",
+                        "instruction", "温柔",
+                        "sampleText", "こんにちは、これは音声テストです。",
+                        "durationMs", 12000),
                 NOW,
                 NOW,
                 NOW);

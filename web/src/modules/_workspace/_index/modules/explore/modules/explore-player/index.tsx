@@ -167,7 +167,9 @@ export function ExplorePlayerView({ name }: ExplorePlayerViewProps) {
     const ownWork = Boolean(sessionQuery.data?.username && work?.ownerId === sessionQuery.data.username);
     const kind = work ? resolveWorkKind(work, feedItem?.kind ?? undefined, playQuery.data?.downloadUrl) : undefined;
     const title = work?.title?.trim() || "未命名作品";
-    const authorName = feedItem?.authorName?.trim() || "创作者信息不可用";
+    const authorName = ownWork
+        ? sessionQuery.data?.username?.trim() || sessionQuery.data?.displayName?.trim() || "创作者信息不可用"
+        : feedItem?.authorName?.trim() || "创作者信息不可用";
     const description = work?.description?.trim() || "暂无作品简介。";
     const downloadUrl = playQuery.data?.downloadUrl;
 

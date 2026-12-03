@@ -16,24 +16,38 @@ import { DansPage } from "../components/page";
 import {
     type VoiceProfile,
     archiveManagedVoice,
+    archiveVoice,
     disableVoice,
     listAllVoices,
     listMyVoices,
     listPublicVoices,
     publishVoice,
 } from "../composables/_dans";
+import { DANS_VOICE_ALL_KEY, DANS_VOICE_MINE_KEY, DANS_VOICE_PUBLIC_KEY } from "../composables/_query-keys";
 import { VoiceCard } from "./components/voice-card";
 import { VoiceDetail } from "./components/voice-detail";
 import { VoiceDialog } from "./components/voice-dialog";
-import { voiceMetaText, voiceOwnerLabel, voicePreviewUrl, voiceProviderLabel } from "./composables/_voice-meta";
+import { voiceLanguageLabel } from "./composables/_voice-language";
+import {
+    voiceInstruction,
+    voiceMetaText,
+    voiceOwnerLabel,
+    voicePreviewUrl,
+    voiceProviderLabel,
+} from "./composables/_voice-meta";
 
-const TABS = [
+const MANAGE_TABS = [
     { label: "全部音色", value: "all" },
     { label: "我的音色", value: "mine" },
     { label: "公开音色", value: "public" },
 ] as const;
 
-type VoiceTab = (typeof TABS)[number]["value"];
+const USER_TABS = [
+    { label: "我的音色", value: "mine" },
+    { label: "公开音色", value: "public" },
+] as const;
+
+type VoiceTab = (typeof MANAGE_TABS)[number]["value"];
 type VoiceAction = "archive" | "disable" | "publish";
 
 const KIND_OPTIONS = [
@@ -52,8 +66,8 @@ const STATUS_OPTIONS = [
 ];
 
 // 音色库统一管理范围切换、筛选与试听状态，避免各视图重复维护。
-export function VoiceLibraryView() {
-    const [tab, setTab] = useState<VoiceTab>("all");
+export function VoiceLibraryView({ mode = "manage" }: { mode?: "manage" | "user" }) {
+    const [tab, setTab] = useState<VoiceTab>(mode === "user" ? "mine" : "all");
     const [keyword, setKeyword] = useState("");
     const [kind, setKind] = useState("all");
     const [status, setStatus] = useState("all");
@@ -70,24 +84,41 @@ export function VoiceLibraryView() {
         { permissions: sessionQuery.data?.uiPermissions },
         "creation-content:manage-voices",
     );
+    const username = sessionQuery.data?.username;
+    const canCreate = mode === "user" || canManage;
 
     const allQuery = useQuery({
+        enabled: mode === "manage",
         queryFn: () => listAllVoices(100),
-        queryKey: ["dans", "voices", "all"],
+        queryKey: DANS_VOICE_ALL_KEY,
     });
     const mineQuery = useQuery({
-        enabled: tab === "mine",
+        enabled: mode === "user" || tab === "mine",
         queryFn: () => listMyVoices(100),
-        queryKey: ["dans", "voices", "mine"],
+        queryKey: DANS_VOICE_MINE_KEY,
     });
     const publicQuery = useQuery({
-        enabled: tab === "public",
+        enabled: mode === "user" || tab === "public",
         queryFn: () => listPublicVoices(100),
-        queryKey: ["dans", "voices", "public"],
+        queryKey: DANS_VOICE_PUBLIC_KEY,
     });
     const activeQuery = tab === "mine" ? mineQuery : tab === "public" ? publicQuery : allQuery;
     const voices = useMemo(() => activeQuery.data?.items ?? [], [activeQuery.data?.items]);
     const allVoices = allQuery.data?.items ?? [];
+    // 用户模式合并本人与公开音色，不触碰管理员全量接口。
+    const userVoices = useMemo(() => {
+        const seen = new Set<string>();
+
+        return [...(mineQuery.data?.items ?? []), ...(publicQuery.data?.items ?? [])].filter((voice) => {
+            if (seen.has(voice.id)) {
+                return false;
+            }
+            seen.add(voice.id);
+
+            return true;
+        });
+    }, [mineQuery.data?.items, publicQuery.data?.items]);
+    const metricVoices = mode === "manage" ? allVoices : userVoices;
     const normalizedKeyword = keyword.trim().toLowerCase();
     const filteredVoices = useMemo(
         () =>
@@ -108,18 +139,33 @@ export function VoiceLibraryView() {
                     voiceOwnerLabel(voice.ownerId),
                     voice.provider,
                     voiceProviderLabel(voice.provider),
-                    voiceMetaText(voice, "style"),
+                    voiceInstruction(voice),
                     voiceMetaText(voice, "language"),
+                    voiceLanguageLabel(voiceMetaText(voice, "language")),
                 ].some((value) => value?.toLowerCase().includes(normalizedKeyword));
             }),
         [kind, normalizedKeyword, status, voices],
     );
     const detailVoice =
-        voices.find((voice) => voice.id === detailId) ?? allVoices.find((voice) => voice.id === detailId);
+        voices.find((voice) => voice.id === detailId) ??
+        allVoices.find((voice) => voice.id === detailId) ??
+        userVoices.find((voice) => voice.id === detailId);
     const hasFilters = Boolean(keyword) || kind !== "all" || status !== "all";
-    const activeCount = allVoices.filter((voice) => voice.status === "ACTIVE").length;
-    const publicCount = allVoices.filter((voice) => voice.status === "ACTIVE" && voice.visibility === "public").length;
-    const systemCount = allVoices.filter((voice) => voice.kind === "SYSTEM").length;
+    const myVoices = mineQuery.data?.items ?? [];
+    const publicVoices = publicQuery.data?.items ?? [];
+    const myActiveCount = myVoices.filter((voice) => voice.status === "ACTIVE").length;
+    const publicActiveCount = publicVoices.filter(
+        (voice) => voice.status === "ACTIVE" && voice.visibility === "public",
+    ).length;
+    const activeCount = metricVoices.filter((voice) => voice.status === "ACTIVE").length;
+    const publicCount = metricVoices.filter(
+        (voice) => voice.status === "ACTIVE" && voice.visibility === "public",
+    ).length;
+    const systemCount = metricVoices.filter((voice) => voice.kind === "SYSTEM").length;
+    const tabs = mode === "user" ? USER_TABS : MANAGE_TABS;
+    // 管理端可操作全部音色，用户端只允许操作本人创建的音色。
+    const canOperateVoice = (voice: VoiceProfile) =>
+        mode === "user" ? Boolean(username && voice.ownerId === username) : canManage;
     // 刷新只重取当前范围，避免切换标签时重复请求无关列表。
     const refresh = () => void activeQuery.refetch();
     // 清除筛选但不切换标签，保留用户当前的数据范围。
@@ -173,7 +219,11 @@ export function VoiceLibraryView() {
                 await disableVoice(voice.id);
                 prompt.success({ content: "音色已停用。" });
             } else {
-                await archiveManagedVoice(voice.id);
+                if (mode === "user") {
+                    await archiveVoice(voice.id);
+                } else {
+                    await archiveManagedVoice(voice.id);
+                }
                 prompt.success({ content: "音色已归档。" });
             }
             await invalidateVoices();
@@ -226,7 +276,7 @@ export function VoiceLibraryView() {
         <DansPage
             actions={
                 <div className="flex flex-wrap items-center justify-end gap-2">
-                    {canManage ? (
+                    {canCreate ? (
                         <Button icon={<AddIcon />} onClick={openCreate} theme="primary">
                             新建音色
                         </Button>
@@ -236,14 +286,28 @@ export function VoiceLibraryView() {
                     </Button>
                 </div>
             }
-            description="管理系统音色、克隆音色与设计音色，试听样本并控制公开范围与停用状态。"
+            breadcrumbParents={mode === "user" ? ["创作"] : undefined}
+            description={
+                mode === "user"
+                    ? "创建并管理自己的克隆音色与设计音色，浏览公开音色并试听。"
+                    : "管理系统音色、克隆音色与设计音色，试听样本并控制公开范围与停用状态。"
+            }
             icon={<SoundIcon size={22} />}
-            metrics={[
-                { label: "音色总数", value: String(allVoices.length) },
-                { label: "已启用", value: String(activeCount) },
-                { label: "公开音色", value: String(publicCount) },
-                { label: "系统音色", value: String(systemCount) },
-            ]}
+            metrics={
+                mode === "user"
+                    ? [
+                          { label: "我的音色", value: String(myVoices.length) },
+                          { label: "我的已启用", value: String(myActiveCount) },
+                          { label: "公开音色", value: String(publicActiveCount) },
+                          { label: "可见音色", value: String(userVoices.length) },
+                      ]
+                    : [
+                          { label: "音色总数", value: String(allVoices.length) },
+                          { label: "已启用", value: String(activeCount) },
+                          { label: "公开音色", value: String(publicCount) },
+                          { label: "系统音色", value: String(systemCount) },
+                      ]
+            }
             section="创作"
             title="音色库"
         >
@@ -252,7 +316,7 @@ export function VoiceLibraryView() {
                     <RadioGroup
                         className="w-fit"
                         onChange={(value) => setTab(String(value) as VoiceTab)}
-                        options={TABS.map((item) => ({ label: item.label, value: item.value }))}
+                        options={tabs.map((item) => ({ label: item.label, value: item.value }))}
                         theme="button"
                         value={tab}
                         variant="default-filled"
@@ -313,7 +377,7 @@ export function VoiceLibraryView() {
                     <Card bordered={false}>
                         <Empty
                             action={
-                                canManage ? (
+                                canCreate ? (
                                     <Button icon={<AddIcon />} onClick={openCreate} theme="primary">
                                         新建音色
                                     </Button>
@@ -343,15 +407,28 @@ export function VoiceLibraryView() {
                     <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-2 2xl:grid-cols-3">
                         {filteredVoices.map((voice) => (
                             <VoiceCard
-                                canManage={canManage}
+                                canArchive={canOperateVoice(voice)}
+                                canDisable={mode === "manage" && canManage}
+                                canEdit={canOperateVoice(voice)}
+                                canPublish={
+                                    mode === "manage" &&
+                                    canManage &&
+                                    voice.status === "ACTIVE" &&
+                                    voice.visibility !== "public"
+                                }
                                 key={voice.id}
-                                onArchive={canManage ? () => confirmAction(voice, "archive") : undefined}
-                                onDisable={canManage ? () => confirmAction(voice, "disable") : undefined}
-                                onEdit={canManage ? () => openEdit(voice) : undefined}
+                                onArchive={canOperateVoice(voice) ? () => confirmAction(voice, "archive") : undefined}
+                                onDisable={
+                                    mode === "manage" && canManage ? () => confirmAction(voice, "disable") : undefined
+                                }
+                                onEdit={canOperateVoice(voice) ? () => openEdit(voice) : undefined}
                                 onOpen={() => setDetailId(voice.id)}
                                 onPlay={() => void togglePreview(voice)}
                                 onPublish={
-                                    canManage && voice.status === "ACTIVE" && voice.visibility !== "public"
+                                    mode === "manage" &&
+                                    canManage &&
+                                    voice.status === "ACTIVE" &&
+                                    voice.visibility !== "public"
                                         ? () => void runAction(voice, "publish")
                                         : undefined
                                 }
@@ -367,13 +444,16 @@ export function VoiceLibraryView() {
 
             {detailVoice ? (
                 <VoiceDetail
-                    canManage={canManage}
-                    onArchive={() => confirmAction(detailVoice, "archive")}
+                    canArchive={canOperateVoice(detailVoice)}
+                    canEdit={canOperateVoice(detailVoice)}
+                    onArchive={canOperateVoice(detailVoice) ? () => confirmAction(detailVoice, "archive") : undefined}
                     onClose={closeDetail}
-                    onDisable={() => confirmAction(detailVoice, "disable")}
+                    onDisable={mode === "manage" && canManage ? () => confirmAction(detailVoice, "disable") : undefined}
                     onEdit={() => openEdit(detailVoice)}
                     onPlay={() => void togglePreview(detailVoice)}
-                    onPublish={() => void runAction(detailVoice, "publish")}
+                    onPublish={
+                        mode === "manage" && canManage ? () => void runAction(detailVoice, "publish") : undefined
+                    }
                     pending={pendingVoiceId === detailVoice.id}
                     playing={playingId === detailVoice.id}
                     voice={detailVoice}
@@ -382,6 +462,7 @@ export function VoiceLibraryView() {
 
             {dialogOpen ? (
                 <VoiceDialog
+                    mode={mode}
                     onClose={() => setDialogOpen(false)}
                     onSaved={() => void invalidateVoices()}
                     voice={editingVoice}

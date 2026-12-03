@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -22,6 +23,7 @@ import cn.tolim.pudans.contract.creation.dto.GenerationTaskStartRequest;
 import cn.tolim.pudans.contract.creation.dto.GenerationTaskSummary;
 import cn.tolim.pudans.contract.storage.StorageFile;
 import cn.tolim.pudans.contract.ai.AiQuotaReservation;
+import cn.tolim.pudans.core.ai.catalog.AiCapabilities;
 import cn.tolim.pudans.core.ai.quota.AiPricing;
 import cn.tolim.pudans.core.ai.quota.AiQuotas;
 import cn.tolim.pudans.core.creation.content.Voices;
@@ -92,6 +94,9 @@ class GenerationTasksTest {
     GenerationModelCatalog catalog;
 
     @Mock
+    AiCapabilities capabilities;
+
+    @Mock
     MediaGenerationGateways gateways;
 
     @Mock
@@ -135,6 +140,7 @@ class GenerationTasksTest {
                 store,
                 queue,
                 catalogs,
+                capabilities,
                 gateways,
                 events,
                 cancellations,
@@ -147,6 +153,24 @@ class GenerationTasksTest {
                 agentSessions,
                 agentRuns);
         tasks.setClock(Clock.fixed(NOW, ZoneOffset.UTC));
+        lenient().when(capabilities.isEnabled(anyString())).thenReturn(Mono.just(true));
+    }
+
+    @Test
+    void rejectsAQuoteWhenTheMediaCapabilityIsDisabled() {
+        when(catalogs.getIfAvailable()).thenReturn(catalog);
+        when(capabilities.isEnabled("image")).thenReturn(Mono.just(false));
+
+        StepVerifier.create(tasks.quote(ALICE, request()))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(409);
+                            assertThat(api.getCode()).isEqualTo("ai-capability-disabled");
+                        }))
+                .verify();
+
+        verify(catalog, never()).resolve(any(), any());
+        verify(pricing, never()).quoteMedia(any(), any(), any());
     }
 
     @Test
@@ -1617,6 +1641,141 @@ class GenerationTasksTest {
     }
 
     @Test
+    void mergesVoiceLanguageAndInstructionIntoSpeechSettings() {
+        var voiceId = UUID.randomUUID();
+        var raw = Map.<String, Object>of("rate", 1.0, "voiceId", voiceId.toString());
+        var normalized =
+                Map.<String, Object>of("format", "wav", "rate", 1.0, "voiceId", voiceId.toString());
+        var merged = Map.<String, Object>of(
+                "format",
+                "wav",
+                "instruction",
+                "用温柔的语气朗读",
+                "language",
+                "ja",
+                "rate",
+                1.0,
+                "voiceId",
+                voiceId.toString());
+        var created = task(
+                RESERVATION_TASK_ID,
+                "alice",
+                "workspace-a",
+                GenerationTask.Status.QUEUED,
+                false,
+                null,
+                GenerationTask.MediaType.AUDIO,
+                GenerationTask.Operation.SPEECH,
+                "こんにちは",
+                raw);
+        when(store.findByIdempotencyKey(anyString())).thenReturn(Mono.empty());
+        when(catalogs.getIfAvailable()).thenReturn(catalog);
+        when(catalog.resolve(eq(MODEL_ID), any()))
+                .thenReturn(Mono.just(speechProfile("qwen-audio-3.1-tts-plus")));
+        when(catalog.normalize(any(), eq(GenerationTask.MediaType.AUDIO), any()))
+                .thenAnswer(invocation -> {
+                    Map<String, Object> settings = invocation.getArgument(2);
+                    return settings.containsKey("language") || settings.containsKey("instruction")
+                            ? merged
+                            : normalized;
+                });
+        when(catalog.validate(
+                        any(),
+                        eq(GenerationTask.MediaType.AUDIO),
+                        eq(GenerationTask.Operation.SPEECH),
+                        any(),
+                        any(),
+                        anyList()))
+                .thenReturn(Mono.empty());
+        when(voices.requireUsableForSpeech(ALICE, voiceId))
+                .thenReturn(Mono.just(voice(
+                        voiceId,
+                        "cloned",
+                        "qwen",
+                        "qwen-audio-3.1-tts-plus",
+                        "provider-voice-a",
+                        Map.of("instruction", "用温柔的语气朗读", "language", "ja"))));
+        when(gateways.find("provider-a")).thenReturn(Optional.of(gateway));
+        when(pricing.quoteMedia(eq(MODEL_ID), any(), eq(NOW))).thenReturn(Mono.just(quote()));
+        when(quotas.reserve(eq(ALICE), anyCollection(), any()))
+                .thenReturn(Mono.just(reservation(RESERVATION_ID, created.id())));
+        when(store.insertIfAbsent(any()))
+                .thenAnswer(invocation -> Mono.just(new GenerationTaskStore.Insertion(
+                        invocation.getArgument(0, GenerationTask.class), true)));
+        when(events.publish(any(), eq(GenerationTaskEvents.TASK_QUEUED), any()))
+                .thenReturn(Mono.empty());
+        when(queue.enqueue(any(), anyString())).thenReturn(Mono.just("1-0"));
+
+        var inserted = ArgumentCaptor.forClass(GenerationTask.class);
+        StepVerifier.create(tasks.start(
+                        ALICE,
+                        request("audio", "speech", "こんにちは", raw),
+                        "request-1"))
+                .assertNext(result -> assertThat(result.created()).isTrue())
+                .verifyComplete();
+
+        verify(store).insertIfAbsent(inserted.capture());
+        assertThat(inserted.getValue().settings())
+                .containsEntry("language", "ja")
+                .containsEntry("instruction", "用温柔的语气朗读");
+    }
+
+    @Test
+    void keepsExplicitSpeechSettingsAheadOfVoiceMetadata() {
+        var voiceId = UUID.randomUUID();
+        var normalized = Map.<String, Object>of(
+                "instruction",
+                "用户指定",
+                "language",
+                "zh-CN",
+                "rate",
+                1.0,
+                "voiceId",
+                voiceId.toString());
+        when(catalogs.getIfAvailable()).thenReturn(catalog);
+        when(catalog.resolve(eq(MODEL_ID), any()))
+                .thenReturn(Mono.just(speechProfile("qwen-audio-3.1-tts-plus")));
+        when(catalog.normalize(any(), eq(GenerationTask.MediaType.AUDIO), any()))
+                .thenReturn(normalized);
+        when(catalog.validate(
+                        any(),
+                        eq(GenerationTask.MediaType.AUDIO),
+                        eq(GenerationTask.Operation.SPEECH),
+                        any(),
+                        any(),
+                        anyList()))
+                .thenReturn(Mono.empty());
+        when(voices.requireUsableForSpeech(ALICE, voiceId))
+                .thenReturn(Mono.just(voice(
+                        voiceId,
+                        "cloned",
+                        "qwen",
+                        "qwen-audio-3.1-tts-plus",
+                        "provider-voice-a",
+                        Map.of("instruction", "温柔", "language", "ja"))));
+        when(gateways.find("provider-a")).thenReturn(Optional.of(gateway));
+        when(pricing.quoteMedia(eq(MODEL_ID), any(), eq(NOW))).thenReturn(Mono.just(quote()));
+
+        var validated = ArgumentCaptor.forClass(Map.class);
+        StepVerifier.create(tasks.quote(
+                        ALICE,
+                        request("audio", "speech", "你好", normalized)))
+                .expectNextCount(1)
+                .verifyComplete();
+
+        verify(catalog).validate(
+                any(),
+                eq(GenerationTask.MediaType.AUDIO),
+                eq(GenerationTask.Operation.SPEECH),
+                any(),
+                validated.capture(),
+                anyList());
+        assertThat(validated.getValue())
+                .containsEntry("language", "zh-CN")
+                .containsEntry("instruction", "用户指定");
+    }
+
+    @Test
     void rejectsAVoiceRegisteredForAnotherSpeechModelBeforePricingOrReservation() {
         var voiceId = UUID.randomUUID();
         var normalized = Map.<String, Object>of("voiceId", voiceId.toString());
@@ -1731,7 +1890,9 @@ class GenerationTasksTest {
                         voiceId,
                         "cloned",
                         "qwen",
-                        "qwen-audio-3.1-tts-plus")));
+                        "qwen-audio-3.1-tts-plus",
+                        "provider-voice-a",
+                        Map.of("instruction", "温柔", "language", "ja"))));
 
         StepVerifier.create(tasks.quote(
                         ALICE,
@@ -2183,6 +2344,93 @@ class GenerationTasksTest {
     }
 
     @Test
+    void returnsStatusAcrossOwnerAndWorkspaceForAdministrativeInspection() {
+        var running = task(
+                UUID.randomUUID(),
+                "bob",
+                "workspace-b",
+                GenerationTask.Status.PROVIDER_RUNNING,
+                true,
+                "provider-task-1");
+        when(store.findById(running.id())).thenReturn(Mono.just(running));
+        when(store.listAttempts(running.id()))
+                .thenReturn(Flux.just(attempt(UUID.randomUUID(), GenerationTask.AttemptStatus.RUNNING)));
+
+        StepVerifier.create(tasks.statusAny(running.id()))
+                .assertNext(view -> {
+                    assertThat(view.task().id()).isEqualTo(running.id());
+                    assertThat(view.task().status()).isEqualTo(GenerationTask.Status.PROVIDER_RUNNING);
+                    assertThat(view.attempts()).hasSize(1);
+                })
+                .verifyComplete();
+    }
+
+    @Test
+    void refusesStatusForTaskInAnotherWorkspace() {
+        var running = task(
+                UUID.randomUUID(),
+                "bob",
+                "workspace-b",
+                GenerationTask.Status.PROVIDER_RUNNING,
+                true,
+                "provider-task-1");
+        when(store.findById(running.id())).thenReturn(Mono.just(running));
+
+        StepVerifier.create(tasks.status(ALICE, running.id()))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(404);
+                            assertThat(api.getCode()).isEqualTo("generation-task-not-found");
+                        }))
+                .verify();
+    }
+
+    @Test
+    void returnsResultAcrossOwnerAndWorkspaceForAdministrativeInspection() {
+        var succeeded = task(
+                UUID.randomUUID(),
+                "bob",
+                "workspace-b",
+                GenerationTask.Status.SUCCEEDED,
+                true,
+                "provider-task-1");
+        when(store.findById(succeeded.id())).thenReturn(Mono.just(succeeded));
+        when(fileRecords.list(any())).thenReturn(Mono.just(new ListResult<>(
+                List.of(storageFile(succeeded.id(), "file-1")))));
+
+        StepVerifier.create(tasks.resultAny(succeeded.id()))
+                .assertNext(result -> {
+                    assertThat(result.registrationState()).isEqualTo("registration-pending");
+                    assertThat(result.storageFiles())
+                            .extracting(GenerationTaskResultView.ArchivedResult::fileId)
+                            .containsExactly("file-1");
+                })
+                .verifyComplete();
+    }
+
+    @Test
+    void rejectsResultForAnyTaskThatHasNotSucceeded() {
+        var running = task(
+                UUID.randomUUID(),
+                "bob",
+                "workspace-b",
+                GenerationTask.Status.PROVIDER_RUNNING,
+                true,
+                "provider-task-1");
+        when(store.findById(running.id())).thenReturn(Mono.just(running));
+
+        StepVerifier.create(tasks.resultAny(running.id()))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(409);
+                            assertThat(api.getCode()).isEqualTo("generation-task-not-finished");
+                        }))
+                .verify();
+
+        verify(fileRecords, never()).list(any());
+    }
+
+    @Test
     void reportsArchivedFilesWithoutLogicalAssetsAsRegistrationPending() {
         var succeeded = task(
                 UUID.randomUUID(),
@@ -2377,6 +2625,55 @@ class GenerationTasksTest {
     }
 
     @Test
+    void resubmitsAFailedImageTaskWithoutAProviderTaskReference() {
+        var failed = task(
+                UUID.randomUUID(),
+                "alice",
+                "workspace-a",
+                GenerationTask.Status.FAILED,
+                true,
+                null);
+        var attempt = failedAttempt(failed.id(), "ai-provider-request-invalid");
+        var retryQueued = withReservation(
+                withStatus(failed, GenerationTask.Status.RETRY_QUEUED),
+                RETRY_RESERVATION_ID);
+        when(store.findById(failed.id())).thenReturn(Mono.just(failed));
+        when(store.countAttempts(failed.id())).thenReturn(Mono.just(1L));
+        when(catalogs.getIfAvailable()).thenReturn(catalog);
+        when(catalog.resolve(eq(MODEL_ID), any())).thenReturn(Mono.just(profile()));
+        when(gateways.find("provider-a")).thenReturn(Optional.of(gateway));
+        when(store.listAttempts(failed.id())).thenReturn(Flux.just(attempt));
+        when(catalog.validate(
+                        any(),
+                        eq(GenerationTask.MediaType.IMAGE),
+                        eq(GenerationTask.Operation.TEXT),
+                        any(),
+                        any(),
+                        anyList()))
+                .thenReturn(Mono.empty());
+        when(catalog.normalize(any(), eq(GenerationTask.MediaType.IMAGE), any()))
+                .thenReturn(failed.settings());
+        when(pricing.quoteMedia(eq(MODEL_ID), any(), eq(NOW)))
+                .thenReturn(Mono.just(quote()));
+        when(quotas.reserve(eq(ALICE), anyCollection(), any()))
+                .thenReturn(Mono.just(reservation(
+                        RETRY_RESERVATION_ID, failed.id())));
+        when(store.retry(failed.id(), false, null, RETRY_RESERVATION_ID, failed.settings()))
+                .thenReturn(Mono.just(retryQueued));
+        when(events.publish(eq(retryQueued), eq(GenerationTaskEvents.TASK_QUEUED), any()))
+                .thenReturn(Mono.empty());
+        when(queue.enqueue(retryQueued.id(), "retry")).thenReturn(Mono.just("2-0"));
+
+        StepVerifier.create(tasks.retry(ALICE, failed.id()))
+                .assertNext(result -> assertThat(result.status())
+                        .isEqualTo(GenerationTask.Status.RETRY_QUEUED))
+                .verifyComplete();
+
+        verify(gateway, never()).find(any());
+        verify(store).retry(failed.id(), false, null, RETRY_RESERVATION_ID, failed.settings());
+    }
+
+    @Test
     void resumesArchivingWhenProviderReportsSuccessOnRetry() {
         var attempt = attempt(UUID.randomUUID(), GenerationTask.AttemptStatus.RUNNING);
         var failed = task(
@@ -2498,6 +2795,89 @@ class GenerationTasksTest {
         assertThat(units.getValue())
                 .containsEntry("request", BigDecimal.ONE)
                 .containsEntry("tts_character", new BigDecimal("5"));
+    }
+
+    @Test
+    void mergesVoiceLanguageAndLegacyStyleWhenRetryingSpeech() {
+        var voiceId = UUID.randomUUID();
+        var raw = Map.<String, Object>of("rate", 1.0, "voiceId", voiceId.toString());
+        var normalized =
+                Map.<String, Object>of("format", "wav", "rate", 1.0, "voiceId", voiceId.toString());
+        var merged = Map.<String, Object>of(
+                "format",
+                "wav",
+                "instruction",
+                "用温柔的语气朗读",
+                "language",
+                "ja",
+                "rate",
+                1.0,
+                "voiceId",
+                voiceId.toString());
+        var failed = task(
+                UUID.randomUUID(),
+                "alice",
+                "workspace-a",
+                GenerationTask.Status.FAILED,
+                false,
+                null,
+                GenerationTask.MediaType.AUDIO,
+                GenerationTask.Operation.SPEECH,
+                "こんにちは",
+                raw);
+        var retryQueued = withReservation(
+                withStatus(failed, GenerationTask.Status.RETRY_QUEUED),
+                RETRY_RESERVATION_ID);
+        when(store.findById(failed.id())).thenReturn(Mono.just(failed));
+        when(store.countAttempts(failed.id())).thenReturn(Mono.just(0L));
+        when(catalogs.getIfAvailable()).thenReturn(catalog);
+        when(catalog.resolve(eq(MODEL_ID), any()))
+                .thenReturn(Mono.just(speechProfile("qwen-audio-3.1-tts-plus")));
+        when(catalog.normalize(any(), eq(GenerationTask.MediaType.AUDIO), any()))
+                .thenAnswer(invocation -> {
+                    Map<String, Object> settings = invocation.getArgument(2);
+                    return settings.containsKey("language") || settings.containsKey("instruction")
+                            ? merged
+                            : normalized;
+                });
+        when(catalog.validate(
+                        any(),
+                        eq(GenerationTask.MediaType.AUDIO),
+                        eq(GenerationTask.Operation.SPEECH),
+                        eq(failed.prompt()),
+                        any(),
+                        anyList()))
+                .thenReturn(Mono.empty());
+        when(voices.requireUsableForSpeech(ALICE, voiceId))
+                .thenReturn(Mono.just(voice(
+                        voiceId,
+                        "cloned",
+                        "qwen",
+                        "qwen-audio-3.1-tts-plus",
+                        "provider-voice-a",
+                        Map.of("style", "用温柔的语气朗读", "language", "ja"))));
+        when(gateways.find("provider-a")).thenReturn(Optional.of(gateway));
+        when(pricing.quoteMedia(eq(MODEL_ID), any(), eq(NOW))).thenReturn(Mono.just(quote()));
+        when(quotas.reserve(eq(ALICE), anyCollection(), any()))
+                .thenReturn(Mono.just(reservation(RETRY_RESERVATION_ID, failed.id())));
+        when(store.retry(
+                        eq(failed.id()), eq(false), isNull(), eq(RETRY_RESERVATION_ID), any()))
+                .thenReturn(Mono.just(retryQueued));
+        when(events.publish(eq(retryQueued), eq(GenerationTaskEvents.TASK_QUEUED), any()))
+                .thenReturn(Mono.empty());
+        when(queue.enqueue(retryQueued.id(), "retry")).thenReturn(Mono.just("2-0"));
+
+        StepVerifier.create(tasks.retry(ALICE, failed.id()))
+                .assertNext(result -> assertThat(result.status())
+                        .isEqualTo(GenerationTask.Status.RETRY_QUEUED))
+                .verifyComplete();
+
+        var settings = ArgumentCaptor.forClass(Map.class);
+        verify(store).retry(
+                eq(failed.id()), eq(false), isNull(), eq(RETRY_RESERVATION_ID), settings.capture());
+        assertThat(settings.getValue())
+                .containsEntry("language", "ja")
+                .containsEntry("instruction", "用温柔的语气朗读");
     }
 
     @Test
@@ -3322,6 +3702,16 @@ class GenerationTasksTest {
             String provider,
             String providerModelId,
             String providerVoiceId) {
+        return voice(id, kind, provider, providerModelId, providerVoiceId, Map.of());
+    }
+
+    private static VoiceProfile voice(
+            UUID id,
+            String kind,
+            String provider,
+            String providerModelId,
+            String providerVoiceId,
+            Map<String, Object> metadata) {
         return new VoiceProfile(
                 id,
                 "alice",
@@ -3336,7 +3726,7 @@ class GenerationTasksTest {
                 null,
                 null,
                 null,
-                Map.of(),
+                metadata,
                 NOW,
                 NOW,
                 NOW);
@@ -3465,6 +3855,22 @@ class GenerationTasksTest {
                 null,
                 NOW,
                 null);
+    }
+
+    private static GenerationTask.Attempt failedAttempt(UUID taskId, String errorCode) {
+        return new GenerationTask.Attempt(
+                UUID.randomUUID(),
+                taskId,
+                1,
+                UUID.randomUUID(),
+                MODEL_ID,
+                null,
+                null,
+                GenerationTask.AttemptStatus.FAILED,
+                errorCode,
+                "供应商拒绝了请求。",
+                NOW,
+                NOW);
     }
 
     private static GenerationTask withStatus(

@@ -10,6 +10,8 @@ import {
 import { useQuery } from "@tanstack/react-query";
 
 import { csrfHeaders } from "@/modules/_auth/composables/_auth-login";
+import { CREATION_CATALOG_QUERY_KEY } from "@/modules/_workspace/_console/modules/dans/composables/_query-keys";
+import { isActiveGenerationTaskStatus } from "@/modules/_workspace/_console/modules/dans/creation-tasks/composables/_task-status";
 
 import { uploadWorkspaceAssets } from "../../../composables/_workspace-assets";
 
@@ -30,20 +32,11 @@ const SUPPORTED_OPERATIONS = new Set([
     "speech",
 ]);
 
-export const CREATION_CATALOG_QUERY_KEY = ["index", "creation-catalog"] as const;
+export { CREATION_CATALOG_QUERY_KEY };
 export const CREATION_TASKS_QUERY_KEY = ["index", "creation", "generation-tasks"] as const;
 
-const ACTIVE_TASK_STATUSES = new Set([
-    "queued",
-    "dispatching",
-    "provider_running",
-    "downloading",
-    "archiving",
-    "retry_queued",
-]);
-
 export function isActiveGenerationTask(task: GenerationTaskSummary): boolean {
-    return ACTIVE_TASK_STATUSES.has(task.status ?? "");
+    return isActiveGenerationTaskStatus(task.status);
 }
 
 export type GenerationAspectRatio = {
@@ -79,12 +72,12 @@ export function resolveGenerationAspectRatio(
 export function useCreationTasks(limit = 24, enabled = true) {
     return useQuery({
         enabled,
-        queryFn: () => listMyGenerationTasks(limit),
+        queryFn: () => listGenerationTasks(limit),
         queryKey: [...CREATION_TASKS_QUERY_KEY, limit],
         refetchInterval: (query) => {
             const tasks = query.state.data ?? [];
 
-            return tasks.some((task) => ACTIVE_TASK_STATUSES.has(task.status ?? "")) ? 3000 : false;
+            return tasks.some((task) => isActiveGenerationTask(task)) ? 3000 : false;
         },
     });
 }
@@ -120,6 +113,7 @@ export type CreationGenerationRequest = {
     modelId: string;
     operation: string;
     prompt: string;
+    sessionId?: string;
     settings: Record<string, unknown>;
 };
 // 按操作模式并发取目录再合并，避免单次请求返回全部重数据。
@@ -141,6 +135,7 @@ function mergeMediaModes(catalogs: AiCreationCatalog[]): CreationMediaMode[] {
     const merged = new Map<
         string,
         {
+            defaultModelId?: string;
             id: string;
             label?: string;
             models: Map<string, CreationModel>;
@@ -156,6 +151,7 @@ function mergeMediaModes(catalogs: AiCreationCatalog[]): CreationMediaMode[] {
             }
 
             const entry = merged.get(mode.id) ?? {
+                defaultModelId: mode.defaultModelId,
                 id: mode.id,
                 label: mode.label,
                 models: new Map<string, CreationModel>(),
@@ -163,6 +159,7 @@ function mergeMediaModes(catalogs: AiCreationCatalog[]): CreationMediaMode[] {
                 parameterOptions: new Map<string, CreationCatalogItem>(),
             };
 
+            entry.defaultModelId ??= mode.defaultModelId;
             for (const model of mode.models ?? []) {
                 if (model.id) {
                     entry.models.set(model.id, model);
@@ -184,6 +181,7 @@ function mergeMediaModes(catalogs: AiCreationCatalog[]): CreationMediaMode[] {
     }
 
     return [...merged.values()].map((entry) => ({
+        defaultModelId: entry.defaultModelId,
         id: entry.id,
         label: entry.label,
         models: [...entry.models.values()],
@@ -192,13 +190,27 @@ function mergeMediaModes(catalogs: AiCreationCatalog[]): CreationMediaMode[] {
     }));
 }
 
-async function listMyGenerationTasks(limit = 8): Promise<GenerationTaskSummary[]> {
+export async function listGenerationTasks(limit = 8, sessionId?: string): Promise<GenerationTaskSummary[]> {
     const response = await axiosInstance.get<{ items?: GenerationTaskSummary[] }>(
         `${API_ROOT}/generationtasks/-/mine`,
-        { params: { limit } },
+        { params: sessionId ? { limit, sessionId } : { limit } },
     );
 
     return response.data.items ?? [];
+}
+
+// 会话历史按会话拉取生成任务，未终结任务保持轮询。
+export function useSessionGenerationTasks(sessionId: string | null) {
+    return useQuery({
+        enabled: Boolean(sessionId),
+        queryFn: () => listGenerationTasks(100, sessionId ?? undefined),
+        queryKey: [...CREATION_TASKS_QUERY_KEY, "session", sessionId],
+        refetchInterval: (query) => {
+            const tasks = query.state.data ?? [];
+
+            return tasks.some((task) => isActiveGenerationTask(task)) ? 2500 : false;
+        },
+    });
 }
 
 export async function getGenerationTaskResult(taskId: string): Promise<GenerationTaskResultView> {
@@ -227,6 +239,25 @@ export async function retryGenerationTask(taskId: string): Promise<GenerationTas
     ).data;
 }
 
+export type PublishGeneratedWorkInput = {
+    generationTaskId: string;
+    resultAssetId: string;
+    title?: string;
+    description?: string;
+    categoryKey?: string;
+    tags?: string[];
+};
+
+export type PublishedGeneratedWork = { id: string };
+
+export async function selfPublishGeneratedWork(input: PublishGeneratedWorkInput): Promise<PublishedGeneratedWork> {
+    const response = await axiosInstance.post<PublishedGeneratedWork>(`${API_ROOT}/works/-/self-publish`, input, {
+        headers: csrfHeaders(),
+    });
+
+    return response.data;
+}
+
 export function resolveCreationOperation(
     mode: AiCreationMediaMode | undefined,
     toolMode: string,
@@ -253,7 +284,8 @@ export function resolveCreationOperation(
     }
 
     const defaultOperation = mode.id === "image" ? (hasInput ? "edit" : "text") : hasInput ? "reference" : "text";
-    const operation = toolMode === "default" ? defaultOperation : toolMode;
+    const textWithInput = toolMode === "text" && hasInput;
+    const operation = toolMode === "default" || textWithInput ? defaultOperation : toolMode;
     if (modelSupportedModes?.length && !modelSupportedModes.includes(operation)) {
         return null;
     }
@@ -349,6 +381,7 @@ export async function startCreationGeneration(request: CreationGenerationRequest
             modelId: request.modelId,
             operation: request.operation,
             prompt: request.prompt,
+            sessionId: request.sessionId,
             settings: request.settings,
         },
         {

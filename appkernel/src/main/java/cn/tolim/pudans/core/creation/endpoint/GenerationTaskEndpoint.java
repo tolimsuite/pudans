@@ -16,11 +16,14 @@ import cn.tolim.pudans.core.creation.task.AiEventStreams;
 import cn.tolim.pudans.core.creation.task.GenerationTaskAudit;
 import cn.tolim.pudans.core.creation.task.GenerationTaskEvents;
 import cn.tolim.pudans.core.creation.task.GenerationTasks;
+import cn.tolim.pudans.core.rbac.BuiltinEntities;
 import cn.tolim.pudans.extension.contract.endpoint.CustomEndpoint;
 import cn.tolim.pudans.infra.exception.ApiException;
 import cn.tolim.pudans.infra.utils.ReactiveRequestIdentity;
+import cn.tolim.pudans.security.authorization.AuthorityUtils;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -183,11 +186,12 @@ public class GenerationTaskEndpoint implements CustomEndpoint {
 
     private Mono<ServerResponse> mine(ServerRequest request) {
         return Mono.defer(() -> {
+            var sessionId = sessionId(request);
             var before = before(request);
             var limit = limit(request);
             return identity
                     .resolve(request)
-                    .flatMap(owner -> tasks.mine(owner, before, limit))
+                    .flatMap(owner -> tasks.mine(owner, sessionId, before, limit))
                     .flatMap(page -> ServerResponse.ok().bodyValue(page));
         });
     }
@@ -203,7 +207,10 @@ public class GenerationTaskEndpoint implements CustomEndpoint {
             var taskId = uuidPath(request);
             return identity
                     .resolve(request)
-                    .flatMap(owner -> tasks.status(owner, taskId))
+                    .zipWith(identity.roles())
+                    .flatMap(access -> isPlatformAdmin(access.getT2())
+                            ? tasks.statusAny(taskId)
+                            : tasks.status(access.getT1(), taskId))
                     .flatMap(view -> ServerResponse.ok().bodyValue(view));
         });
     }
@@ -237,9 +244,18 @@ public class GenerationTaskEndpoint implements CustomEndpoint {
             var taskId = uuidPath(request);
             return identity
                     .resolve(request)
-                    .flatMap(owner -> tasks.result(owner, taskId))
+                    .zipWith(identity.roles())
+                    .flatMap(access -> isPlatformAdmin(access.getT2())
+                            ? tasks.resultAny(taskId)
+                            : tasks.result(access.getT1(), taskId))
                     .flatMap(view -> ServerResponse.ok().bodyValue(view));
         });
+    }
+
+    // 平台管理员可跨工作区查看任务详情。
+    private static boolean isPlatformAdmin(Collection<String> roles) {
+        return AuthorityUtils.containsSuperRole(roles)
+                || roles.contains(BuiltinEntities.SYSTEM_ADMIN_ROLE);
     }
 
     private Mono<ServerResponse> cancel(ServerRequest request) {
@@ -332,6 +348,21 @@ public class GenerationTaskEndpoint implements CustomEndpoint {
                     HttpStatus.BAD_REQUEST,
                     "generation-cursor-invalid",
                     "分页游标不是有效时间。");
+        }
+    }
+
+    private static UUID sessionId(ServerRequest request) {
+        var raw = request.queryParam("sessionId").orElse(null);
+        if (!StringUtils.hasText(raw)) {
+            return null;
+        }
+        try {
+            return UUID.fromString(raw.trim());
+        } catch (IllegalArgumentException error) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "generation-session-id-invalid",
+                    "会话标识不是有效 UUID。");
         }
     }
 

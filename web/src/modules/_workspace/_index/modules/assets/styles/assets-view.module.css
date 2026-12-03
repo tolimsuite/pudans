@@ -138,6 +138,12 @@
     transition: color 160ms ease;
 }
 
+.tabCount {
+    color: var(--td-text-color-placeholder);
+    font-size: 12px;
+    font-weight: 400;
+}
+
 .tabBar :global(.t-tabs__nav-item.t-is-active) .tabLabel svg {
     color: var(--td-brand-color);
 }
@@ -284,6 +290,24 @@
     transition: all 0.3s ease;
 }
 
+.assetCardShell {
+    position: relative;
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+}
+
+.assetCardShell > .assetCard {
+    flex: 1 1 auto;
+}
+
+.assetCardBody {
+    display: flex;
+    min-width: 0;
+    flex: 1 1 auto;
+    flex-direction: column;
+}
+
 .assetCard:hover {
     border-color: var(--td-brand-color-hover);
     box-shadow: var(--td-shadow-2);
@@ -344,39 +368,6 @@
     background: rgb(15 17 21 / 58%);
     backdrop-filter: blur(6px);
     cursor: pointer;
-}
-
-.assetCardMenu {
-    position: absolute;
-    z-index: 5;
-    top: 10px;
-    right: 10px;
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 0.2s ease;
-}
-
-.assetCard:hover .assetCardMenu,
-.assetCard:focus-within .assetCardMenu {
-    opacity: 1;
-    pointer-events: auto;
-}
-
-.assetCardMenu :global(.t-button) {
-    width: 26px;
-    min-width: 26px;
-    height: 26px;
-    padding: 0;
-    border: 0;
-    border-radius: 7px;
-    color: #fff;
-    background: rgb(15 17 21 / 58%);
-    backdrop-filter: blur(6px);
-}
-
-.assetCardMenu :global(.t-button:hover) {
-    color: #fff;
-    background: rgb(15 17 21 / 78%);
 }
 
 .assetFileCard {
@@ -510,6 +501,20 @@
     color: var(--asset-source-color);
 }
 
+.assetModelMeta {
+    display: inline-flex;
+    min-width: 0;
+    max-width: 100%;
+    align-items: center;
+    gap: 4px;
+}
+
+.assetModelMeta > span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 .tagList {
     display: flex;
     flex-wrap: wrap;
@@ -525,6 +530,7 @@
 
 .assetActions {
     display: flex;
+    width: 100%;
     min-width: 0;
     flex-wrap: wrap;
     align-items: center;
@@ -1037,6 +1043,7 @@
 
 .subjectActions {
     display: flex;
+    width: 100%;
     flex-wrap: wrap;
     align-items: center;
     gap: 7px;
@@ -1146,6 +1153,15 @@
     display: flex;
     justify-content: center;
     padding: 20px 0 4px;
+}
+
+.loadMoreStatus {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--td-text-color-placeholder);
+    font-size: 12px;
+    line-height: 20px;
 }
 
 .endState {
@@ -1315,6 +1331,14 @@ button.assetPreviewButton > :global(.t-button__text) {
 .mediaDialogHeading {
     display: flex;
     min-width: 0;
+    align-items: flex-start;
+    gap: 8px;
+}
+
+.mediaDialogHeadingMain {
+    display: flex;
+    min-width: 0;
+    flex: 1;
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
@@ -1401,9 +1425,29 @@ button.assetPreviewButton > :global(.t-button__text) {
 
 .mediaDialogActions {
     display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
+    width: 100%;
+    flex-direction: column;
+    gap: 8px;
     padding-top: 2px;
+}
+
+.mediaDialogActionRow {
+    display: flex;
+    width: 100%;
+    gap: 8px;
+}
+
+.mediaDialogActionRow > div {
+    min-width: 0;
+    flex: 1;
+}
+
+.mediaDialogActionRow button {
+    width: 100%;
+}
+
+.mediaDialogRecordLink {
+    margin-top: 8px;
 }
 
 .filePreview {
@@ -1599,6 +1643,12 @@ button.assetPreviewButton > :global(.t-button__text) {
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 12px 16px;
+}
+
+.filePreviewActions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
 }
 
 .filePreviewMeta {
@@ -2511,7 +2561,6 @@ button.assetPreviewButton > :global(.t-button__text) {
 }
 
 @media (hover: none) {
-    .assetCardMenu,
     .memoryCardMenu {
         opacity: 1;
         pointer-events: auto;

@@ -132,7 +132,7 @@ function SubmitWorkDialog({ activityName, onClose, onSubmitted }: SubmitWorkDial
     const creator = sessionQuery.data?.username?.trim() ?? "";
     const candidatesQuery = useQuery({
         enabled: Boolean(creator),
-        queryFn: () => listSubmissionCandidates(creator),
+        queryFn: () => listSubmissionCandidates(),
         queryKey: activityCandidateWorksQueryKey(creator),
         retry: false,
         staleTime: 60_000,
@@ -278,7 +278,6 @@ export function ActivityDetailView({ name }: ActivityDetailViewProps) {
     const [dialogOpen, setDialogOpen] = useState(false);
     const sessionQuery = useConsoleSession();
     const viewerName = sessionQuery.data?.username?.trim() ?? "";
-    const viewerDisplayName = sessionQuery.data?.displayName?.trim() ?? "";
     const activityQuery = useQuery({
         queryFn: () => getActivityView(name),
         queryKey: activityQueryKey(name),
@@ -464,7 +463,7 @@ export function ActivityDetailView({ name }: ActivityDetailViewProps) {
                                                         key={work.id ?? `activity-work-${index}`}
                                                         ownerLabel={
                                                             viewerName && work.ownerId === viewerName
-                                                                ? viewerDisplayName || "我的作品"
+                                                                ? viewerName
                                                                 : "创作者"
                                                         }
                                                         work={work}

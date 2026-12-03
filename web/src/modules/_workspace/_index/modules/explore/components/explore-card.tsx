@@ -1,20 +1,24 @@
 "use client";
 
+import { useState } from "react";
+
 import Image from "next/image";
 
 import {
     BrowseIcon,
     CloseCircleIcon,
     ErrorCircleIcon,
+    FolderIcon,
     HeartFilledIcon,
     HeartIcon,
     PlayCircleIcon,
     QueueIcon,
     RefreshIcon,
+    ShareIcon,
     StarFilledIcon,
     StarIcon,
 } from "tdesign-icons-react";
-import { Button, Loading, Tag } from "tdesign-react";
+import { Button, Loading, Progress, Tag } from "tdesign-react";
 
 import { formatCount, formatCountOrDash } from "@/modules/_workspace/_console/composables/_format";
 
@@ -39,13 +43,16 @@ type ExploreCardProps = {
     item: ExploreItem;
     liked?: boolean;
     onFavorite?: () => void;
+    onGoAssets?: () => void;
     onLike?: () => void;
     onOpen?: (item: ExploreItem, trigger: HTMLButtonElement) => void;
     onRetry?: () => void;
+    onShare?: () => void;
     priority?: boolean;
     progress?: number;
     queuePosition?: number;
     retrying?: boolean;
+    sharing?: boolean;
     status?: ExploreCardStatus;
 };
 
@@ -73,6 +80,8 @@ const COVER_CLASSES: Record<ExploreCardStatus, string> = {
     queued: styles.coverQueued,
 };
 
+const VIDEO_COVER_SEEK_SECONDS = 0.1;
+
 export function ExploreCard({
     coverAspectRatio,
     errorMessage,
@@ -81,18 +90,23 @@ export function ExploreCard({
     item,
     liked = false,
     onFavorite,
+    onGoAssets,
     onLike,
     onOpen,
     onRetry,
+    onShare,
     priority = false,
     progress,
     queuePosition,
     retrying = false,
+    sharing = false,
     status,
 }: ExploreCardProps) {
     // 卡片以独立按钮承载详情入口，重试操作保持为按钮避免嵌套
     const title = exploreItemTitle(item);
     const coverUrl = exploreItemCoverUrl(item);
+    const videoPreviewUrl = !coverUrl && item.kind === "video" ? item.playbackUrl?.trim() || undefined : undefined;
+    const [videoReady, setVideoReady] = useState(false);
     const duration = formatExploreMediaDuration(item.durationMs);
     const authorName = item.authorName?.trim() || "创作者信息不可用";
     const kindLabel = exploreKindLabel(item.kind);
@@ -113,9 +127,7 @@ export function ExploreCard({
         resolvedStatus === "completed"
             ? "✓ 生成完成"
             : resolvedStatus === "generating"
-              ? progress
-                  ? `生成 ${progress}%`
-                  : "生成中"
+              ? "生成中"
               : resolvedStatus === "queued"
                 ? "排队中"
                 : resolvedStatus === "failed"
@@ -144,7 +156,30 @@ export function ExploreCard({
                 className={`${styles.cover} ${resolvedStatus ? COVER_CLASSES[resolvedStatus] : ""}`}
                 style={{ aspectRatio: coverAspectRatio }}
             >
-                {coverUrl ? (
+                {videoPreviewUrl ? (
+                    <>
+                        <video
+                            aria-hidden
+                            className={`${styles.coverVideo} ${videoReady ? "" : styles.coverVideoLoading}`}
+                            muted
+                            onLoadedData={() => setVideoReady(true)}
+                            onLoadedMetadata={(event) => {
+                                const element = event.currentTarget;
+                                const duration = Number.isFinite(element.duration) ? element.duration : 0;
+
+                                element.currentTime = Math.min(VIDEO_COVER_SEEK_SECONDS, duration);
+                            }}
+                            playsInline
+                            preload="auto"
+                            src={`${videoPreviewUrl}#t=${VIDEO_COVER_SEEK_SECONDS}`}
+                        />
+                        {videoReady ? null : (
+                            <span aria-hidden className={styles.coverFallback}>
+                                <ExploreKindIcon kind="video" size={34} />
+                            </span>
+                        )}
+                    </>
+                ) : coverUrl ? (
                     <Image
                         alt={title}
                         className={styles.coverImage}
@@ -194,6 +229,43 @@ export function ExploreCard({
                         {modelLabel}
                     </span>
                 ) : null}
+                {resolvedStatus === "completed" && (onGoAssets || onShare) ? (
+                    <span className={styles.cardOverlayActions}>
+                        {onGoAssets ? (
+                            <Button
+                                className={styles.cardOverlayAction}
+                                icon={<FolderIcon size={14} />}
+                                onClick={(event) => {
+                                    event.preventDefault();
+                                    event.stopPropagation();
+                                    onGoAssets();
+                                }}
+                                size="small"
+                                type="button"
+                                variant="text"
+                            >
+                                去资产
+                            </Button>
+                        ) : null}
+                        {onShare ? (
+                            <Button
+                                className={styles.cardOverlayAction}
+                                icon={<ShareIcon size={14} />}
+                                loading={sharing}
+                                onClick={(event) => {
+                                    event.preventDefault();
+                                    event.stopPropagation();
+                                    onShare();
+                                }}
+                                size="small"
+                                type="button"
+                                variant="text"
+                            >
+                                分享
+                            </Button>
+                        ) : null}
+                    </span>
+                ) : null}
                 {resolvedStatus === "generating" ? <span aria-hidden className={styles.coverShimmer} /> : null}
                 {resolvedStatus === "generating" ? (
                     <span aria-label="任务生成中" className={styles.coverState} role="status">
@@ -227,6 +299,11 @@ export function ExploreCard({
                         {title}
                     </span>
                 </div>
+                {resolvedStatus === "generating" && progress != null ? (
+                    <span className={styles.cardProgress}>
+                        <Progress label={false} percentage={progress} size="small" strokeWidth={4} theme="line" />
+                    </span>
+                ) : null}
                 {item.prompt ? <span className={styles.cardPrompt}>{item.prompt}</span> : null}
                 <span className={styles.cardFooter}>
                     <span className={styles.cardAuthor}>
@@ -298,7 +375,7 @@ export function ExploreCard({
                             theme="primary"
                             variant="outline"
                         >
-                            重新生成
+                            一键重试
                         </Button>
                     </span>
                 ) : null}

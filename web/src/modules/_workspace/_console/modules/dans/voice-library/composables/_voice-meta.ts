@@ -68,6 +68,11 @@ export function voiceMetaNumber(voice: VoiceProfile | undefined, key: string): n
     return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
+// 声音指令优先读取新字段，旧音色回退风格描述。
+export function voiceInstruction(voice: VoiceProfile | undefined): string | undefined {
+    return voiceMetaText(voice, "instruction") ?? voiceMetaText(voice, "style");
+}
+
 // 归档音色禁止试听，且仅接受受控协议地址，避免不可信音频源。
 export function voicePreviewUrl(voice: VoiceProfile): string | undefined {
     if (voice.status === "ARCHIVED") {

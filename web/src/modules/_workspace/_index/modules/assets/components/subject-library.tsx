@@ -8,15 +8,17 @@ import { Button } from "tdesign-react";
 
 import { confirmGlobalDialog } from "@/components/ui";
 import { useMessagePrompt } from "@/hooks/ui/use-message-prompt";
+import { useDownload } from "@/hooks/utils/use-download";
 import { consoleErrorMessage } from "@/modules/_workspace/_console/composables/_errors";
 import { formatCount } from "@/modules/_workspace/_console/composables/_format";
 
 import {
     ASSET_LIBRARY_QUERY_ROOT,
     type WorkspaceSubject,
+    archiveWorkspaceSubject,
     createWorkspaceSubject,
-    deleteWorkspaceSubject,
     subjectKindLabel,
+    subjectReferenceImages,
     updateWorkspaceSubject,
 } from "../composables/_library-data";
 import { useWorkspaceSubjectsQuery } from "../composables/_library-queries";
@@ -40,11 +42,13 @@ const SUBJECT_KIND_OPTIONS: readonly LibraryFilterOption[] = [
 
 export function SubjectLibrary() {
     const prompt = useMessagePrompt();
+    const { download } = useDownload();
     const queryClient = useQueryClient();
     const [kind, setKind] = useState<SubjectKindFilter>("all");
     const [keyword, setKeyword] = useState("");
     const [createOpen, setCreateOpen] = useState(false);
     const [editingSubject, setEditingSubject] = useState<WorkspaceSubject | null>(null);
+    const [downloadingSubjectId, setDownloadingSubjectId] = useState<string | null>(null);
     const subjectsQuery = useWorkspaceSubjectsQuery();
     const subjects = subjectsQuery.data?.pages.flatMap((page) => page.items) ?? [];
     const needle = keyword.trim().toLowerCase();
@@ -114,25 +118,25 @@ export function SubjectLibrary() {
             return false;
         }
     };
-    const deleteSubject = async (subject: WorkspaceSubject) => {
+    const archiveSubject = async (subject: WorkspaceSubject) => {
         try {
-            await deleteWorkspaceSubject(subject.id);
+            await archiveWorkspaceSubject(subject.id);
             await refreshSubjects();
             if (editingSubject?.id === subject.id) {
                 setEditingSubject(null);
             }
-            prompt.success({ content: "主体已删除。" });
+            prompt.success({ content: "主体已归档。" });
         } catch (error) {
-            prompt.error({ content: consoleErrorMessage(error, "删除主体失败，请稍后重试。") });
+            prompt.error({ content: consoleErrorMessage(error, "归档主体失败，请稍后重试。") });
         }
     };
-    const confirmDeleteSubject = (subject: WorkspaceSubject) => {
+    const confirmArchiveSubject = (subject: WorkspaceSubject) => {
         confirmGlobalDialog({
-            confirmText: "删除",
-            content: `删除「${subject.name?.trim() || "未命名主体"}」后将无法恢复。`,
+            confirmText: "归档",
+            content: `归档「${subject.name?.trim() || "未命名主体"}」后将从主体列表中隐藏，已有引用仍保留。`,
             danger: true,
-            onConfirm: () => void deleteSubject(subject),
-            title: "删除主体",
+            onConfirm: () => void archiveSubject(subject),
+            title: "归档主体",
         });
     };
     const quoteSubject = async (subject: WorkspaceSubject) => {
@@ -143,6 +147,41 @@ export function SubjectLibrary() {
             prompt.success({ content: `已复制 @${title}，可在 DANS 中使用` });
         } catch {
             prompt.error({ content: "复制主体引用失败，请重试。" });
+        }
+    };
+    const downloadSubjectImages = async (subject: WorkspaceSubject) => {
+        const title = subject.name?.trim() || "未命名主体";
+        const images = subjectReferenceImages(subject);
+
+        if (images.length === 0) {
+            prompt.warning({ content: `「${title}」没有可下载的参考图。` });
+            return;
+        }
+
+        setDownloadingSubjectId(subject.id);
+        try {
+            const files = await Promise.all(
+                images.map(async (image, index) => {
+                    const response = await fetch(image);
+
+                    if (!response.ok) {
+                        throw new Error(`参考图 ${index + 1} 读取失败（${response.status}）`);
+                    }
+
+                    const blob = await response.blob();
+
+                    return { blob, extension: imageExtension(blob.type) };
+                }),
+            );
+
+            files.forEach((file, index) =>
+                download(file.blob, `${safeFileName(title)}-参考图-${index + 1}.${file.extension}`),
+            );
+            prompt.success({ content: `已开始下载「${title}」的 ${files.length} 张参考图。` });
+        } catch (error) {
+            prompt.error({ content: consoleErrorMessage(error, "参考图下载失败，请稍后重试。") });
+        } finally {
+            setDownloadingSubjectId(null);
         }
     };
 
@@ -217,7 +256,7 @@ export function SubjectLibrary() {
                             retrying={subjectsQuery.isFetching}
                         />
                     ) : null}
-                    <p className={styles.listHint}>筛选与搜索只作用于已加载的主体，加载更多后可覆盖更多记录。</p>
+                    <p className={styles.listHint}>筛选与搜索只作用于已加载的主体，继续向下滚动可加载更多记录。</p>
                     {matchedSubjects.length === 0 ? (
                         <>
                             <LibraryEmptyState
@@ -240,8 +279,10 @@ export function SubjectLibrary() {
                             <div className={styles.subjectGrid}>
                                 {matchedSubjects.map((subject) => (
                                     <SubjectCard
+                                        downloading={downloadingSubjectId === subject.id}
                                         key={subject.id}
-                                        onDelete={confirmDeleteSubject}
+                                  onArchive={confirmArchiveSubject}
+                                        onDownload={(item) => void downloadSubjectImages(item)}
                                         onEdit={setEditingSubject}
                                         onQuote={(item) => void quoteSubject(item)}
                                         subject={subject}
@@ -290,6 +331,24 @@ function subjectMatches(subject: WorkspaceSubject, keyword: string): boolean {
     return [subject.name, subject.description, ...(subject.tags ?? [])].some((value) =>
         value ? value.toLowerCase().includes(keyword) : false,
     );
+}
+
+function imageExtension(contentType: string): string {
+    const type = contentType.split(";")[0]?.trim().toLowerCase();
+    const extensions: Record<string, string> = {
+        "image/avif": "avif",
+        "image/gif": "gif",
+        "image/jpeg": "jpg",
+        "image/png": "png",
+        "image/svg+xml": "svg",
+        "image/webp": "webp",
+    };
+
+    return (type ? extensions[type] : undefined) ?? "png";
+}
+
+function safeFileName(name: string): string {
+    return name.replace(/[\\/:*?"<>|]/g, "-").trim() || "主体";
 }
 
 async function copyText(text: string): Promise<void> {
