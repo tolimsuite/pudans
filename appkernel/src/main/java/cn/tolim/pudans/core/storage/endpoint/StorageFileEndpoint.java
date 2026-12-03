@@ -5,14 +5,21 @@ import static org.springdoc.core.fn.builders.apiresponse.Builder.responseBuilder
 import lombok.RequiredArgsConstructor;
 import org.springdoc.webflux.core.fn.SpringdocRouteBuilder;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.ReactiveSecurityContextHolder;
+import org.springframework.security.core.context.SecurityContext;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.server.RouterFunction;
 import org.springframework.web.reactive.function.server.ServerRequest;
 import org.springframework.web.reactive.function.server.ServerResponse;
 import cn.tolim.pudans.extension.contract.endpoint.CustomEndpoint;
 import cn.tolim.pudans.contract.storage.StorageFile;
+import cn.tolim.pudans.core.rbac.BuiltinEntities;
 import cn.tolim.pudans.core.storage.StorageTransfer;
 import cn.tolim.pudans.core.storage.download.DownloadUrl;
+import cn.tolim.pudans.infra.exception.ApiException;
+import cn.tolim.pudans.security.authorization.AuthorityUtils;
 import reactor.core.publisher.Mono;
 
 @Component
@@ -68,8 +75,32 @@ public class StorageFileEndpoint implements CustomEndpoint {
 
     // 生成文件的短期下载地址。
     private Mono<ServerResponse> downloadUrl(ServerRequest request) {
-        return storageTransfer
-                .downloadUrl(request.pathVariable("name"), null)
+        var name = request.pathVariable("name");
+        return currentAuthentication()
+                .flatMap(authentication -> storageTransfer
+                        .getFile(name)
+                        .switchIfEmpty(Mono.error(new ApiException(
+                                HttpStatus.NOT_FOUND, "storage-file-not-found", "存储文件不存在。")))
+                        .flatMap(file -> canAccess(file, authentication)
+                                ? storageTransfer.downloadUrl(name, null)
+                                : Mono.error(new ApiException(
+                                        HttpStatus.FORBIDDEN, "storage-file-forbidden", "无权访问该文件。"))))
                 .flatMap(url -> ServerResponse.ok().bodyValue(url));
+    }
+
+    private static Mono<Authentication> currentAuthentication() {
+        return ReactiveSecurityContextHolder.getContext()
+                .mapNotNull(SecurityContext::getAuthentication)
+                .filter(Authentication::isAuthenticated)
+                .filter(authentication -> !(authentication instanceof AnonymousAuthenticationToken))
+                .switchIfEmpty(Mono.error(new ApiException(
+                        HttpStatus.UNAUTHORIZED, "storage-owner-required", "需要身份认证。")));
+    }
+
+    private static boolean canAccess(StorageFile file, Authentication authentication) {
+        var roles = AuthorityUtils.authoritiesToRoles(authentication.getAuthorities());
+        return authentication.getName().equals(file.getSpec().getOwner())
+                || roles.contains(AuthorityUtils.SUPER_ROLE_NAME)
+                || roles.contains(BuiltinEntities.SYSTEM_ADMIN_ROLE);
     }
 }

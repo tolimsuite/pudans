@@ -45,6 +45,14 @@ public class UiPermissions {
                 .flatMap(permissions -> permissionDirectory.hasCapability(permissions, capability));
     }
 
+    // 仅超级角色视为管理员，无角色用户按普通用户处理。
+    public Mono<Boolean> isAdministrator(String username) {
+        return userRoles
+                .list(username)
+                .collectList()
+                .map(roleNames -> AuthorityUtils.containsSuperRole(Set.copyOf(roleNames)));
+    }
+
     // 控制台访问规则：超级角色始终可访问，否则所有已分配角色都必须带有禁用注解。
     public Mono<Boolean> isConsoleAccessDisallowed(String username) {
         return userRoles

@@ -133,4 +133,19 @@ class LoginPublicEndpointTest {
                             .isEqualTo(ApiGroups.API_PREFIX + "/oauth2/authorization/feishu");
                 });
     }
+
+    @Test
+    void returnsAnonymousSessionWithUserRole() {
+        webTestClient
+                .get()
+                .uri("/login/session")
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBody(LoginPublicEndpoint.SessionView.class)
+                .value(session -> {
+                    assertThat(session.authenticated()).isFalse();
+                    assertThat(session.role()).isEqualTo("user");
+                });
+    }
 }

@@ -106,6 +106,7 @@ public class LoginPublicEndpoint implements CustomEndpoint {
                         found.getSpec().getDisplayName(),
                         found.getSpec().getAvatar(),
                         securityProperties.getPostLoginUrl(),
+                        "user",
                         false,
                         List.of()))
                 .defaultIfEmpty(new SessionView(
@@ -114,18 +115,21 @@ public class LoginPublicEndpoint implements CustomEndpoint {
                         username,
                         null,
                         securityProperties.getPostLoginUrl(),
+                        "user",
                         false,
                         List.of()));
         return Mono.zip(
                         user,
                         uiPermissionService.uiPermissionsOf(username).defaultIfEmpty(List.of()),
-                        uiPermissionService.isConsoleAccessDisallowed(username).defaultIfEmpty(false))
+                        uiPermissionService.isConsoleAccessDisallowed(username).defaultIfEmpty(false),
+                        uiPermissionService.isAdministrator(username).defaultIfEmpty(false))
                 .map(tuple -> new SessionView(
                         true,
                         tuple.getT1().username(),
                         tuple.getT1().displayName(),
                         tuple.getT1().avatar(),
                         securityProperties.getPostLoginUrl(),
+                        tuple.getT4() ? "admin" : "user",
                         tuple.getT3(),
                         tuple.getT2()));
     }
@@ -252,11 +256,12 @@ public class LoginPublicEndpoint implements CustomEndpoint {
             String displayName,
             String avatar,
             String redirectUrl,
+            String role,
             boolean consoleAccessDisallowed,
             List<String> uiPermissions) {
         // 未登录时返回仅含跳转地址的匿名视图。
         static SessionView anonymous(String redirectUrl) {
-            return new SessionView(false, null, null, null, redirectUrl, false, List.of());
+            return new SessionView(false, null, null, null, redirectUrl, "user", false, List.of());
         }
     }
 

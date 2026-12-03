@@ -20,6 +20,7 @@ export interface SessionView {
     'consoleAccessDisallowed'?: boolean;
     'displayName'?: string;
     'redirectUrl'?: string;
+    'role'?: string;
     'uiPermissions'?: Array<string>;
     'username'?: string;
 }
