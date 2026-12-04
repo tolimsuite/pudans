@@ -33,9 +33,10 @@ import {
     updateVoice,
 } from "../../composables/_dans";
 import {
-    VOICE_LANGUAGE_OPTIONS,
     defaultVoicePreviewText,
     normalizeVoiceLanguage,
+    supportsVoiceLanguage,
+    voiceLanguageOptions,
 } from "../composables/_voice-language";
 import { voiceInstruction, voiceMetaText } from "../composables/_voice-meta";
 
@@ -108,6 +109,9 @@ function validateVoiceForm(
     if (!values.language?.trim()) {
         return "请选择语言。";
     }
+    if (!supportsVoiceLanguage(kind, values.language)) {
+        return kind === "DESIGNED" ? "音色设计目前仅支持中文和英文。" : "请选择支持的语言。";
+    }
     if (kind === "CLONED" && !editing && !sample) {
         return "请上传音频样本。";
     }
@@ -135,10 +139,12 @@ function formatPlaybackTime(seconds: number): string {
 export function VoiceDialog({ mode = "manage", onClose, onSaved, voice }: VoiceDialogProps) {
     const prompt = useMessagePrompt();
     const [form] = Form.useForm();
-    const initialLanguage = normalizeVoiceLanguage(voiceMetaText(voice, "language")) ?? "zh-CN";
+    const initialKind = voice?.kind ?? "DESIGNED";
+    const requestedLanguage = normalizeVoiceLanguage(voiceMetaText(voice, "language")) ?? "zh";
+    const initialLanguage = supportsVoiceLanguage(initialKind, requestedLanguage) ? requestedLanguage : "zh";
     const watchedLanguage = Form.useWatch("language", form) as string | undefined;
     const previousLanguageRef = useRef<string | undefined>(initialLanguage);
-    const [kind, setKind] = useState<string>(voice?.kind ?? "DESIGNED");
+    const [kind, setKind] = useState<string>(initialKind);
     const [pending, setPending] = useState(false);
     const [sample, setSample] = useState<VoiceSample>();
     const [playing, setPlaying] = useState(false);
@@ -251,6 +257,9 @@ export function VoiceDialog({ mode = "manage", onClose, onSaved, voice }: VoiceD
     const changeKind = (value: string | number | boolean) => {
         const nextKind = String(value);
         setKind(nextKind);
+        if (!supportsVoiceLanguage(nextKind, form.getFieldValue("language") as string | undefined)) {
+            form.setFieldsValue({ language: "zh" });
+        }
         if (nextKind !== "CLONED") {
             removeSample();
         }
@@ -421,12 +430,16 @@ export function VoiceDialog({ mode = "manage", onClose, onSaved, voice }: VoiceD
                 </div>
 
                 <Form.FormItem
-                    help="支持中文方言与多语种，可输入语言名称搜索。"
+                    help={
+                        kind === "DESIGNED"
+                            ? "音色设计目前仅支持中文和英文。"
+                            : "中文方言由音频样本自动识别，其他语种按官方音色复刻能力提供。"
+                    }
                     label="语言"
                     name="language"
                     rules={[{ message: "请选择语言。", required: true }]}
                 >
-                    <Select filterable options={VOICE_LANGUAGE_OPTIONS} placeholder="请选择或搜索语言" />
+                    <Select filterable options={voiceLanguageOptions(kind)} placeholder="请选择或搜索语言" />
                 </Form.FormItem>
 
                 <Form.FormItem
