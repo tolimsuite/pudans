@@ -229,6 +229,52 @@ class StoragePolicyValidatorTest {
         validator.verifyEndpointReachable(spec);
     }
 
+    @Test
+    void allowsOfficialObjectStorageHostsThatResolveToInternalAddresses() {
+        assertThat(StoragePolicyValidator.allowsPrivateEndpoint(
+                        StoragePolicyType.COS, "cos.ap-shanghai.myqcloud.com"))
+                .isTrue();
+        assertThat(StoragePolicyValidator.allowsPrivateEndpoint(
+                        StoragePolicyType.COS, "pudans-storage-1470912044.cos.ap-shanghai.myqcloud.com"))
+                .isTrue();
+        assertThat(StoragePolicyValidator.allowsPrivateEndpoint(
+                        StoragePolicyType.OSS, "oss-cn-shanghai.aliyuncs.com"))
+                .isTrue();
+        assertThat(StoragePolicyValidator.allowsPrivateEndpoint(
+                        StoragePolicyType.OSS, "pudans-storage.oss-cn-shanghai-internal.aliyuncs.com"))
+                .isTrue();
+        assertThat(StoragePolicyValidator.allowsPrivateEndpoint(
+                        StoragePolicyType.OSS, "oss-accelerate.aliyuncs.com"))
+                .isTrue();
+        assertThat(StoragePolicyValidator.allowsPrivateEndpoint(
+                        StoragePolicyType.OBS, "obs.cn-north-4.myhuaweicloud.com"))
+                .isTrue();
+        assertThat(StoragePolicyValidator.allowsPrivateEndpoint(
+                        StoragePolicyType.S3, "s3.us-east-1.amazonaws.com"))
+                .isTrue();
+        assertThat(StoragePolicyValidator.allowsPrivateEndpoint(
+                        StoragePolicyType.S3, "pudans-storage.s3.us-east-1.amazonaws.com"))
+                .isTrue();
+        assertThat(StoragePolicyValidator.allowsPrivateEndpoint(
+                        StoragePolicyType.KS3, "ks3-cn-beijing.ksyuncs.com"))
+                .isTrue();
+        assertThat(StoragePolicyValidator.allowsPrivateEndpoint(
+                        StoragePolicyType.S3, "cos.ap-shanghai.myqcloud.com"))
+                .isFalse();
+        assertThat(StoragePolicyValidator.allowsPrivateEndpoint(
+                        StoragePolicyType.COS, "cos.ap-shanghai.myqcloud.com.evil.example"))
+                .isFalse();
+        assertThat(StoragePolicyValidator.allowsPrivateEndpoint(
+                        StoragePolicyType.OSS, "oss-cn-shanghai.aliyuncs.com.evil.example"))
+                .isFalse();
+        assertThat(StoragePolicyValidator.allowsPrivateEndpoint(
+                        StoragePolicyType.S3, "s3.us-east-1.amazonaws.com.evil.example"))
+                .isFalse();
+        assertThat(StoragePolicyValidator.allowsPrivateEndpoint(
+                        StoragePolicyType.OSS, "storage.example.com"))
+                .isFalse();
+    }
+
     private static StoragePolicy upyunPolicy() {
         var policy = new StoragePolicy();
         var spec = policy.getSpec();
