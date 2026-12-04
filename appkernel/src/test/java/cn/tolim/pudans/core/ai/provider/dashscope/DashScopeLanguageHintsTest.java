@@ -10,8 +10,9 @@ class DashScopeLanguageHintsTest {
     void normalizesBcp47AndDialectCodes() {
         assertThat(DashScopeLanguageHints.normalize("zh-CN")).isEqualTo("zh");
         assertThat(DashScopeLanguageHints.normalize("zh-CN-x-shanghai")).isEqualTo("zh");
-        assertThat(DashScopeLanguageHints.normalize("zh-yue")).isEqualTo("yue");
-        assertThat(DashScopeLanguageHints.normalize("zh-HK")).isEqualTo("yue");
+        assertThat(DashScopeLanguageHints.normalize("zh-yue")).isEqualTo("zh");
+        assertThat(DashScopeLanguageHints.normalize("zh-HK")).isEqualTo("zh");
+        assertThat(DashScopeLanguageHints.normalize("yue")).isEqualTo("zh");
         assertThat(DashScopeLanguageHints.normalize("en-US")).isEqualTo("en");
         assertThat(DashScopeLanguageHints.normalize("ja-JP")).isEqualTo("ja");
         assertThat(DashScopeLanguageHints.normalize(" ")).isNull();

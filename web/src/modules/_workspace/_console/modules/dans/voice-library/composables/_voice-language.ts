@@ -1,36 +1,40 @@
 import type { SelectOptionGroup } from "tdesign-react";
 
-export const VOICE_LANGUAGE_OPTIONS: SelectOptionGroup[] = [
+const VOICE_LANGUAGE_OPTIONS: SelectOptionGroup[] = [
     {
-        group: "中文方言",
-        children: [
-            { label: "普通话", value: "zh-CN" },
-            { label: "广东话", value: "zh-yue" },
-            { label: "上海话", value: "zh-CN-x-shanghai" },
-            { label: "东北话", value: "zh-CN-x-dongbei" },
-            { label: "四川话（重庆话）", value: "zh-CN-x-sichuan" },
-            { label: "陕西话", value: "zh-CN-x-shaanxi" },
-        ],
+        group: "中文",
+        children: [{ label: "中文", value: "zh" }],
     },
     {
         group: "外语",
         children: [
             { label: "英语", value: "en" },
-            { label: "日语", value: "ja" },
-            { label: "韩语", value: "ko" },
             { label: "法语", value: "fr" },
             { label: "德语", value: "de" },
-            { label: "西班牙语", value: "es" },
+            { label: "日语", value: "ja" },
+            { label: "韩语", value: "ko" },
             { label: "俄语", value: "ru" },
-            { label: "意大利语", value: "it" },
             { label: "葡萄牙语", value: "pt" },
             { label: "泰语", value: "th" },
-            { label: "越南语", value: "vi" },
             { label: "印尼语", value: "id" },
+            { label: "越南语", value: "vi" },
+            { label: "意大利语", value: "it" },
+            { label: "西班牙语", value: "es" },
             { label: "马来语", value: "ms" },
             { label: "菲律宾语", value: "fil" },
             { label: "阿拉伯语", value: "ar" },
         ],
+    },
+];
+
+const VOICE_DESIGN_LANGUAGE_OPTIONS: SelectOptionGroup[] = [
+    {
+        group: "中文",
+        children: [{ label: "中文", value: "zh" }],
+    },
+    {
+        group: "外语",
+        children: [{ label: "英语", value: "en" }],
     },
 ];
 
@@ -43,8 +47,6 @@ const LANGUAGE_ALIASES: Record<string, string> = {
     "ja-JP": "ja",
     "ko-KR": "ko",
     "ru-RU": "ru",
-    "zh-HK": "zh-yue",
-    "zh-yue-HK": "zh-yue",
 };
 
 const LANGUAGE_PREVIEW_TEXT: Record<string, string> = {
@@ -63,19 +65,35 @@ const LANGUAGE_PREVIEW_TEXT: Record<string, string> = {
     ru: "Здравствуйте, это тест голоса.",
     th: "สวัสดี นี่คือการทดสอบเสียง",
     vi: "Xin chào, đây là bản thử giọng nói.",
-    "zh-CN": "你好，这是一段语音试听。",
-    "zh-CN-x-dongbei": "你好啊，这是一段语音试听。",
-    "zh-CN-x-shaanxi": "你好，这是一段语音试听。",
-    "zh-CN-x-shanghai": "侬好，搿是段语音试听。",
-    "zh-CN-x-sichuan": "你好，这是一段语音试听哈。",
-    "zh-yue": "你好，呢個係一段語音試聽。",
+    zh: "你好，这是一段语音试听。",
 };
 
 // 兼容旧数据中的地区化语言代码，统一为下拉选项值。
 export function normalizeVoiceLanguage(value?: string): string | undefined {
     const text = value?.trim();
+    if (!text) {
+        return undefined;
+    }
+    const lower = text.toLowerCase();
+    if (lower === "yue" || lower.startsWith("zh")) {
+        return "zh";
+    }
 
-    return text ? (LANGUAGE_ALIASES[text] ?? text) : undefined;
+    return LANGUAGE_ALIASES[text] ?? text;
+}
+
+// 音色设计仅支持中英文，克隆音色按官方复刻能力提供语言。
+export function voiceLanguageOptions(kind?: string): SelectOptionGroup[] {
+    return kind === "DESIGNED" ? VOICE_DESIGN_LANGUAGE_OPTIONS : VOICE_LANGUAGE_OPTIONS;
+}
+
+export function supportsVoiceLanguage(kind: string | undefined, value?: string): boolean {
+    const language = normalizeVoiceLanguage(value);
+
+    return Boolean(
+        language &&
+        voiceLanguageOptions(kind).some((group) => group.children.some((option) => option.value === language)),
+    );
 }
 
 // 界面展示语言名称，未知代码保留原值便于排查。
