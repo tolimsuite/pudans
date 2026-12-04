@@ -120,9 +120,10 @@ public class AgentRunEndpoint implements CustomEndpoint {
             return identity
                     .resolve(request)
                     .flatMap(owner -> runs.status(owner, runId))
+                    // 事件流必须绕过代理压缩，否则审批等待期间不会 flush。
                     .flatMap(run -> ServerResponse.ok()
                             .contentType(MediaType.TEXT_EVENT_STREAM)
-                            .header("Cache-Control", "no-cache")
+                            .header("Cache-Control", "no-cache, no-transform")
                             .header("X-Accel-Buffering", "no")
                             .body(
                                     runEvents.stream(run, lastEventId)

@@ -2,7 +2,7 @@
 
 import type { User } from "@pudans-dev/api-client";
 import { EditIcon } from "tdesign-icons-react";
-import { Button, Card, Col, Row, Tag, Typography } from "tdesign-react";
+import { Button, Card, Col, Row, Tag } from "tdesign-react";
 
 import { CopyableIdentifier } from "../../../../components/copyable-identifier";
 import { EmptyValue } from "../../../../components/empty-value";
@@ -17,6 +17,8 @@ type UserDetailInformationProps = {
 };
 
 export function UserDetailInformation({ canEdit, groupLabel, onEdit, user }: UserDetailInformationProps) {
+    const loginName = user.spec.loginName || user.metadata.name;
+
     return (
         <Card
             actions={
@@ -44,7 +46,16 @@ export function UserDetailInformation({ canEdit, groupLabel, onEdit, user }: Use
                     <UserStatusTag disabled={user.spec.disabled} />
                 </InformationItem>
                 <InformationItem label="登录名">
-                    <Typography.Text code>@{user.spec.loginName || user.metadata.name}</Typography.Text>
+                    <CopyableIdentifier
+                        className="max-w-full"
+                        display={
+                            <span className="min-w-0 truncate" title={`@${loginName}`}>
+                                @{loginName}
+                            </span>
+                        }
+                        quiet
+                        value={loginName}
+                    />
                 </InformationItem>
                 <InformationItem label="用户编号" span={6}>
                     <CopyableIdentifier

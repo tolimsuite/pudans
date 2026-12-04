@@ -238,6 +238,45 @@ class VoiceEndpointTest {
     }
 
     @Test
+    void deletesAnOwnedVoiceAndRecordsAnAudit() {
+        var voiceId = UUID.randomUUID();
+        when(identity.resolve(any())).thenReturn(Mono.just(ALICE));
+        when(voices.delete(ALICE, voiceId)).thenReturn(Mono.just(voice(voiceId)));
+
+        client.delete()
+                .uri("/voices/{id}", voiceId)
+                .exchange()
+                .expectStatus()
+                .isNoContent();
+
+        verify(audits).record(
+                any(),
+                eq("DELETE_VOICE"),
+                eq("VoiceProfile"),
+                eq(voiceId.toString()),
+                anyMap());
+    }
+
+    @Test
+    void deletesAnyVoiceForAdministrationAndRecordsAnAudit() {
+        var voiceId = UUID.randomUUID();
+        when(voices.deleteManaged(voiceId)).thenReturn(Mono.just(voice(voiceId)));
+
+        client.delete()
+                .uri("/voices/{id}/manage", voiceId)
+                .exchange()
+                .expectStatus()
+                .isNoContent();
+
+        verify(audits).record(
+                any(),
+                eq("DELETE_MANAGED_VOICE"),
+                eq("VoiceProfile"),
+                eq(voiceId.toString()),
+                anyMap());
+    }
+
+    @Test
     void createsASystemVoiceAndRecordsAnAudit() {
         var request = new VoiceProfileSystemCreateRequest(
                 "官方音色",

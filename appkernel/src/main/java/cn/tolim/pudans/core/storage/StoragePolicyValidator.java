@@ -7,6 +7,7 @@ import java.net.UnknownHostException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 import org.springframework.http.HttpStatus;
@@ -37,6 +38,20 @@ public class StoragePolicyValidator {
     private static final int MAX_REGEXP_LENGTH = 512;
 
     private static final int MAX_FILE_NAME_LENGTH = 512;
+
+    private static final Map<StoragePolicyType, Pattern> OFFICIAL_ENDPOINTS = Map.of(
+            StoragePolicyType.COS,
+            Pattern.compile("^(?:[a-z0-9-]+\\.)?cos\\.[a-z0-9-]+\\.myqcloud\\.com$"),
+            StoragePolicyType.OSS,
+            Pattern.compile(
+                    "^(?:[a-z0-9-]+\\.)?oss-(?:[a-z0-9-]+(?:-internal)?|accelerate|accelerate-overseas)"
+                            + "\\.aliyuncs\\.com$"),
+            StoragePolicyType.OBS,
+            Pattern.compile("^(?:[a-z0-9-]+\\.)?obs\\.[a-z0-9-]+\\.(?:myhuaweicloud|myhwclouds)\\.com$"),
+            StoragePolicyType.S3,
+            Pattern.compile("^(?:[a-z0-9-]+\\.)?s3(?:[.-][a-z0-9-]+)*\\.amazonaws\\.com(?:\\.cn)?$"),
+            StoragePolicyType.KS3,
+            Pattern.compile("^(?:[a-z0-9-]+\\.)?ks3(?:[.-][a-z0-9-]+)+\\.ksyuncs\\.com$"));
 
     private final StorageDriverFactoryRegistry registry;
 
@@ -269,6 +284,7 @@ public class StoragePolicyValidator {
         if (!StringUtils.hasText(host)) {
             return;
         }
+        var allowPrivate = allowsPrivateEndpoint(spec.getType(), host);
         InetAddress[] addresses;
         try {
             addresses = InetAddress.getAllByName(host);
@@ -279,13 +295,22 @@ public class StoragePolicyValidator {
                     "无法解析存储服务地址 [" + host + "]。");
         }
         for (var address : addresses) {
-            if (OutboundRequestValidator.isBlocked(address)) {
+            if (!allowPrivate && OutboundRequestValidator.isBlocked(address)) {
                 throw new ApiException(
                         HttpStatus.BAD_REQUEST,
                         "storage-endpoint-forbidden",
                         "存储服务地址 [" + host + "] 指向本机或内网地址。");
             }
         }
+    }
+
+    // 官方对象存储域名在同地域可能解析到内网地址，按类型和域名白名单放行。
+    public static boolean allowsPrivateEndpoint(StoragePolicyType type, String host) {
+        if (type == null || !StringUtils.hasText(host)) {
+            return false;
+        }
+        var pattern = OFFICIAL_ENDPOINTS.get(type);
+        return pattern != null && pattern.matcher(host.toLowerCase(Locale.ROOT)).matches();
     }
 
     // 从服务地址提取主机名，格式错误返回空。

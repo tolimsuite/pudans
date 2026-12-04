@@ -1590,9 +1590,15 @@ CREATE TABLE IF NOT EXISTS voice_profiles (
     CHECK (btrim(name) <> ''),
     CHECK (kind IN ('SYSTEM', 'CLONED', 'DESIGNED')),
     CHECK (provider = 'qwen'),
-    CHECK (status IN ('PENDING', 'ACTIVE', 'REJECTED', 'DISABLED')),
+    CHECK (status IN ('PENDING', 'ACTIVE', 'REJECTED', 'DISABLED', 'ARCHIVED')),
     CHECK (visibility IN ('private', 'public'))
 );
+@
+ALTER TABLE voice_profiles DROP CONSTRAINT IF EXISTS voice_profiles_status_check;
+@
+ALTER TABLE voice_profiles
+    ADD CONSTRAINT voice_profiles_status_check
+    CHECK (status IN ('PENDING', 'ACTIVE', 'REJECTED', 'DISABLED', 'ARCHIVED'));
 @
 CREATE INDEX IF NOT EXISTS idx_voice_profiles_owner
     ON voice_profiles (owner_id, workspace_id, updated_at DESC, id);

@@ -68,6 +68,7 @@ audit-wal/
 .tgz
 .playwright-mcp/
 .tmp-docs-*/
+.workbuddy/
 
 # 本地验收截图与浏览器配置
 /.tmp-*.png

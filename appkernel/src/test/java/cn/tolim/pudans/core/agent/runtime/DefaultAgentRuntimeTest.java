@@ -45,6 +45,7 @@ import dev.langchain4j.model.output.TokenUsage;
 import java.math.BigDecimal;
 import java.util.concurrent.Flow;
 import java.util.concurrent.SubmissionPublisher;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.time.OffsetDateTime;
@@ -162,12 +163,34 @@ class DefaultAgentRuntimeTest {
     }
 
     @Test
-    void registersEnabledWebToolsInTheModelRequest() throws Exception {
+    void omitsToolsWhenNoneAreSelected() throws Exception {
         var context = context();
         givenBackend(context);
-        when(mediaTool.specification()).thenReturn(specification(GenerateMediaTool.NAME));
+        when(capabilities.isEnabled(WebTools.SEARCH)).thenReturn(Mono.just(true));
+        when(capabilities.isEnabled(WebTools.FETCH)).thenReturn(Mono.just(true));
+        var model = new CapturingModel();
+        when(modelFactory.create(any(), any(), any(), any())).thenReturn(model);
+        var completed = new CountDownLatch(1);
+        when(events.publish(any(), any(), anyString(), any())).thenAnswer(invocation -> {
+            var type = invocation.getArgument(2, String.class);
+            return Mono.fromRunnable(() -> {
+                if (AgentRunEvents.RUN_COMPLETED.equals(type)) {
+                    completed.countDown();
+                }
+            });
+        });
+
+        runtime.start(context).block();
+
+        assertThat(completed.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(model.request().toolSpecifications()).isEmpty();
+    }
+
+    @Test
+    void registersOnlySelectedToolsInTheModelRequest() throws Exception {
+        var context = context(List.of(WebTools.SEARCH));
+        givenBackend(context);
         when(webTools.searchSpecification()).thenReturn(specification(WebTools.SEARCH));
-        when(webTools.fetchSpecification()).thenReturn(specification(WebTools.FETCH));
         when(capabilities.isEnabled(WebTools.SEARCH)).thenReturn(Mono.just(true));
         when(capabilities.isEnabled(WebTools.FETCH)).thenReturn(Mono.just(true));
         var model = new CapturingModel();
@@ -187,7 +210,31 @@ class DefaultAgentRuntimeTest {
         assertThat(completed.await(5, TimeUnit.SECONDS)).isTrue();
         assertThat(model.request().toolSpecifications())
                 .extracting(ToolSpecification::name)
-                .containsExactly(GenerateMediaTool.NAME, WebTools.SEARCH, WebTools.FETCH);
+                .containsExactly(WebTools.SEARCH);
+    }
+
+    @Test
+    void failsUnselectedToolRequestsWithoutExecutingThem() throws Exception {
+        var context = context();
+        var run = givenBackend(context);
+        when(modelFactory.create(any(), any(), any(), any())).thenReturn(new ApprovalModel());
+        var failed = new CountDownLatch(1);
+        when(events.publish(any(), any(), anyString(), any())).thenAnswer(invocation -> {
+            var type = invocation.getArgument(2, String.class);
+            return Mono.fromRunnable(() -> {
+                if (AgentRunEvents.RUN_FAILED.equals(type)) {
+                    failed.countDown();
+                }
+            });
+        });
+
+        runtime.start(context).block();
+
+        assertThat(failed.await(5, TimeUnit.SECONDS)).isTrue();
+        verify(mediaTool, never()).execute(any(), any());
+        verify(records, never()).insertApproval(any());
+        assertThat(run.getStatus()).isEqualTo("failed");
+        assertThat(run.getErrorCode()).isEqualTo("agent-tool-not-selected");
     }
 
     @Test
@@ -329,7 +376,8 @@ class DefaultAgentRuntimeTest {
                 .contains("Custom")
                 .contains("custom/model")
                 .contains("custom")
-                .contains("不得声称自己是 Claude");
+                .contains("不得声称自己是 Claude")
+                .contains("本轮未启用任何工具");
         verify(modelFactory).create(any(), any(), eq(0.7), eq(4096));
     }
 
@@ -386,7 +434,7 @@ class DefaultAgentRuntimeTest {
 
     @Test
     void pausesForToolApprovalAndContinuesAfterTheDecision() throws Exception {
-        var context = context();
+        var context = context(List.of(GenerateMediaTool.NAME));
         var run = givenBackend(context);
         when(modelFactory.create(any(), any(), any(), any())).thenReturn(new ApprovalModel());
         when(mediaTool.execute(any(), any())).thenReturn(Mono.just(Map.of("taskId", "task-1")));
@@ -430,7 +478,7 @@ class DefaultAgentRuntimeTest {
 
     @Test
     void refusesAnApprovedToolCallWhenTheCapabilityWasDisabledAfterThePause() throws Exception {
-        var context = context();
+        var context = context(List.of(GenerateMediaTool.NAME));
         givenBackend(context);
         when(modelFactory.create(any(), any(), any(), any())).thenReturn(new ApprovalModel());
         when(capabilities.isEnabled(GenerateMediaTool.NAME)).thenReturn(Mono.just(true), Mono.just(false));
@@ -470,35 +518,27 @@ class DefaultAgentRuntimeTest {
     }
 
     @Test
-    void executesAnApprovedWebSearchTool() throws Exception {
-        var context = context();
+    void executesAWebSearchToolWithoutApproval() throws Exception {
+        var context = context(List.of(WebTools.SEARCH));
         var run = givenBackend(context);
-        when(mediaTool.specification()).thenReturn(specification(GenerateMediaTool.NAME));
         when(webTools.searchSpecification()).thenReturn(specification(WebTools.SEARCH));
-        when(modelFactory.create(any(), any(), any(), any())).thenReturn(new WebSearchApprovalModel());
+        when(modelFactory.create(any(), any(), any(), any()))
+                .thenReturn(new WebToolModel(WebTools.SEARCH, "{\"query\":\"Pudans\",\"count\":3}"));
         when(capabilities.isEnabled(WebTools.SEARCH)).thenReturn(Mono.just(true));
         when(webTools.search(any(), any()))
                 .thenReturn(Mono.just(Map.of("query", "Pudans", "results", List.of())));
-        when(approvals.findFirstByRunIdAndToolCallIdAndStatus(any(), any(), any()))
-                .thenReturn(Mono.empty());
-        when(records.insertApproval(any()))
-                .thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
         when(records.insertToolCall(any()))
                 .thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
         when(toolCalls.findById(any(UUID.class))).thenReturn(Mono.just(new AgentToolCallEntity()));
         when(toolCalls.save(any()))
                 .thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
-        var approvalRequested = new CountDownLatch(1);
+        var approvalRequested = new AtomicBoolean();
         var completed = new CountDownLatch(1);
-        var approvalId = new AtomicReference<UUID>();
         when(events.publish(any(), any(), anyString(), any())).thenAnswer(invocation -> {
             var type = invocation.getArgument(2, String.class);
-            @SuppressWarnings("unchecked")
-            var data = (Map<String, Object>) invocation.getArgument(3);
             return Mono.fromRunnable(() -> {
                 if (AgentRunEvents.TOOL_APPROVAL_REQUIRED.equals(type)) {
-                    approvalId.set((UUID) data.get("approvalId"));
-                    approvalRequested.countDown();
+                    approvalRequested.set(true);
                 }
                 if (AgentRunEvents.RUN_COMPLETED.equals(type)) {
                     completed.countDown();
@@ -508,10 +548,46 @@ class DefaultAgentRuntimeTest {
 
         runtime.start(context).block();
 
-        assertThat(approvalRequested.await(5, TimeUnit.SECONDS)).isTrue();
-        assertThat(runtime.resume(context, approvalId.get(), true).block()).isTrue();
         assertThat(completed.await(5, TimeUnit.SECONDS)).isTrue();
         verify(webTools).search(any(), any());
+        assertThat(approvalRequested).isFalse();
+        assertThat(run.getStatus()).isEqualTo("completed");
+    }
+
+    @Test
+    void executesAWebFetchToolWithoutApproval() throws Exception {
+        var context = context(List.of(WebTools.FETCH));
+        var run = givenBackend(context);
+        when(webTools.fetchSpecification()).thenReturn(specification(WebTools.FETCH));
+        when(modelFactory.create(any(), any(), any(), any()))
+                .thenReturn(new WebToolModel(WebTools.FETCH, "{\"url\":\"https://example.com\"}"));
+        when(capabilities.isEnabled(WebTools.FETCH)).thenReturn(Mono.just(true));
+        when(webTools.fetch(any(), any()))
+                .thenReturn(Mono.just(Map.of("url", "https://example.com", "title", "Example")));
+        when(records.insertToolCall(any()))
+                .thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
+        when(toolCalls.findById(any(UUID.class))).thenReturn(Mono.just(new AgentToolCallEntity()));
+        when(toolCalls.save(any()))
+                .thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
+        var approvalRequested = new AtomicBoolean();
+        var completed = new CountDownLatch(1);
+        when(events.publish(any(), any(), anyString(), any())).thenAnswer(invocation -> {
+            var type = invocation.getArgument(2, String.class);
+            return Mono.fromRunnable(() -> {
+                if (AgentRunEvents.TOOL_APPROVAL_REQUIRED.equals(type)) {
+                    approvalRequested.set(true);
+                }
+                if (AgentRunEvents.RUN_COMPLETED.equals(type)) {
+                    completed.countDown();
+                }
+            });
+        });
+
+        runtime.start(context).block();
+
+        assertThat(completed.await(5, TimeUnit.SECONDS)).isTrue();
+        verify(webTools).fetch(any(), any());
+        assertThat(approvalRequested).isFalse();
         assertThat(run.getStatus()).isEqualTo("completed");
     }
 
@@ -544,7 +620,7 @@ class DefaultAgentRuntimeTest {
 
     @Test
     void rejectsAToolWithoutExecutingItAndFailsTheRun() throws Exception {
-        var context = context();
+        var context = context(List.of(GenerateMediaTool.NAME));
         var run = givenBackend(context);
         when(modelFactory.create(any(), any(), any(), any())).thenReturn(new ApprovalModel());
         when(approvals.findFirstByRunIdAndToolCallIdAndStatus(any(), any(), any()))
@@ -691,6 +767,10 @@ class DefaultAgentRuntimeTest {
     }
 
     private static AgentRunContext context() {
+        return context(List.of());
+    }
+
+    private static AgentRunContext context(List<String> toolIds) {
         return new AgentRunContext(
                 UUID.randomUUID(),
                 UUID.randomUUID(),
@@ -699,7 +779,7 @@ class DefaultAgentRuntimeTest {
                 UUID.randomUUID(),
                 null,
                 null,
-                List.of(),
+                toolIds,
                 Set.of("agent-user"),
                 "hello",
                 null,
@@ -784,9 +864,18 @@ class DefaultAgentRuntimeTest {
         }
     }
 
-    private static final class WebSearchApprovalModel implements StreamingChatModel {
+    private static final class WebToolModel implements StreamingChatModel {
 
         private final AtomicInteger calls = new AtomicInteger();
+
+        private final String arguments;
+
+        private final String toolName;
+
+        private WebToolModel(String toolName, String arguments) {
+            this.toolName = toolName;
+            this.arguments = arguments;
+        }
 
         @Override
         public Flow.Publisher<ChatModelStreamingEvent> doChat(ChatRequest request) {
@@ -794,9 +883,9 @@ class DefaultAgentRuntimeTest {
                 return publisher(new CompleteResponse(ChatResponse.builder()
                         .aiMessage(AiMessage.builder()
                                 .toolExecutionRequests(List.of(ToolExecutionRequest.builder()
-                                        .id("search-1")
-                                        .name(WebTools.SEARCH)
-                                        .arguments("{\"query\":\"Pudans\",\"count\":3}")
+                                        .id(toolName + "-1")
+                                        .name(toolName)
+                                        .arguments(arguments)
                                         .build()))
                                 .build())
                         .tokenUsage(new TokenUsage(3, 2))

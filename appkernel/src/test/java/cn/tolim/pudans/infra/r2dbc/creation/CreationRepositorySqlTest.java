@@ -761,7 +761,7 @@ class CreationRepositorySqlTest {
                 () -> repository.archive(
                         voice.id(), IDENTITY.ownerId(), IDENTITY.workspaceId(), NOW),
                 "UPDATE voice_profiles",
-                "SET status = :disabledStatus",
+                "SET status = :archivedStatus",
                 "visibility = :privateVisibility",
                 "owner_id = :ownerId",
                 "workspace_id = :workspaceId");
@@ -792,7 +792,8 @@ class CreationRepositorySqlTest {
                 .contains("CREATE TABLE IF NOT EXISTS voice_profiles")
                 .contains("CHECK (kind IN ('SYSTEM', 'CLONED', 'DESIGNED'))")
                 .contains("CHECK (provider = 'qwen')")
-                .contains("CHECK (status IN ('PENDING', 'ACTIVE', 'REJECTED', 'DISABLED'))")
+                .contains("CHECK (status IN ('PENDING', 'ACTIVE', 'REJECTED', 'DISABLED', 'ARCHIVED'))")
+                .contains("ALTER TABLE voice_profiles DROP CONSTRAINT IF EXISTS voice_profiles_status_check")
                 .contains("CHECK (visibility IN ('private', 'public'))")
                 .contains("UNIQUE (owner_id, workspace_id, name)")
                 .contains("source_asset_id UUID REFERENCES assets (id)");

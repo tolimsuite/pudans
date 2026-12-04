@@ -12,16 +12,13 @@ public final class DashScopeLanguageHints {
     private DashScopeLanguageHints() {
     }
 
-    // 中文方言统一归到中文，粤语保留独立短码，其他语言取主语言子标签。
+    // DashScope 语言提示只接受语言级代码，中文方言统一归到 zh。
     public static String normalize(String language) {
         if (!StringUtils.hasText(language)) {
             return null;
         }
         var value = language.trim().toLowerCase(Locale.ROOT).replace('_', '-');
-        if (value.startsWith("zh-yue") || "yue".equals(value) || value.startsWith("zh-hk")) {
-            return "yue";
-        }
-        if (value.startsWith("zh")) {
+        if ("yue".equals(value) || value.startsWith("zh")) {
             return "zh";
         }
         var separator = value.indexOf('-');

@@ -15,6 +15,8 @@ public interface VoiceProviderGateway {
 
     Mono<CreatedVoice> create(VoiceRegistration registration);
 
+    Mono<Void> delete(String workspaceId, String providerVoiceId);
+
     record VoiceRegistration(
             String workspaceId,
             String name,

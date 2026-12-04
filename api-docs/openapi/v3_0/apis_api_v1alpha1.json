@@ -2,7 +2,7 @@
   "openapi": "3.0.1",
   "info": {
     "title": "pudans",
-    "version": "1.0.0-SNAPSHOT"
+    "version": "1.0.3-SNAPSHOT"
   },
   "servers": [
     {
@@ -12780,11 +12780,23 @@
         "tags": [
           "CreationVoiceV1alpha1"
         ]
+      },
+      "delete": {
+        "description": "Permanently delete an archived or disabled voice and its provider voice.",
+        "operationId": "deleteVoice",
+        "responses": {
+          "204": {
+            "description": "Deleted voice"
+          }
+        },
+        "tags": [
+          "CreationVoiceV1alpha1"
+        ]
       }
     },
     "/apis/api.pudans.tolim.cn/v1alpha1/voices/{name}/archive": {
       "post": {
-        "description": "Disable an owned voice without deleting its record.",
+        "description": "Archive an owned voice without deleting its record.",
         "operationId": "archiveVoice",
         "responses": {
           "default": {
@@ -12827,6 +12839,18 @@
               }
             },
             "description": "default response"
+          }
+        },
+        "tags": [
+          "CreationVoiceV1alpha1"
+        ]
+      },
+      "delete": {
+        "description": "Permanently delete any non-system archived or disabled voice.",
+        "operationId": "deleteManagedVoice",
+        "responses": {
+          "204": {
+            "description": "Deleted voice"
           }
         },
         "tags": [

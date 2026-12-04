@@ -42,7 +42,7 @@ public class ObsStorageDriverFactory implements StorageDriverFactory {
         var policy = resolved.policy();
         var configuration = new ObsConfiguration();
         configuration.setEndPoint(policy.getSpec().getServer());
-        configuration.setCustomizedDnsImpl(new ValidatingOkHttpDns());
+        configuration.setCustomizedDnsImpl(new ValidatingOkHttpDns(policy.getSpec().getType()));
         var client = new ObsClient(
                 resolved.credentials().getAccessKey(),
                 resolved.credentials().getSecretKey(),

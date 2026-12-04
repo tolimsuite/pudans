@@ -50,6 +50,8 @@ public class DashScopeVoiceProviderGateway implements VoiceProviderGateway {
 
     private static final String ACTION_QUERY = "query_voice";
 
+    private static final String ACTION_DELETE = "delete_voice";
+
     private static final String STATUS_DEPLOYING = "DEPLOYING";
 
     private static final String STATUS_PENDING = "PENDING";
@@ -119,6 +121,25 @@ public class DashScopeVoiceProviderGateway implements VoiceProviderGateway {
             }
             return Mono.error(localFailure(
                     "voice-kind-invalid", "用户只能创建克隆或设计音色。"));
+        });
+    }
+
+    @Override
+    public Mono<Void> delete(String workspaceId, String providerVoiceId) {
+        return Mono.defer(() -> {
+            if (!StringUtils.hasText(providerVoiceId)) {
+                return Mono.error(localFailure(
+                        "voice-provider-id-required", "音色缺少供应商标识，无法删除。"));
+            }
+            return resolveChannel(workspaceId).flatMap(channel -> {
+                var body = new LinkedHashMap<String, Object>();
+                body.put("model", ENROLLMENT_MODEL);
+                var input = new LinkedHashMap<String, Object>();
+                input.put("action", ACTION_DELETE);
+                input.put("voice_id", providerVoiceId.trim());
+                body.put("input", input);
+                return postEnrollment(channel, body).then();
+            });
         });
     }
 
