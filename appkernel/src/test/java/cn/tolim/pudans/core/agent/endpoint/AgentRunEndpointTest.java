@@ -121,7 +121,7 @@ class AgentRunEndpointTest {
                 .expectHeader()
                 .contentTypeCompatibleWith(MediaType.TEXT_EVENT_STREAM)
                 .expectHeader()
-                .valueEquals("Cache-Control", "no-cache")
+                .valueEquals("Cache-Control", "no-cache, no-transform")
                 .expectBody(String.class)
                 .value(body -> org.assertj.core.api.Assertions.assertThat(body)
                         .contains("id:1700000000000-0")
