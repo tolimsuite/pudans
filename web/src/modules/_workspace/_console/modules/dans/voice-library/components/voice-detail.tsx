@@ -4,6 +4,7 @@ import {
     AudioIcon,
     DeleteIcon,
     EditIcon,
+    FolderIcon,
     PlayCircleIcon,
     PoweroffIcon,
     StopCircleIcon,
@@ -31,9 +32,11 @@ import {
 
 type VoiceDetailProps = {
     canArchive: boolean;
+    canDelete: boolean;
     canEdit: boolean;
     onArchive?: () => void;
     onClose: () => void;
+    onDelete?: () => void;
     onDisable?: () => void;
     onEdit: () => void;
     onPlay: () => void;
@@ -46,9 +49,11 @@ type VoiceDetailProps = {
 // 详情弹窗沿用列表的试听与管理动作，保持操作结果一致。
 export function VoiceDetail({
     canArchive,
+    canDelete,
     canEdit,
     onArchive,
     onClose,
+    onDelete,
     onDisable,
     onEdit,
     onPlay,
@@ -85,14 +90,19 @@ export function VoiceDetail({
                             公开发布
                         </Button>
                     ) : null}
-                    {onDisable && voice.status !== "DISABLED" ? (
+                    {onDisable && voice.status !== "DISABLED" && voice.status !== "ARCHIVED" ? (
                         <Button disabled={pending} icon={<PoweroffIcon />} onClick={onDisable} variant="outline">
                             停用
                         </Button>
                     ) : null}
                     {canArchive && onArchive ? (
-                        <Button disabled={pending} icon={<DeleteIcon />} onClick={onArchive} theme="danger">
+                        <Button disabled={pending} icon={<FolderIcon />} onClick={onArchive} variant="outline">
                             归档
+                        </Button>
+                    ) : null}
+                    {canDelete && onDelete ? (
+                        <Button disabled={pending} icon={<DeleteIcon />} onClick={onDelete} theme="danger">
+                            删除
                         </Button>
                     ) : null}
                 </div>

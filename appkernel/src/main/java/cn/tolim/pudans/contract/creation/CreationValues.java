@@ -53,8 +53,15 @@ public final class CreationValues {
 
     public static final String VOICE_STATUS_DISABLED = "DISABLED";
 
+    public static final String VOICE_STATUS_ARCHIVED = "ARCHIVED";
+
     public static final Set<String> VOICE_STATUSES =
-            Set.of(VOICE_STATUS_PENDING, VOICE_STATUS_ACTIVE, VOICE_STATUS_REJECTED, VOICE_STATUS_DISABLED);
+            Set.of(
+                    VOICE_STATUS_PENDING,
+                    VOICE_STATUS_ACTIVE,
+                    VOICE_STATUS_REJECTED,
+                    VOICE_STATUS_DISABLED,
+                    VOICE_STATUS_ARCHIVED);
 
     public static final String INTERACTION_LIKE = "like";
 

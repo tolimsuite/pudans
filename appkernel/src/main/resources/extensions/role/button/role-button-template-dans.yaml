@@ -310,3 +310,4 @@ rules:
     verbs:
       - "update"
       - "create"
+      - "delete"
