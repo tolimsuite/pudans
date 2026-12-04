@@ -139,8 +139,8 @@ bootJar {
     }
 }
 
-tasks.register('stageDistribution', Sync) {
-    description = 'Copy the runnable backend jar into the root build directory.'
+tasks.register('stageDistribution', Copy) {
+    description = 'Copy the runnable backend jar into the root build directory without deleting previous versions.'
     dependsOn tasks.named('bootJar')
     from(tasks.named('bootJar').flatMap { it.archiveFile })
     into(rootProject.layout.buildDirectory.dir('appkernel'))
