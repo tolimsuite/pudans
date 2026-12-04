@@ -276,7 +276,7 @@ public class DefaultAgentRuntime implements AgentRuntime {
                 context, route, model, toolContext, reservation.id(), reservation.credits());
         active.messages.add(
                 dev.langchain4j.data.message.SystemMessage.from(
-                        systemPrompt(rememberedContext, route)));
+                        systemPrompt(rememberedContext, route, context.toolIds())));
         active.messages.addAll(history);
         active.messages.add(UserMessage.from(context.prompt()));
         return active;
@@ -427,14 +427,15 @@ public class DefaultAgentRuntime implements AgentRuntime {
                         capabilities.isEnabled(WebTools.SEARCH),
                         capabilities.isEnabled(WebTools.FETCH))
                 .flatMap(enabled -> {
+            var selectedTools = active.context.toolIds();
             var tools = new ArrayList<ToolSpecification>();
-            if (enabled.getT1()) {
+            if (enabled.getT1() && selectedTools.contains(GenerateMediaTool.NAME)) {
                 tools.add(mediaTool.specification());
             }
-            if (enabled.getT2()) {
+            if (enabled.getT2() && selectedTools.contains(WebTools.SEARCH)) {
                 tools.add(webTools.searchSpecification());
             }
-            if (enabled.getT3()) {
+            if (enabled.getT3() && selectedTools.contains(WebTools.FETCH)) {
                 tools.add(webTools.fetchSpecification());
             }
             var builder = ChatRequest.builder().messages(List.copyOf(active.messages));
@@ -526,6 +527,13 @@ public class DefaultAgentRuntime implements AgentRuntime {
         }
         active.finalResult.set(response);
         var requests = normalizedRequests(message.toolExecutionRequests());
+        // 只允许运行请求显式启用的工具，避免模型自行触发未授权能力。
+        if (requests.stream().anyMatch(request -> !active.context.toolIds().contains(request.name()))) {
+            return Mono.error(new ApiException(
+                    HttpStatus.CONFLICT,
+                    "agent-tool-not-selected",
+                    "本次运行未启用工具调用。"));
+        }
         var assistant = AiMessage.builder()
                 .text(message.text())
                 .thinking(message.thinking())
@@ -534,7 +542,7 @@ public class DefaultAgentRuntime implements AgentRuntime {
                 .build();
         active.messages.add(assistant);
         if (!requests.isEmpty()) {
-            return requestApprovals(active, reply, message.text(), requests);
+            return handleToolRequests(active, reply, message.text(), requests);
         }
         return persistAssistant(active, message).flatMap(messageId -> {
             if (!reply.textStarted && StringUtils.hasText(message.text())) {
@@ -561,7 +569,7 @@ public class DefaultAgentRuntime implements AgentRuntime {
                 data);
     }
 
-    private Mono<Void> requestApprovals(
+    private Mono<Void> handleToolRequests(
             ActiveExecution active, ReplyState reply, String text, List<ToolExecutionRequest> requests) {
         var emitted = new AtomicBoolean(reply.textStarted);
         var prefix = Mono.defer(() -> {
@@ -572,20 +580,33 @@ public class DefaultAgentRuntime implements AgentRuntime {
         });
         active.roundToolCalls.set(requests.size());
         active.roundDenied.set(0);
+        var automatic = requests.stream().filter(request -> !requiresApproval(request)).toList();
+        var approvalRequired = requests.stream().filter(DefaultAgentRuntime::requiresApproval).toList();
         return prefix
-                .thenMany(Flux.fromIterable(requests)
-                        .concatMap(request -> ensureToolCall(active, request.id(), request.name())
-                                .flatMap(toolCallId -> events
-                                        .publish(
-                                                active.context.runId(),
-                                                active.context.sessionId(),
-                                                AgentRunEvents.TOOL_START,
-                                                map(
-                                                        "replyId", reply.replyId,
-                                                        "toolCallId", request.id(),
-                                                        "toolName", request.name()))
-                                        .then(persistApproval(
-                                                active, reply.replyId, request, toolCallId)))))
+                .then(executeAutomatically(active, reply.replyId, automatic))
+                .then(approvalRequired.isEmpty()
+                        ? continueAfterApprovals(active)
+                        : requestApprovals(active, reply.replyId, approvalRequired));
+    }
+
+    private static boolean requiresApproval(ToolExecutionRequest request) {
+        return !(WebTools.SEARCH.equals(request.name()) || WebTools.FETCH.equals(request.name()));
+    }
+
+    private Mono<Void> executeAutomatically(
+            ActiveExecution active, String replyId, List<ToolExecutionRequest> requests) {
+        return Flux.fromIterable(requests)
+                .concatMap(request -> startToolCall(active, replyId, request)
+                        .then(executeToolOutcome(active, request))
+                        .flatMap(outcome -> completeToolCall(active, replyId, request, outcome)))
+                .then();
+    }
+
+    private Mono<Void> requestApprovals(
+            ActiveExecution active, String replyId, List<ToolExecutionRequest> requests) {
+        return Flux.fromIterable(requests)
+                .concatMap(request -> startToolCall(active, replyId, request)
+                        .flatMap(toolCallId -> persistApproval(active, replyId, request, toolCallId)))
                 .collectList()
                 .flatMap(pending -> {
                     pending.forEach(value -> active.pendingApprovals.put(
@@ -601,8 +622,29 @@ public class DefaultAgentRuntime implements AgentRuntime {
                 });
     }
 
+    private Mono<UUID> startToolCall(
+            ActiveExecution active, String replyId, ToolExecutionRequest request) {
+        return ensureToolCall(active, request.id(), request.name())
+                .flatMap(toolCallId -> events
+                        .publish(
+                                active.context.runId(),
+                                active.context.sessionId(),
+                                AgentRunEvents.TOOL_START,
+                                map(
+                                        "replyId", replyId,
+                                        "toolCallId", request.id(),
+                                        "toolName", request.name()))
+                        .thenReturn(toolCallId));
+    }
+
     private Mono<Void> executeApproved(ActiveExecution active, PendingApproval pending) {
         var request = pending.toolCall();
+        return executeToolOutcome(active, request)
+                .flatMap(outcome -> completeToolCall(active, pending.replyId(), request, outcome));
+    }
+
+    private Mono<ToolOutcome> executeToolOutcome(
+            ActiveExecution active, ToolExecutionRequest request) {
         return executeTool(active, request)
                 .map(JsonUtils::objectToJson)
                 .map(text -> new ToolOutcome(text, "succeeded", false))
@@ -612,25 +654,27 @@ public class DefaultAgentRuntime implements AgentRuntime {
                             ? error.getMessage()
                             : "工具执行失败。";
                     return Mono.just(new ToolOutcome(message, "failed", true));
-                })
-                .flatMap(outcome -> {
-                    active.messages.add(ToolExecutionResultMessage.builder()
-                            .id(request.id())
-                            .toolName(request.name())
-                            .text(outcome.text())
-                            .isError(outcome.error())
-                            .build());
-                    return finishToolCall(active, request.id(), outcome.state())
-                            .then(events.publish(
-                                    active.context.runId(),
-                                    active.context.sessionId(),
-                                    AgentRunEvents.TOOL_RESULT,
-                                    map(
-                                            "replyId", pending.replyId(),
-                                            "toolCallId", request.id(),
-                                            "toolName", request.name(),
-                                            "state", outcome.state())));
                 });
+    }
+
+    private Mono<Void> completeToolCall(
+            ActiveExecution active, String replyId, ToolExecutionRequest request, ToolOutcome outcome) {
+        active.messages.add(ToolExecutionResultMessage.builder()
+                .id(request.id())
+                .toolName(request.name())
+                .text(outcome.text())
+                .isError(outcome.error())
+                .build());
+        return finishToolCall(active, request.id(), outcome.state())
+                .then(events.publish(
+                        active.context.runId(),
+                        active.context.sessionId(),
+                        AgentRunEvents.TOOL_RESULT,
+                        map(
+                                "replyId", replyId,
+                                "toolCallId", request.id(),
+                                "toolName", request.name(),
+                                "state", outcome.state())));
     }
 
     // 按工具名分发到真实实现，能力停用时拒绝执行。
@@ -682,7 +726,8 @@ public class DefaultAgentRuntime implements AgentRuntime {
     }
 
     // 把真实路由身份写入系统提示，避免模型自称其他厂商。
-    private static String systemPrompt(String rememberedContext, AgentModelRoute route) {
+    private static String systemPrompt(
+            String rememberedContext, AgentModelRoute route, List<String> toolIds) {
         var model = route.model();
         var displayName = StringUtils.hasText(model.displayName())
                 ? model.displayName()
@@ -695,6 +740,9 @@ public class DefaultAgentRuntime implements AgentRuntime {
                 + "当用户询问你的身份或底层模型时，必须如实回答上述模型信息，"
                 + "不得声称自己是 Claude、Anthropic、OpenAI、ChatGPT 或其他厂商的模型。";
         var prompt = SYSTEM_PROMPT + "\n" + identity;
+        if (toolIds.isEmpty()) {
+            prompt += "\n本轮未启用任何工具，请直接回答，不要请求或调用工具。";
+        }
         return StringUtils.hasText(rememberedContext)
                 ? prompt + "\n\n" + rememberedContext
                 : prompt;
