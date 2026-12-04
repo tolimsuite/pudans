@@ -526,6 +526,26 @@ class VoicesTest {
     }
 
     @Test
+    void rejectsUpdatesToAnArchivedVoice() {
+        var voiceId = UUID.randomUUID();
+        when(voices.findById(voiceId)).thenReturn(Mono.just(voice(
+                voiceId,
+                "alice",
+                "workspace-a",
+                CreationValues.VOICE_STATUS_ARCHIVED,
+                CreationValues.VISIBILITY_PRIVATE)));
+
+        StepVerifier.create(service.update(
+                        ALICE,
+                        voiceId,
+                        new VoiceProfileUpdateRequest("新名称", null, null, Map.of())))
+                .expectErrorSatisfies(error -> assertApiError(
+                        error, 409, "voice-archived"))
+                .verify();
+        verify(voices, never()).updateContent(any());
+    }
+
+    @Test
     void archivesAnOwnedVoiceWithoutDeletingIt() {
         var voiceId = UUID.randomUUID();
         when(voices.findById(voiceId)).thenReturn(Mono.just(voice(
@@ -538,34 +558,93 @@ class VoicesTest {
                 voiceId,
                 "alice",
                 "workspace-a",
-                CreationValues.VOICE_STATUS_DISABLED,
+                CreationValues.VOICE_STATUS_ARCHIVED,
                 CreationValues.VISIBILITY_PRIVATE);
         when(voices.archive(voiceId, "alice", "workspace-a", NOW))
                 .thenReturn(Mono.just(archived));
 
         StepVerifier.create(service.archive(ALICE, voiceId))
                 .assertNext(voice -> assertThat(voice.status())
-                        .isEqualTo(CreationValues.VOICE_STATUS_DISABLED))
+                        .isEqualTo(CreationValues.VOICE_STATUS_ARCHIVED))
                 .verifyComplete();
+    }
+
+    @Test
+    void rejectsArchivingAnAlreadyArchivedVoice() {
+        var voiceId = UUID.randomUUID();
+        when(voices.findById(voiceId)).thenReturn(Mono.just(voice(
+                voiceId,
+                "alice",
+                "workspace-a",
+                CreationValues.VOICE_STATUS_ARCHIVED,
+                CreationValues.VISIBILITY_PRIVATE)));
+
+        StepVerifier.create(service.archive(ALICE, voiceId))
+                .expectErrorSatisfies(error -> assertApiError(
+                        error, 409, "voice-archived"))
+                .verify();
+        verify(voices, never()).archive(any(), any(), any(), any());
     }
 
     @Test
     void archivesAnyVoiceForPlatformAdministration() {
         var voiceId = UUID.randomUUID();
-        when(voices.disable(voiceId, NOW)).thenReturn(Mono.just(voice(
+        when(voices.findById(voiceId)).thenReturn(Mono.just(voice(
                 voiceId,
                 "bob",
                 "workspace-b",
-                CreationValues.VOICE_STATUS_DISABLED,
+                CreationValues.VOICE_STATUS_ACTIVE,
+                CreationValues.VISIBILITY_PRIVATE)));
+        when(voices.archive(voiceId, "bob", "workspace-b", NOW)).thenReturn(Mono.just(voice(
+                voiceId,
+                "bob",
+                "workspace-b",
+                CreationValues.VOICE_STATUS_ARCHIVED,
                 CreationValues.VISIBILITY_PRIVATE)));
 
         StepVerifier.create(service.archiveManaged(voiceId))
                 .assertNext(voice -> {
                     assertThat(voice.ownerId()).isEqualTo("bob");
                     assertThat(voice.workspaceId()).isEqualTo("workspace-b");
-                    assertThat(voice.status()).isEqualTo(CreationValues.VOICE_STATUS_DISABLED);
+                    assertThat(voice.status()).isEqualTo(CreationValues.VOICE_STATUS_ARCHIVED);
                 })
                 .verifyComplete();
+    }
+
+    @Test
+    void deletesAnArchivedOwnedVoiceAfterProviderCleanup() {
+        var voiceId = UUID.randomUUID();
+        var archived = voice(
+                voiceId,
+                "alice",
+                "workspace-a",
+                CreationValues.VOICE_STATUS_ARCHIVED,
+                CreationValues.VISIBILITY_PRIVATE);
+        when(voices.findById(voiceId)).thenReturn(Mono.just(archived));
+        when(provider.delete("workspace-a", "provider-voice-1")).thenReturn(Mono.empty());
+        when(voices.delete(voiceId)).thenReturn(Mono.just(true));
+
+        StepVerifier.create(service.delete(ALICE, voiceId))
+                .assertNext(voice -> assertThat(voice.id()).isEqualTo(voiceId))
+                .verifyComplete();
+    }
+
+    @Test
+    void rejectsDeletingAnActiveVoice() {
+        var voiceId = UUID.randomUUID();
+        when(voices.findById(voiceId)).thenReturn(Mono.just(voice(
+                voiceId,
+                "alice",
+                "workspace-a",
+                CreationValues.VOICE_STATUS_ACTIVE,
+                CreationValues.VISIBILITY_PRIVATE)));
+
+        StepVerifier.create(service.delete(ALICE, voiceId))
+                .expectErrorSatisfies(error -> assertApiError(
+                        error, 409, "voice-delete-state-invalid"))
+                .verify();
+        verify(provider, never()).delete(any(), any());
+        verify(voices, never()).delete(any());
     }
 
     @Test
@@ -638,6 +717,12 @@ class VoicesTest {
     @Test
     void disablesAnyVoiceForAdministration() {
         var voiceId = UUID.randomUUID();
+        when(voices.findById(voiceId)).thenReturn(Mono.just(voice(
+                voiceId,
+                "alice",
+                "workspace-a",
+                CreationValues.VOICE_STATUS_ACTIVE,
+                CreationValues.VISIBILITY_PRIVATE)));
         when(voices.disable(voiceId, NOW)).thenReturn(Mono.just(voice(
                 voiceId,
                 "alice",

@@ -77,7 +77,7 @@ public class VoiceEndpoint implements CustomEndpoint {
                         .response(responseBuilder().implementation(VoiceProfile.class)))
                 .POST("/voices/{name}/archive", this::archive, builder -> builder
                         .operationId("archiveVoice")
-                        .description("Disable an owned voice without deleting its record.")
+                        .description("Archive an owned voice without deleting its record.")
                         .tag(TAG)
                         .response(responseBuilder().implementation(VoiceProfile.class)))
                 .POST("/voices/{name}/manage/archive", this::manageArchive, builder -> builder
@@ -85,6 +85,16 @@ public class VoiceEndpoint implements CustomEndpoint {
                         .description("Archive any voice for platform administration.")
                         .tag(TAG)
                         .response(responseBuilder().implementation(VoiceProfile.class)))
+                .DELETE("/voices/{name}", this::delete, builder -> builder
+                        .operationId("deleteVoice")
+                        .description("Permanently delete an archived or disabled voice and its provider voice.")
+                        .tag(TAG)
+                        .response(responseBuilder().responseCode("204").description("Deleted voice")))
+                .DELETE("/voices/{name}/manage", this::manageDelete, builder -> builder
+                        .operationId("deleteManagedVoice")
+                        .description("Permanently delete any non-system archived or disabled voice.")
+                        .tag(TAG)
+                        .response(responseBuilder().responseCode("204").description("Deleted voice")))
                 .POST("/voices/-/create-system", this::createSystem, builder -> builder
                         .operationId("createSystemVoice")
                         .description("Register a verified provider voice as a system voice.")
@@ -172,7 +182,7 @@ public class VoiceEndpoint implements CustomEndpoint {
                 .flatMap(voice -> ServerResponse.ok().bodyValue(voice));
     }
 
-    // 归档等价于停用并收回公开可见性。
+    // 归档是软删除并收回公开可见性。
     private Mono<ServerResponse> archive(ServerRequest request) {
         var voiceId = uuidPath(request);
         return identity
@@ -221,6 +231,37 @@ public class VoiceEndpoint implements CustomEndpoint {
                                 snapshot(voice))
                         .thenReturn(voice))
                 .flatMap(voice -> ServerResponse.ok().bodyValue(voice));
+    }
+
+    private Mono<ServerResponse> delete(ServerRequest request) {
+        var voiceId = uuidPath(request);
+        return identity
+                .resolve(request)
+                .flatMap(owner -> voices.delete(owner, voiceId))
+                .flatMap(voice -> audits
+                        .record(
+                                request,
+                                "DELETE_VOICE",
+                                "VoiceProfile",
+                                voice.id().toString(),
+                                snapshot(voice))
+                        .thenReturn(voice))
+                .flatMap(voice -> ServerResponse.noContent().build());
+    }
+
+    private Mono<ServerResponse> manageDelete(ServerRequest request) {
+        var voiceId = uuidPath(request);
+        return voices
+                .deleteManaged(voiceId)
+                .flatMap(voice -> audits
+                        .record(
+                                request,
+                                "DELETE_MANAGED_VOICE",
+                                "VoiceProfile",
+                                voice.id().toString(),
+                                snapshot(voice))
+                        .thenReturn(voice))
+                .flatMap(voice -> ServerResponse.noContent().build());
     }
 
     // 系统音色归属固定，供全租户共享。

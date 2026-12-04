@@ -985,6 +985,16 @@ export async function archiveVoice(id: string): Promise<VoiceProfile> {
     return (await axiosInstance.post<VoiceProfile>(`${API_ROOT}/voices/${id}/archive`)).data;
 }
 
+// 管理端物理删除已归档或已停用的非系统音色。
+export async function deleteManagedVoice(id: string): Promise<void> {
+    await axiosInstance.delete(`${API_ROOT}/voices/${id}/manage`);
+}
+
+// 用户物理删除本人已归档或已停用的非系统音色。
+export async function deleteVoice(id: string): Promise<void> {
+    await axiosInstance.delete(`${API_ROOT}/voices/${id}`);
+}
+
 // 停用只关闭试听和选择入口，不删除音色数据。
 export async function disableVoice(id: string): Promise<VoiceProfile> {
     return (await axiosInstance.post<VoiceProfile>(`${API_ROOT}/voices/${id}/disable`)).data;

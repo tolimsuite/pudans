@@ -6,6 +6,7 @@ import {
     AudioIcon,
     DeleteIcon,
     EditIcon,
+    FolderIcon,
     MoreIcon,
     PlayCircleIcon,
     PoweroffIcon,
@@ -31,10 +32,12 @@ import {
 
 type VoiceCardProps = {
     canArchive: boolean;
+    canDelete: boolean;
     canDisable: boolean;
     canEdit: boolean;
     canPublish: boolean;
     onArchive?: () => void;
+    onDelete?: () => void;
     onDisable?: () => void;
     onEdit?: () => void;
     onOpen: () => void;
@@ -47,10 +50,12 @@ type VoiceCardProps = {
 // 卡片集中呈现音色摘要，并按管理权限收敛操作入口。
 export function VoiceCard({
     canArchive,
+    canDelete,
     canDisable,
     canEdit,
     canPublish,
     onArchive,
+    onDelete,
     onDisable,
     onEdit,
     onOpen,
@@ -79,9 +84,19 @@ export function VoiceCard({
             ? [
                   {
                       content: "归档音色",
-                      prefixIcon: <DeleteIcon size={16} />,
+                      prefixIcon: <FolderIcon size={16} />,
                       theme: "error" as const,
                       value: "archive",
+                  },
+              ]
+            : []),
+        ...(canDelete && onDelete
+            ? [
+                  {
+                      content: "删除音色",
+                      prefixIcon: <DeleteIcon size={16} />,
+                      theme: "error" as const,
+                      value: "delete",
                   },
               ]
             : []),
@@ -127,6 +142,8 @@ export function VoiceCard({
                                             onDisable?.();
                                         } else if (item.value === "archive") {
                                             onArchive?.();
+                                        } else if (item.value === "delete") {
+                                            onDelete?.();
                                         }
                                     }}
                                     options={actions}

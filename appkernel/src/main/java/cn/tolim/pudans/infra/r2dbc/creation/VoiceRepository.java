@@ -52,7 +52,7 @@ public class VoiceRepository {
 
     private static final String ARCHIVE_SQL = """
             UPDATE voice_profiles
-               SET status = :disabledStatus,
+               SET status = :archivedStatus,
                    visibility = :privateVisibility,
                    updated_at = :updatedAt
              WHERE id = :id
@@ -116,6 +116,11 @@ public class VoiceRepository {
             RETURNING %s
             """.formatted(VOICE_COLUMNS);
 
+    private static final String DELETE_SQL = """
+            DELETE FROM voice_profiles
+             WHERE id = :id
+            """;
+
     private final DatabaseClient databaseClient;
 
     // 插入后回读整行，保证返回字段与查询结果一致
@@ -159,7 +164,7 @@ public class VoiceRepository {
         return spec.map((row, metadata) -> map(row)).one();
     }
 
-    // 归档即停用并收回公开可见性
+    // 归档是软删除并收回公开可见性
     public Mono<VoiceProfile> archive(
             UUID id, String ownerId, String workspaceId, Instant updatedAt) {
         return databaseClient
@@ -167,7 +172,7 @@ public class VoiceRepository {
                 .bind("id", id)
                 .bind("ownerId", ownerId)
                 .bind("workspaceId", workspaceId)
-                .bind("disabledStatus", CreationValues.VOICE_STATUS_DISABLED)
+                .bind("archivedStatus", CreationValues.VOICE_STATUS_ARCHIVED)
                 .bind("privateVisibility", CreationValues.VISIBILITY_PRIVATE)
                 .bind("updatedAt", CreationRows.offset(updatedAt))
                 .map((row, metadata) -> map(row))
@@ -234,6 +239,15 @@ public class VoiceRepository {
                 .bind("updatedAt", CreationRows.offset(updatedAt))
                 .map((row, metadata) -> map(row))
                 .one();
+    }
+
+    public Mono<Boolean> delete(UUID id) {
+        return databaseClient
+                .sql(DELETE_SQL)
+                .bind("id", id)
+                .fetch()
+                .rowsUpdated()
+                .map(count -> count > 0);
     }
 
     // 无游标时显式绑定空值，保证 SQL 参数类型。

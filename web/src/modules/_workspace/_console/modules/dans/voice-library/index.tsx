@@ -17,6 +17,8 @@ import {
     type VoiceProfile,
     archiveManagedVoice,
     archiveVoice,
+    deleteManagedVoice,
+    deleteVoice,
     disableVoice,
     listAllVoices,
     listMyVoices,
@@ -48,7 +50,7 @@ const USER_TABS = [
 ] as const;
 
 type VoiceTab = (typeof MANAGE_TABS)[number]["value"];
-type VoiceAction = "archive" | "disable" | "publish";
+type VoiceAction = "archive" | "delete" | "disable" | "publish";
 
 const KIND_OPTIONS = [
     { label: "全部类型", value: "all" },
@@ -63,6 +65,7 @@ const STATUS_OPTIONS = [
     { label: "待审核", value: "PENDING" },
     { label: "已拒绝", value: "REJECTED" },
     { label: "已停用", value: "DISABLED" },
+    { label: "已归档", value: "ARCHIVED" },
 ];
 
 // 音色库统一管理范围切换、筛选与试听状态，避免各视图重复维护。
@@ -166,6 +169,10 @@ export function VoiceLibraryView({ mode = "manage" }: { mode?: "manage" | "user"
     // 管理端可操作全部音色，用户端只允许操作本人创建的音色。
     const canOperateVoice = (voice: VoiceProfile) =>
         mode === "user" ? Boolean(username && voice.ownerId === username) : canManage;
+    const canDeleteVoice = (voice: VoiceProfile) =>
+        canOperateVoice(voice) &&
+        voice.kind !== "SYSTEM" &&
+        (voice.status === "ARCHIVED" || voice.status === "DISABLED");
     // 刷新只重取当前范围，避免切换标签时重复请求无关列表。
     const refresh = () => void activeQuery.refetch();
     // 清除筛选但不切换标签，保留用户当前的数据范围。
@@ -218,6 +225,13 @@ export function VoiceLibraryView({ mode = "manage" }: { mode?: "manage" | "user"
             } else if (action === "disable") {
                 await disableVoice(voice.id);
                 prompt.success({ content: "音色已停用。" });
+            } else if (action === "delete") {
+                if (mode === "user") {
+                    await deleteVoice(voice.id);
+                } else {
+                    await deleteManagedVoice(voice.id);
+                }
+                prompt.success({ content: "音色已删除。" });
             } else {
                 if (mode === "user") {
                     await archiveVoice(voice.id);
@@ -234,16 +248,18 @@ export function VoiceLibraryView({ mode = "manage" }: { mode?: "manage" | "user"
         }
     };
     // 归档和停用影响后续使用，必须先让用户确认影响范围。
-    const confirmAction = (voice: VoiceProfile, action: "archive" | "disable") => {
+    const confirmAction = (voice: VoiceProfile, action: "archive" | "delete" | "disable") => {
         const content =
             action === "archive"
                 ? `归档后音色将不可再用于语音生成，确定归档“${voice.name ?? voice.id}”吗？`
-                : `停用后音色将不可再被引用，确定停用“${voice.name ?? voice.id}”吗？`;
+                : action === "disable"
+                  ? `停用后音色将不可再被引用，确定停用“${voice.name ?? voice.id}”吗？`
+                  : `删除后音色会同时从供应商移除且无法恢复，确定删除“${voice.name ?? voice.id}”吗？`;
         confirmGlobalDialog({
             content,
             danger: true,
             onConfirm: () => void runAction(voice, action),
-            title: action === "archive" ? "归档音色" : "停用音色",
+            title: action === "archive" ? "归档音色" : action === "disable" ? "停用音色" : "删除音色",
         });
     };
     // 新建前清空编辑对象，避免表单沿用上一次编辑数据。
@@ -290,7 +306,7 @@ export function VoiceLibraryView({ mode = "manage" }: { mode?: "manage" | "user"
             description={
                 mode === "user"
                     ? "创建并管理自己的克隆音色与设计音色，浏览公开音色并试听。"
-                    : "管理系统音色、克隆音色与设计音色，试听样本并控制公开范围与停用状态。"
+                    : "管理系统音色、克隆音色与设计音色，试听样本并控制公开范围、停用与归档状态。"
             }
             icon={<SoundIcon size={22} />}
             metrics={
@@ -407,9 +423,17 @@ export function VoiceLibraryView({ mode = "manage" }: { mode?: "manage" | "user"
                     <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-2 2xl:grid-cols-3">
                         {filteredVoices.map((voice) => (
                             <VoiceCard
-                                canArchive={canOperateVoice(voice)}
-                                canDisable={mode === "manage" && canManage}
-                                canEdit={canOperateVoice(voice)}
+                                canArchive={canOperateVoice(voice) && voice.status !== "ARCHIVED"}
+                                canDelete={canDeleteVoice(voice)}
+                                canDisable={
+                                    mode === "manage" &&
+                                    canManage &&
+                                    voice.status !== "DISABLED" &&
+                                    voice.status !== "ARCHIVED"
+                                }
+                                canEdit={
+                                    canOperateVoice(voice) && voice.status !== "DISABLED" && voice.status !== "ARCHIVED"
+                                }
                                 canPublish={
                                     mode === "manage" &&
                                     canManage &&
@@ -417,11 +441,25 @@ export function VoiceLibraryView({ mode = "manage" }: { mode?: "manage" | "user"
                                     voice.visibility !== "public"
                                 }
                                 key={voice.id}
-                                onArchive={canOperateVoice(voice) ? () => confirmAction(voice, "archive") : undefined}
-                                onDisable={
-                                    mode === "manage" && canManage ? () => confirmAction(voice, "disable") : undefined
+                                onArchive={
+                                    canOperateVoice(voice) && voice.status !== "ARCHIVED"
+                                        ? () => confirmAction(voice, "archive")
+                                        : undefined
                                 }
-                                onEdit={canOperateVoice(voice) ? () => openEdit(voice) : undefined}
+                                onDelete={canDeleteVoice(voice) ? () => confirmAction(voice, "delete") : undefined}
+                                onDisable={
+                                    mode === "manage" &&
+                                    canManage &&
+                                    voice.status !== "DISABLED" &&
+                                    voice.status !== "ARCHIVED"
+                                        ? () => confirmAction(voice, "disable")
+                                        : undefined
+                                }
+                                onEdit={
+                                    canOperateVoice(voice) && voice.status !== "DISABLED" && voice.status !== "ARCHIVED"
+                                        ? () => openEdit(voice)
+                                        : undefined
+                                }
                                 onOpen={() => setDetailId(voice.id)}
                                 onPlay={() => void togglePreview(voice)}
                                 onPublish={
@@ -444,9 +482,19 @@ export function VoiceLibraryView({ mode = "manage" }: { mode?: "manage" | "user"
 
             {detailVoice ? (
                 <VoiceDetail
-                    canArchive={canOperateVoice(detailVoice)}
-                    canEdit={canOperateVoice(detailVoice)}
-                    onArchive={canOperateVoice(detailVoice) ? () => confirmAction(detailVoice, "archive") : undefined}
+                    canArchive={canOperateVoice(detailVoice) && detailVoice.status !== "ARCHIVED"}
+                    canDelete={canDeleteVoice(detailVoice)}
+                    canEdit={
+                        canOperateVoice(detailVoice) &&
+                        detailVoice.status !== "DISABLED" &&
+                        detailVoice.status !== "ARCHIVED"
+                    }
+                    onArchive={
+                        canOperateVoice(detailVoice) && detailVoice.status !== "ARCHIVED"
+                            ? () => confirmAction(detailVoice, "archive")
+                            : undefined
+                    }
+                    onDelete={canDeleteVoice(detailVoice) ? () => confirmAction(detailVoice, "delete") : undefined}
                     onClose={closeDetail}
                     onDisable={mode === "manage" && canManage ? () => confirmAction(detailVoice, "disable") : undefined}
                     onEdit={() => openEdit(detailVoice)}

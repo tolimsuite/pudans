@@ -188,17 +188,55 @@ public class Voices {
                         ignored -> nameConflict());
     }
 
-    // 归档等价于停用并收回公开可见性
+    // 归档是软删除，重复归档直接拒绝。
     public Mono<VoiceProfile> archive(RequestIdentity identity, UUID voiceId) {
         return requireOwned(identity, voiceId)
-                .flatMap(existing -> voices
-                        .archive(existing.id(), existing.ownerId(), existing.workspaceId(), now())
-                        .switchIfEmpty(Mono.defer(() -> Mono.error(voiceNotFound()))));
+                .flatMap(this::archiveExisting);
     }
 
-    // 管理端归档复用停用逻辑
+    // 管理端归档跳过归属校验，保留状态前置校验。
     public Mono<VoiceProfile> archiveManaged(UUID voiceId) {
-        return disable(voiceId);
+        return require(voiceId).flatMap(this::archiveExisting);
+    }
+
+    // 物理删除只允许已归档或已停用的普通音色，并先清理供应商音色。
+    public Mono<VoiceProfile> delete(RequestIdentity identity, UUID voiceId) {
+        return requireOwned(identity, voiceId).flatMap(this::deleteExisting);
+    }
+
+    // 管理端删除同样保留系统音色保护。
+    public Mono<VoiceProfile> deleteManaged(UUID voiceId) {
+        return require(voiceId).flatMap(this::deleteExisting);
+    }
+
+    private Mono<VoiceProfile> archiveExisting(VoiceProfile existing) {
+        if (CreationValues.VOICE_STATUS_ARCHIVED.equals(existing.status())) {
+            return Mono.error(new ApiException(
+                    HttpStatus.CONFLICT, "voice-archived", "音色已归档，无需重复归档。"));
+        }
+        return voices
+                .archive(existing.id(), existing.ownerId(), existing.workspaceId(), now())
+                .switchIfEmpty(Mono.defer(() -> Mono.error(voiceNotFound())));
+    }
+
+    private Mono<VoiceProfile> deleteExisting(VoiceProfile existing) {
+        if (CreationValues.VOICE_KIND_SYSTEM.equals(existing.kind())) {
+            return Mono.error(new ApiException(
+                    HttpStatus.CONFLICT, "voice-system-delete-forbidden", "系统音色不能删除。"));
+        }
+        if (!CreationValues.VOICE_STATUS_ARCHIVED.equals(existing.status())
+                && !CreationValues.VOICE_STATUS_DISABLED.equals(existing.status())) {
+            return Mono.error(new ApiException(
+                    HttpStatus.CONFLICT,
+                    "voice-delete-state-invalid",
+                    "请先归档或停用音色后再删除。"));
+        }
+        var providerDelete = StringUtils.hasText(existing.providerVoiceId())
+                ? provider.delete(existing.workspaceId(), existing.providerVoiceId())
+                : Mono.<Void>empty();
+        return providerDelete
+                .then(voices.delete(existing.id()))
+                .flatMap(deleted -> deleted ? Mono.just(existing) : Mono.error(voiceNotFound()));
     }
 
     // 系统音色归属固定，供全租户共享
@@ -249,17 +287,31 @@ public class Voices {
 
     // 停用后不能再用于合成或公开
     public Mono<VoiceProfile> disable(UUID voiceId) {
-        return voices
-                .disable(voiceId, now())
-                .switchIfEmpty(Mono.error(voiceNotFound()));
+        return require(voiceId).flatMap(existing -> {
+            if (CreationValues.VOICE_STATUS_DISABLED.equals(existing.status())) {
+                return Mono.error(new ApiException(
+                        HttpStatus.CONFLICT, "voice-disabled", "音色已停用，无需重复停用。"));
+            }
+            if (CreationValues.VOICE_STATUS_ARCHIVED.equals(existing.status())) {
+                return Mono.error(new ApiException(
+                        HttpStatus.CONFLICT, "voice-archived", "已归档的音色不能停用。"));
+            }
+            return voices
+                    .disable(existing.id(), now())
+                    .switchIfEmpty(Mono.error(voiceNotFound()));
+        });
     }
 
-    // 已停用音色不可编辑，未传字段保留原值避免覆盖。
+    // 已停用或已归档音色不可编辑，未传字段保留原值避免覆盖。
     private Mono<VoiceProfile> updateContent(
             VoiceProfile existing, NormalizedUpdate content) {
         if (CreationValues.VOICE_STATUS_DISABLED.equals(existing.status())) {
             return Mono.error(new ApiException(
                     HttpStatus.CONFLICT, "voice-disabled", "已停用的音色不能编辑。"));
+        }
+        if (CreationValues.VOICE_STATUS_ARCHIVED.equals(existing.status())) {
+            return Mono.error(new ApiException(
+                    HttpStatus.CONFLICT, "voice-archived", "已归档的音色不能编辑。"));
         }
         var updated = new VoiceProfile(
                 existing.id(),
