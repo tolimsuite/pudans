@@ -62,7 +62,7 @@ export function applyConversationRunEvent(current: ConversationLiveRun, event: A
         case "tool.approval_required":
             return {
                 ...current,
-                contents: upsertToolCall(current.contents, approvalToolCall(data.toolCall)),
+                contents: upsertToolCall(current.contents, approvalToolCall(data)),
                 status: "streaming",
             };
         case "tool.result":
@@ -264,14 +264,15 @@ function updateToolCall(
 }
 
 function approvalToolCall(value: unknown): ToolCallInput {
-    const input = objectValue(value);
+    const data = objectValue(value);
+    const toolCall = objectValue(data.toolCall);
 
     return {
-        approvalId: text(input.approvalId),
-        args: jsonValue(input.input),
-        state: text(input.state) || "pending",
-        toolCallId: text(input.id),
-        toolCallName: text(input.name),
+        approvalId: text(data.approvalId),
+        args: jsonValue(toolCall.input),
+        state: text(toolCall.state) || "pending",
+        toolCallId: text(toolCall.id),
+        toolCallName: text(toolCall.name),
     };
 }
 
