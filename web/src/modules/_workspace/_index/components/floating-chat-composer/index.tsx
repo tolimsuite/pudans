@@ -681,7 +681,12 @@ export function FloatingChatComposer({
         if (mediaMode !== "audio") {
             setSettings((current) => normalizeComposerSettings(mediaMode, nextModelOption, current, toolMode));
         } else {
-            setAudioSettings((current) => ({ ...current, voiceId: undefined, voiceName: undefined }));
+            setAudioSettings((current) => ({
+                ...current,
+                language: undefined,
+                voiceId: undefined,
+                voiceName: undefined,
+            }));
         }
 
         setQuantity((current) => normalizeComposerQuantity(nextModelOption, mediaMode, current));

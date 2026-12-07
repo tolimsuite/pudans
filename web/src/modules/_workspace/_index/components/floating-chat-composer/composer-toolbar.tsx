@@ -17,6 +17,7 @@ import {
     type ComposerToolMode,
     composerHasParameter,
     composerHasSettings,
+    composerLanguageOptions,
     composerQuantityLimit,
     composerResolutionKey,
     getComposerBackgroundLabel,
@@ -102,6 +103,7 @@ export function ComposerToolbar({
     const showMultiCamera = composerHasParameter(currentModel ?? model, mediaMode, "multiCamera");
     const showQuantity = mediaMode === "image" && composerHasParameter(currentModel ?? model, mediaMode, "quantity");
     const showSettings = composerHasSettings(currentModel ?? model, mediaMode);
+    const languageOptions = composerLanguageOptions(currentModel ?? model, mediaMode);
     const settingsSummary = [
         showResolution ? effectiveSettings.resolution : null,
         showBackground ? backgroundLabel : null,
@@ -120,6 +122,7 @@ export function ComposerToolbar({
                 <div className={styles.toolbarLeading}>
                     {isAudioMode ? (
                         <ComposerAudioToolbar
+                            languageOptions={languageOptions}
                             modelId={currentModel?.id}
                             onChangeSettings={onChangeAudioSettings}
                             onToggleTag={onToggleAudioTag}
