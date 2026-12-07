@@ -92,6 +92,8 @@ public class DashScopeVoiceProviderGateway implements VoiceProviderGateway {
 
     private final AiDefaultModelRepository defaults;
 
+    private final DashScopeMediaClient media;
+
     @Override
     public String provider() {
         return QWEN_PROVIDER;
@@ -141,6 +143,55 @@ public class DashScopeVoiceProviderGateway implements VoiceProviderGateway {
                 return postEnrollment(channel, body).then();
             });
         });
+    }
+
+    @Override
+    public Mono<PreviewAudio> preview(
+            String workspaceId,
+            String providerModelId,
+            String providerVoiceId,
+            String text,
+            String language) {
+        return Mono.defer(() -> {
+            if (!StringUtils.hasText(providerModelId) || !StringUtils.hasText(providerVoiceId)) {
+                return Mono.error(localFailure(
+                        "voice-provider-id-required", "音色缺少供应商模型或音色标识，无法试听。"));
+            }
+            if (!StringUtils.hasText(text)) {
+                return Mono.error(localFailure(
+                        "voice-preview-text-required", "试听文案不能为空。"));
+            }
+            return resolveChannel(workspaceId)
+                    .flatMap(channel -> media.speech(new DashScopeMediaClient.SpeechRequest(
+                            DashScopeProvider.mediaBaseUrl(channel.channel().getBaseUrl()),
+                            channel.apiKey(),
+                            providerModelId.trim(),
+                            text.trim(),
+                            providerVoiceId.trim(),
+                            "wav",
+                            1.0,
+                            50,
+                            DashScopeLanguageHints.normalize(language),
+                            null)))
+                    .map(result -> {
+                        if (StringUtils.hasText(result.url())) {
+                            return new PreviewAudio(secureAudioUrl(result.url()));
+                        }
+                        if (StringUtils.hasText(result.base64())) {
+                            return new PreviewAudio("data:audio/wav;base64," + result.base64());
+                        }
+                        throw new ApiException(
+                                HttpStatus.BAD_GATEWAY,
+                                "voice-preview-invalid-response",
+                                "音色试听服务未返回可播放的音频。");
+                    })
+                    .onErrorMap(DashScopeVoiceProviderGateway::providerFailure);
+        });
+    }
+
+    // 云端页面为 HTTPS，供应商 HTTP 音频需升级协议避免混合内容拦截。
+    private static String secureAudioUrl(String url) {
+        return url.startsWith("http://") ? "https://" + url.substring("http://".length()) : url;
     }
 
     // 设计音色用文案生成声音，试听文案由供应商直接合成预览。

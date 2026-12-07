@@ -352,7 +352,14 @@ public final class GenerationParameterSchema {
                 continue;
             }
             var value = settings.get(key);
-            if (value == null || !options.contains(value.toString().trim())) {
+            if (value == null) {
+                if (Boolean.TRUE.equals(parameter.get("optional"))) {
+                    continue;
+                }
+                throw new ApiException(
+                        HttpStatus.BAD_REQUEST, invalidCode(key), invalidMessage(key));
+            }
+            if (!options.contains(value.toString().trim())) {
                 throw new ApiException(
                         HttpStatus.BAD_REQUEST, invalidCode(key), invalidMessage(key));
             }

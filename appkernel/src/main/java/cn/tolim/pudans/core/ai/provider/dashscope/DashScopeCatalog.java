@@ -2,6 +2,7 @@ package cn.tolim.pudans.core.ai.provider.dashscope;
 
 import cn.tolim.pudans.contract.ai.AiModelType;
 import cn.tolim.pudans.core.ai.provider.AiProviderModel;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -18,6 +19,13 @@ final class DashScopeCatalog {
 
     private static final List<String> QWEN_IMAGE_SIZES = List.of(
             "2048*2048", "1536*1024", "1024*1536", "1280*720", "720*1280", "1024*1024", "512*512");
+
+    private static final List<String> AUDIO_LANGUAGES = List.of(
+            "zh", "en", "fr", "de", "ja", "ko", "ru", "pt", "th", "id", "vi", "es", "it", "ms", "fil", "ar");
+
+    private static final String AUDIO_LANGUAGE_OTHER = "other";
+
+    private static final String AUDIO_OTHER_LANGUAGE_MODEL = "qwen-audio-3.1-tts-flash";
 
     private static final List<AiProviderModel> MEDIA_MODELS = List.of(
             model(
@@ -147,7 +155,7 @@ final class DashScopeCatalog {
         var schema = switch (type) {
             case VIDEO -> videoSchema();
             case IMAGE -> imageSchema(modelId, imageEdit);
-            case AUDIO -> audioSchema();
+            case AUDIO -> audioSchema(modelId);
             default -> Map.<String, Object>of();
         };
         return new AiProviderModel(
@@ -206,13 +214,19 @@ final class DashScopeCatalog {
     }
 
     // 语音合成只支持非流式 WAV，语速与音量按官方范围声明。
-    private static Map<String, Object> audioSchema() {
+    private static Map<String, Object> audioSchema(String modelId) {
         var parameters = new LinkedHashMap<String, Object>();
         parameters.put("voiceId", stringParameter(true));
         parameters.put("format", enumParameter(List.of("wav"), "wav"));
         parameters.put("rate", numberRangeParameter(0.5, 2.0, 1.0));
         parameters.put("volume", rangeParameter(0, 100, 50));
-        parameters.put("language", stringParameter(false));
+        var languages = new ArrayList<>(AUDIO_LANGUAGES);
+        if (AUDIO_OTHER_LANGUAGE_MODEL.equalsIgnoreCase(modelId)) {
+            languages.add(AUDIO_LANGUAGE_OTHER);
+        }
+        var languageParameter = new LinkedHashMap<>(enumParameter(languages, null));
+        languageParameter.put("optional", true);
+        parameters.put("language", Map.copyOf(languageParameter));
         parameters.put("instruction", stringParameter(false));
         var defaults = new LinkedHashMap<String, Object>();
         defaults.put("format", "wav");
@@ -230,7 +244,9 @@ final class DashScopeCatalog {
         var parameter = new LinkedHashMap<String, Object>();
         parameter.put("type", "enum");
         parameter.put("enum", values);
-        parameter.put("default", defaultValue);
+        if (defaultValue != null) {
+            parameter.put("default", defaultValue);
+        }
         return Map.copyOf(parameter);
     }
 
