@@ -6,6 +6,8 @@ import cn.tolim.pudans.contract.creation.VoiceProfile;
 import cn.tolim.pudans.contract.creation.dto.VoiceProfileCreateRequest;
 import cn.tolim.pudans.contract.creation.dto.VoiceProfileSystemCreateRequest;
 import cn.tolim.pudans.contract.creation.dto.VoiceProfileUpdateRequest;
+import cn.tolim.pudans.contract.creation.dto.VoicePreviewRequest;
+import cn.tolim.pudans.contract.creation.dto.VoicePreviewView;
 import cn.tolim.pudans.core.creation.content.Voices;
 import cn.tolim.pudans.extension.contract.endpoint.CustomEndpoint;
 import cn.tolim.pudans.infra.exception.ApiException;
@@ -60,6 +62,11 @@ public class VoiceEndpoint implements CustomEndpoint {
                         .description("View a public active voice or a voice owned by the current identity.")
                         .tag(TAG)
                         .response(responseBuilder().implementation(VoiceProfile.class)))
+                .POST("/voices/{name}/preview", this::preview, builder -> builder
+                        .operationId("previewVoice")
+                        .description("Synthesize a short preview with an accessible active voice.")
+                        .tag(TAG)
+                        .response(responseBuilder().implementation(VoicePreviewView.class)))
                 .POST("/voices/-/create", this::create, builder -> builder
                         .operationId("createVoice")
                         .description("Clone or design a private voice through the configured provider.")
@@ -143,6 +150,19 @@ public class VoiceEndpoint implements CustomEndpoint {
                 .resolve(request)
                 .flatMap(owner -> voices.view(owner, voiceId))
                 .flatMap(voice -> ServerResponse.ok().bodyValue(voice));
+    }
+
+    // 试听按需调用供应商，不落音色数据。
+    private Mono<ServerResponse> preview(ServerRequest request) {
+        var voiceId = uuidPath(request);
+        return identity
+                .resolve(request)
+                .flatMap(owner -> request
+                        .bodyToMono(VoicePreviewRequest.class)
+                        .defaultIfEmpty(new VoicePreviewRequest(null, null))
+                        .flatMap(body -> voices.preview(owner, voiceId, body)))
+                .map(preview -> new VoicePreviewView(preview.url()))
+                .flatMap(view -> ServerResponse.ok().bodyValue(view));
     }
 
     // 创建走供应商校验，成功后写审计并返回 201。

@@ -12,6 +12,7 @@ import cn.tolim.pudans.contract.creation.VoiceProfile;
 import cn.tolim.pudans.contract.creation.dto.VoiceProfileCreateRequest;
 import cn.tolim.pudans.contract.creation.dto.VoiceProfileSystemCreateRequest;
 import cn.tolim.pudans.contract.creation.dto.VoiceProfileUpdateRequest;
+import cn.tolim.pudans.contract.creation.dto.VoicePreviewRequest;
 import cn.tolim.pudans.core.creation.archive.Assets;
 import cn.tolim.pudans.core.creation.provider.VoiceProviderGateway;
 import cn.tolim.pudans.infra.exception.ApiException;
@@ -449,6 +450,51 @@ class VoicesTest {
                         error, 401, "request-owner-missing"))
                 .verify();
         verify(voices, never()).findById(any());
+    }
+
+    @Test
+    void previewsAnActiveVoiceThroughTheProvider() {
+        var voiceId = UUID.randomUUID();
+        when(voices.findById(voiceId)).thenReturn(Mono.just(voice(
+                voiceId,
+                "alice",
+                "workspace-a",
+                CreationValues.VOICE_STATUS_ACTIVE,
+                CreationValues.VISIBILITY_PRIVATE)));
+        when(provider.preview(
+                        "workspace-a",
+                        "qwen-audio-tts",
+                        "provider-voice-1",
+                        "试用一下这个音色。",
+                        "ja"))
+                .thenReturn(Mono.just(new VoiceProviderGateway.PreviewAudio("https://audio.example/preview.wav")));
+
+        StepVerifier.create(service.preview(
+                        ALICE,
+                        voiceId,
+                        new VoicePreviewRequest("ja", "试用一下这个音色。")))
+                .assertNext(preview -> assertThat(preview.url()).isEqualTo("https://audio.example/preview.wav"))
+                .verifyComplete();
+    }
+
+    @Test
+    void rejectsPreviewTextLongerThanTheProviderLimit() {
+        var voiceId = UUID.randomUUID();
+        when(voices.findById(voiceId)).thenReturn(Mono.just(voice(
+                voiceId,
+                "alice",
+                "workspace-a",
+                CreationValues.VOICE_STATUS_ACTIVE,
+                CreationValues.VISIBILITY_PRIVATE)));
+
+        StepVerifier.create(service.preview(
+                        ALICE,
+                        voiceId,
+                        new VoicePreviewRequest("zh", "试".repeat(201))))
+                .expectErrorSatisfies(error -> assertApiError(
+                        error, 400, "voice-preview-text-too-long"))
+                .verify();
+        verify(provider, never()).preview(any(), any(), any(), any(), any());
     }
 
     @Test

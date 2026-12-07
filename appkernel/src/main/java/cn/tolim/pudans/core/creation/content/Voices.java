@@ -6,6 +6,7 @@ import cn.tolim.pudans.contract.creation.dto.VoiceProfileCreateRequest;
 import cn.tolim.pudans.contract.creation.dto.VoiceProfilePage;
 import cn.tolim.pudans.contract.creation.dto.VoiceProfileSystemCreateRequest;
 import cn.tolim.pudans.contract.creation.dto.VoiceProfileUpdateRequest;
+import cn.tolim.pudans.contract.creation.dto.VoicePreviewRequest;
 import cn.tolim.pudans.core.creation.archive.Assets;
 import cn.tolim.pudans.core.creation.provider.VoiceProviderGateway;
 import cn.tolim.pudans.infra.exception.ApiException;
@@ -44,6 +45,10 @@ public class Voices {
     private static final int CONSENT_REFERENCE_MAX_LENGTH = 255;
 
     private static final int DESIGN_PROMPT_MAX_LENGTH = 2000;
+
+    private static final int PREVIEW_TEXT_MAX_LENGTH = 200;
+
+    private static final String DEFAULT_PREVIEW_TEXT = "你好，这是一段语音试听。";
 
     private static final Set<String> PUBLIC_METADATA_KEYS =
             Set.of("language", "instruction", "sampleText", "durationMs");
@@ -163,6 +168,32 @@ public class Voices {
                         }
                         return Mono.just(voice);
                     });
+        });
+    }
+
+    // 试听使用当前可用音色和真实 TTS 合成，不写入音色数据。
+    public Mono<VoiceProviderGateway.PreviewAudio> preview(
+            RequestIdentity identity, UUID voiceId, VoicePreviewRequest request) {
+        return requireUsableForSpeech(identity, voiceId).flatMap(voice -> {
+            var requested = request == null ? null : request.text();
+            var text = StringUtils.hasText(requested) ? requested.trim() : DEFAULT_PREVIEW_TEXT;
+            if (text.length() > PREVIEW_TEXT_MAX_LENGTH) {
+                return Mono.error(new ApiException(
+                        HttpStatus.BAD_REQUEST,
+                        "voice-preview-text-too-long",
+                        "试听文案不能超过 200 个字符。"));
+            }
+            var requestedLanguage = request == null ? null : request.language();
+            var metadataLanguage = voice.metadata() == null ? null : voice.metadata().get("language");
+            var language = StringUtils.hasText(requestedLanguage)
+                    ? requestedLanguage.trim()
+                    : metadataLanguage == null ? null : metadataLanguage.toString();
+            return provider.preview(
+                    voice.workspaceId(),
+                    voice.providerModelId(),
+                    voice.providerVoiceId(),
+                    text,
+                    language);
         });
     }
 
