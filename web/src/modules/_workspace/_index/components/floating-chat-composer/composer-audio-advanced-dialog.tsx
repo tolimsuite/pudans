@@ -11,7 +11,14 @@ import {
     type VoiceProfile,
     listMyVoices,
     listPublicVoices,
+    previewVoice,
 } from "@/modules/_workspace/_console/modules/dans/composables/_dans";
+import {
+    defaultVoicePreviewText,
+    normalizeVoiceLanguage,
+    voiceLanguageLabel,
+    voiceLanguageOptions,
+} from "@/modules/_workspace/_console/modules/dans/voice-library/composables/_voice-language";
 import {
     voiceKindLabel,
     voiceMetaText,
@@ -30,14 +37,7 @@ const AUDIO_ADVANCED_TABS = [
 
 export type ComposerAudioAdvancedTab = (typeof AUDIO_ADVANCED_TABS)[number]["value"];
 
-const AUDIO_LANGUAGE_OPTIONS = [
-    { label: "中文（普通话）", value: "zh-CN" },
-    { label: "英语", value: "en-US" },
-    { label: "日语", value: "ja-JP" },
-    { label: "韩语", value: "ko-KR" },
-    { label: "俄语", value: "ru-RU" },
-    { label: "法语", value: "fr-FR" },
-] as const;
+const FALLBACK_LANGUAGE_OPTIONS = voiceLanguageOptions("CLONED").flatMap((group) => group.children);
 
 const VOICE_AVATAR_GRADIENTS = [
     "linear-gradient(145deg, #ea8d67, #9f5b4b)",
@@ -49,19 +49,16 @@ const VOICE_AVATAR_GRADIENTS = [
 
 type ComposerAudioAdvancedDialogProps = {
     initialTab: ComposerAudioAdvancedTab;
+    languageOptions: readonly { label: string; value: string }[];
     modelId?: string;
     onChangeSettings: (next: Partial<ComposerAudioSettingsValue>) => void;
     onClose: () => void;
     settings: ComposerAudioSettingsValue;
 };
 
-function audioLanguageLabel(language: string | undefined): string | undefined {
-    return AUDIO_LANGUAGE_OPTIONS.find((option) => option.value === language)?.label;
-}
-
 function voiceDescription(voice: VoiceProfile): string {
     const style = voiceMetaText(voice, "style");
-    const language = audioLanguageLabel(voiceMetaText(voice, "language"));
+    const language = voiceLanguageLabel(voiceMetaText(voice, "language"));
     const details = [style, language].filter(Boolean).join(" · ");
 
     return details || voiceKindLabel(voice.kind);
@@ -76,6 +73,7 @@ function voiceAvatarStyle(voice: VoiceProfile) {
 
 export function ComposerAudioAdvancedDialog({
     initialTab,
+    languageOptions,
     modelId,
     onChangeSettings,
     onClose,
@@ -83,6 +81,7 @@ export function ComposerAudioAdvancedDialog({
 }: ComposerAudioAdvancedDialogProps) {
     const [tab, setTab] = useState<ComposerAudioAdvancedTab>(initialTab);
     const [playingId, setPlayingId] = useState<string>();
+    const [previewingId, setPreviewingId] = useState<string>();
     const audioRef = useRef<HTMLAudioElement>(null);
     const initialVoiceAppliedRef = useRef(false);
     const prompt = useMessagePrompt();
@@ -139,26 +138,34 @@ export function ComposerAudioAdvancedDialog({
     };
 
     const togglePreview = async (voice: VoiceProfile) => {
-        const url = voicePreviewUrl(voice);
         const audio = audioRef.current;
 
-        if (!url || !audio) {
-            prompt.warning({ content: "该音色暂无可用的试听音频。" });
+        if (!audio) {
+            prompt.warning({ content: "当前浏览器无法播放试听音频。" });
             return;
         }
         if (playingId === voice.id) {
             stopPreview();
             return;
         }
+        if (previewingId === voice.id) {
+            return;
+        }
         audio.pause();
         audio.currentTime = 0;
-        audio.src = url;
+        setPreviewingId(voice.id);
         try {
+            const language = normalizeVoiceLanguage(voiceMetaText(voice, "language"));
+            const text = voiceMetaText(voice, "sampleText") ?? defaultVoicePreviewText(language);
+            const url = voicePreviewUrl(voice) ?? (await previewVoice(voice.id, { language, text }));
+            audio.src = url;
             await audio.play();
             setPlayingId(voice.id);
         } catch (playError) {
             prompt.error({ content: consoleErrorMessage(playError, "试听音频加载失败。") });
             setPlayingId(undefined);
+        } finally {
+            setPreviewingId(undefined);
         }
     };
 
@@ -188,6 +195,19 @@ export function ComposerAudioAdvancedDialog({
         }
         setTab(nextTab);
     };
+
+    const displayLanguageOptions = useMemo(() => {
+        const options = languageOptions.length > 0 ? languageOptions : FALLBACK_LANGUAGE_OPTIONS;
+
+        return options.map((option) => {
+            const value = String(option.value);
+
+            return {
+                label: value === "other" ? "其他语种" : (voiceLanguageLabel(value) ?? option.label),
+                value,
+            };
+        });
+    }, [languageOptions]);
 
     useEffect(() => {
         if (initialVoiceAppliedRef.current || compatibleVoices.length === 0) {
@@ -271,7 +291,6 @@ export function ComposerAudioAdvancedDialog({
                                 <div aria-label="可用音色" className={styles.audioVoiceGrid} role="radiogroup">
                                     {compatibleVoices.map((voice) => {
                                         const active = voice.id === settings.voiceId;
-                                        const previewUrl = voicePreviewUrl(voice);
 
                                         return (
                                             <div
@@ -316,7 +335,6 @@ export function ComposerAudioAdvancedDialog({
                                                             : `试听${voice.name ?? ""}`
                                                     }
                                                     className={styles.audioVoicePreview}
-                                                    disabled={!previewUrl}
                                                     icon={
                                                         playingId === voice.id ? (
                                                             <PauseCircleIcon size={18} />
@@ -324,6 +342,7 @@ export function ComposerAudioAdvancedDialog({
                                                             <PlayCircleIcon size={18} />
                                                         )
                                                     }
+                                                    loading={previewingId === voice.id}
                                                     onClick={() => void togglePreview(voice)}
                                                     shape="circle"
                                                     type="button"
@@ -365,9 +384,9 @@ export function ComposerAudioAdvancedDialog({
                                         language: typeof value === "string" && value ? value : undefined,
                                     })
                                 }
-                                options={AUDIO_LANGUAGE_OPTIONS.map((option) => ({ ...option }))}
+                                options={displayLanguageOptions}
                                 placeholder="请选择"
-                                value={settings.language}
+                                value={normalizeVoiceLanguage(settings.language)}
                             />
                         </section>
 

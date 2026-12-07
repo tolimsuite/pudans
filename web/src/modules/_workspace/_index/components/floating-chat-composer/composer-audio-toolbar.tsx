@@ -10,6 +10,7 @@ import { ComposerAudioSettings, formatComposerAudioSpeed } from "./composer-audi
 import type { ComposerAudioSettingsValue } from "./composer-types";
 
 type ComposerAudioToolbarProps = {
+    languageOptions: readonly { label: string; value: string }[];
     modelId?: string;
     onChangeSettings: (next: Partial<ComposerAudioSettingsValue>) => void;
     onToggleTag: (tag: string) => void;
@@ -18,6 +19,7 @@ type ComposerAudioToolbarProps = {
 };
 
 export function ComposerAudioToolbar({
+    languageOptions,
     modelId,
     onChangeSettings,
     onToggleTag,
@@ -141,6 +143,7 @@ export function ComposerAudioToolbar({
             {advancedVisible ? (
                 <ComposerAudioAdvancedDialog
                     initialTab={advancedTab}
+                    languageOptions={languageOptions}
                     modelId={modelId}
                     onChangeSettings={onChangeSettings}
                     onClose={() => setAdvancedVisible(false)}

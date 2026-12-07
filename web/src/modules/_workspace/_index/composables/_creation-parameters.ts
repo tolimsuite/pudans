@@ -1,5 +1,6 @@
 import type { AiCreationModel } from "@pudans-dev/api-client";
 
+import { normalizeVoiceLanguage } from "../../_console/modules/dans/voice-library/composables/_voice-language";
 import type { AiChatComposerFeatureKind } from "../components/ai-chat-composer/chat-input-types";
 
 export type AiCreationParameterDefinition = {
@@ -129,12 +130,14 @@ export function creationModelDefaultSettings(
 
     for (const definition of creationParameterDefinitions(model, kind)) {
         const declared = definition.defaultValue;
+        // 语种为空时交给音色元数据决定，不能自动选中模型首项。
+        const fallbackOption = definition.key === "language" ? undefined : definition.options[0]?.value;
         const value =
             definition.type === "boolean"
                 ? declared !== undefined
                     ? declared === true
                     : definition.options[0]?.value === "true"
-                : (declared ?? definition.options[0]?.value);
+                : (declared ?? fallbackOption);
 
         if (value !== undefined && value !== "") {
             settings[definition.key] =
@@ -312,11 +315,18 @@ function safeParameterValue(
         return Math.round(value * 100) / 100;
     }
 
-    const requestedText = textValue(requested);
+    const requestedText =
+        definition.key === "language" ? normalizeVoiceLanguage(textValue(requested)) : textValue(requested);
+    if (definition.key === "language" && !requestedText) {
+        return undefined;
+    }
     const exact = requestedText ? definition.options.find((option) => option.value === requestedText) : undefined;
 
     if (exact) {
         return exact.value;
+    }
+    if (definition.key === "language") {
+        return undefined;
     }
     const normalizedRequested = requestedText?.toLowerCase();
     const matched = normalizedRequested

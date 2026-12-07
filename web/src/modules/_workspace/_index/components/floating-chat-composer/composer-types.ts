@@ -233,6 +233,13 @@ export function composerRatioOptions(
     return options;
 }
 
+export function composerLanguageOptions(
+    model: ComposerModelReference,
+    mediaMode: ComposerMediaMode,
+): readonly { label: string; value: string }[] {
+    return composerParameter(model, mediaMode, "language")?.options ?? [];
+}
+
 export type ComposerNumberRange = {
     defaultValue: number;
     max: number;

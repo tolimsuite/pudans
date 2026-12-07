@@ -6,6 +6,7 @@ import { Button, Input } from "tdesign-react";
 import { useMessagePrompt } from "@/hooks/ui/use-message-prompt";
 import { consoleErrorMessage } from "@/modules/_workspace/_console/composables/_errors";
 import { type VoiceProfile, createVoice } from "@/modules/_workspace/_console/modules/dans/composables/_dans";
+import { defaultVoicePreviewText } from "@/modules/_workspace/_console/modules/dans/voice-library/composables/_voice-language";
 import { uploadWorkspaceAssets } from "@/modules/_workspace/_index/composables/_workspace-assets";
 
 import styles from "../../styles/floating-chat-composer.module.css";
@@ -207,11 +208,13 @@ export function ComposerAudioVoiceClone({ language, modelId, onCreated }: Compos
             if (!sourceAssetId) {
                 throw new Error("音频样本上传失败。");
             }
+            const sampleText = language ? defaultVoicePreviewText(language) : "";
             const created = await createVoice({
                 kind: "CLONED",
                 metadata: {
                     providerModelId: trimmedModelId,
                     ...(language ? { language } : {}),
+                    ...(sampleText ? { sampleText } : {}),
                 },
                 name: trimmedName,
                 sourceAssetId,
