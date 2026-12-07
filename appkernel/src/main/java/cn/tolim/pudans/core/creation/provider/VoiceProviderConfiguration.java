@@ -45,5 +45,18 @@ class VoiceProviderConfiguration {
                     "voice-provider-not-configured",
                     "音色服务尚未配置，暂时无法删除音色。"));
         }
+
+        @Override
+        public Mono<PreviewAudio> preview(
+                String workspaceId,
+                String providerModelId,
+                String providerVoiceId,
+                String text,
+                String language) {
+            return Mono.error(new ApiException(
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    "voice-provider-not-configured",
+                    "音色服务尚未配置，暂时无法试听音色。"));
+        }
     }
 }

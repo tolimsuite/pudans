@@ -17,6 +17,13 @@ public interface VoiceProviderGateway {
 
     Mono<Void> delete(String workspaceId, String providerVoiceId);
 
+    Mono<PreviewAudio> preview(
+            String workspaceId,
+            String providerModelId,
+            String providerVoiceId,
+            String text,
+            String language);
+
     record VoiceRegistration(
             String workspaceId,
             String name,
@@ -27,4 +34,6 @@ public interface VoiceProviderGateway {
             Map<String, Object> metadata) {}
 
     record CreatedVoice(String providerModelId, String providerVoiceId) {}
+
+    record PreviewAudio(String url) {}
 }

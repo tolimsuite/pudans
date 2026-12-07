@@ -199,7 +199,8 @@ class DashScopeCatalogTest {
         assertThat(schema.normalize(Map.of()))
                 .containsEntry("format", "wav")
                 .containsEntry("rate", 1.0)
-                .containsEntry("volume", 50);
+                .containsEntry("volume", 50)
+                .doesNotContainKey("language");
         schema.validate(
                 GenerationTask.Operation.SPEECH,
                 schema.normalize(Map.of(
@@ -243,6 +244,17 @@ class DashScopeCatalogTest {
     }
 
     @Test
+    void declaresTheDocumentedSynthesisLanguagesAndFlashOnlyOtherLanguage() {
+        assertThat(audioLanguages(documented("qwen-audio-3.1-tts-flash")))
+                .contains(
+                        "zh", "en", "fr", "de", "ja", "ko", "ru", "pt",
+                        "th", "id", "vi", "es", "it", "ms", "fil", "ar", "other");
+        assertThat(audioLanguages(documented("qwen-audio-3.1-tts-plus")))
+                .contains("zh", "en", "fr", "de", "ja", "ko", "ru", "pt", "th", "id", "vi", "es", "it", "ms", "fil", "ar")
+                .doesNotContain("other");
+    }
+
+    @Test
     void enrichesAProviderListedModelWithTheDocumentedSchema() {
         var enriched = DashScopeCatalog.enrich(
                 new AiProviderModel("wan3.0-video", "wan3.0-video", AiModelType.VIDEO, "provider"));
@@ -266,5 +278,15 @@ class DashScopeCatalogTest {
                 .filter(model -> model.modelId().equals(modelId))
                 .findFirst()
                 .orElseThrow();
+    }
+
+    private static List<String> audioLanguages(AiProviderModel model) {
+        var mediaTypes = (Map<?, ?>) model.parameterSchema().get("mediaTypes");
+        var audio = mediaTypes == null ? null : (Map<?, ?>) mediaTypes.get("audio");
+        var parameters = audio == null ? null : (Map<?, ?>) audio.get("parameters");
+        var language = parameters == null ? null : (Map<?, ?>) parameters.get("language");
+        return language == null || !(language.get("enum") instanceof List<?> values)
+                ? List.of()
+                : values.stream().map(String::valueOf).toList();
     }
 }
