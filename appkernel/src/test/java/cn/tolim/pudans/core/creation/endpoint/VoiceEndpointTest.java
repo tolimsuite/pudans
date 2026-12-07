@@ -13,7 +13,9 @@ import cn.tolim.pudans.contract.creation.dto.VoiceProfileCreateRequest;
 import cn.tolim.pudans.contract.creation.dto.VoiceProfilePage;
 import cn.tolim.pudans.contract.creation.dto.VoiceProfileSystemCreateRequest;
 import cn.tolim.pudans.contract.creation.dto.VoiceProfileUpdateRequest;
+import cn.tolim.pudans.contract.creation.dto.VoicePreviewRequest;
 import cn.tolim.pudans.core.creation.content.Voices;
+import cn.tolim.pudans.core.creation.provider.VoiceProviderGateway;
 import cn.tolim.pudans.infra.utils.ReactiveRequestIdentity;
 import cn.tolim.pudans.infra.utils.RequestIdentity;
 import java.time.Instant;
@@ -117,6 +119,26 @@ class VoiceEndpointTest {
                 .expectBody()
                 .jsonPath("$.id")
                 .isEqualTo(voiceId.toString());
+    }
+
+    @Test
+    void previewsAVoiceWithARealTtsUrl() {
+        var voiceId = UUID.randomUUID();
+        var request = new VoicePreviewRequest("zh", "你好，这是一段语音试听。");
+        when(identity.resolve(any())).thenReturn(Mono.just(ALICE));
+        when(voices.preview(ALICE, voiceId, request))
+                .thenReturn(Mono.just(new VoiceProviderGateway.PreviewAudio("https://audio.example/preview.wav")));
+
+        client.post()
+                .uri("/voices/{id}/preview", voiceId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(request)
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .jsonPath("$.url")
+                .isEqualTo("https://audio.example/preview.wav");
     }
 
     @Test
