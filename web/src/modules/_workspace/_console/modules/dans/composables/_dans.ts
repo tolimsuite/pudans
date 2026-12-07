@@ -957,6 +957,20 @@ export async function listPublicVoices(limit = 100): Promise<VoiceProfilePage> {
     return (await axiosInstance.get<VoiceProfilePage>(`${API_ROOT}/voices/-/public`, { params: { limit } })).data;
 }
 
+export type VoicePreviewInput = {
+    language?: string;
+    text?: string;
+};
+
+type VoicePreviewResult = {
+    url: string;
+};
+
+// 试听按需调用后端 TTS，返回有效期内的真实音频地址。
+export async function previewVoice(id: string, input: VoicePreviewInput = {}): Promise<string> {
+    return (await axiosInstance.post<VoicePreviewResult>(`${API_ROOT}/voices/${id}/preview`, input)).data.url;
+}
+
 export async function createVoice(input: VoiceProfileCreateInput): Promise<VoiceProfile> {
     return (await axiosInstance.post<VoiceProfile>(`${API_ROOT}/voices/-/create`, input)).data;
 }

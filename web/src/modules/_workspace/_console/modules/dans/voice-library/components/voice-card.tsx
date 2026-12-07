@@ -23,7 +23,6 @@ import {
     voiceKindLabel,
     voiceMetaText,
     voiceOwnerLabel,
-    voicePreviewUrl,
     voiceProviderLabel,
     voiceStatusMeta,
     voiceSummary,
@@ -68,7 +67,7 @@ export function VoiceCard({
     const language = voiceLanguageLabel(voiceMetaText(voice, "language")) ?? "未标注语言";
     const instruction = voiceInstruction(voice) ?? voiceKindLabel(voice.kind);
     // 归档音色仅保留资料，不展示无效的试听入口。
-    const canPreview = Boolean(voicePreviewUrl(voice));
+    const canPreview = voice.status === "ACTIVE";
     const actions: DropdownOption[] = [
         ...(canPreview
             ? [{ content: playing ? "停止试听" : "试听音色", prefixIcon: <AudioIcon size={16} />, value: "play" }]

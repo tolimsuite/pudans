@@ -16,14 +16,13 @@ import { GlobalDialog } from "@/components/ui";
 import { formatDateTime } from "@/modules/_workspace/_console/composables/_format";
 
 import type { VoiceProfile } from "../../composables/_dans";
-import { voiceLanguageLabel } from "../composables/_voice-language";
+import { defaultVoicePreviewText, voiceLanguageLabel } from "../composables/_voice-language";
 import {
     voiceInstruction,
     voiceKindLabel,
     voiceMetaNumber,
     voiceMetaText,
     voiceOwnerLabel,
-    voicePreviewUrl,
     voiceProviderLabel,
     voiceStatusMeta,
     voiceSummary,
@@ -63,14 +62,15 @@ export function VoiceDetail({
     voice,
 }: VoiceDetailProps) {
     const status = voiceStatusMeta(voice.status);
-    const language = voiceLanguageLabel(voiceMetaText(voice, "language"));
+    const voiceLanguage = voiceMetaText(voice, "language");
+    const language = voiceLanguageLabel(voiceLanguage);
     const instruction = voiceInstruction(voice);
-    const sampleText = voiceMetaText(voice, "sampleText");
+    const sampleText = voiceMetaText(voice, "sampleText") ?? (defaultVoicePreviewText(voiceLanguage) || undefined);
     const durationMs = voiceMetaNumber(voice, "durationMs");
     const durationSeconds = voiceMetaNumber(voice, "durationSeconds");
     const duration = durationMs ? Math.round(durationMs / 1000) : durationSeconds;
     // 试听入口复用列表规则，归档音色统一显示为暂无试听。
-    const hasPreview = Boolean(voicePreviewUrl(voice));
+    const hasPreview = voice.status === "ACTIVE";
     const canPublish = voice.status === "ACTIVE" && voice.visibility !== "public";
 
     return (
