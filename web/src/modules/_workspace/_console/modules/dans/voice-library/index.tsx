@@ -23,13 +23,14 @@ import {
     listAllVoices,
     listMyVoices,
     listPublicVoices,
+    previewVoice,
     publishVoice,
 } from "../composables/_dans";
 import { DANS_VOICE_ALL_KEY, DANS_VOICE_MINE_KEY, DANS_VOICE_PUBLIC_KEY } from "../composables/_query-keys";
 import { VoiceCard } from "./components/voice-card";
 import { VoiceDetail } from "./components/voice-detail";
 import { VoiceDialog } from "./components/voice-dialog";
-import { voiceLanguageLabel } from "./composables/_voice-language";
+import { defaultVoicePreviewText, voiceLanguageLabel } from "./composables/_voice-language";
 import {
     voiceInstruction,
     voiceMetaText,
@@ -79,6 +80,7 @@ export function VoiceLibraryView({ mode = "manage" }: { mode?: "manage" | "user"
     const [editingVoice, setEditingVoice] = useState<VoiceProfile>();
     const [pendingVoiceId, setPendingVoiceId] = useState<string>();
     const [playingId, setPlayingId] = useState<string>();
+    const [previewingId, setPreviewingId] = useState<string>();
     const audioRef = useRef<HTMLAudioElement>(null);
     const prompt = useMessagePrompt();
     const queryClient = useQueryClient();
@@ -194,25 +196,33 @@ export function VoiceLibraryView({ mode = "manage" }: { mode?: "manage" | "user"
     };
     // 试听只播放后端下发的 TTS 地址，保持单实例并拒绝归档音色。
     const togglePreview = async (voice: VoiceProfile) => {
-        const url = voicePreviewUrl(voice);
         const audio = audioRef.current;
-        if (!url || !audio) {
-            prompt.warning({ content: "该音色暂无可用的试听音频。" });
+        if (!audio) {
+            prompt.warning({ content: "当前浏览器无法播放试听音频。" });
             return;
         }
         if (playingId === voice.id) {
             stopPreview();
             return;
         }
+        if (previewingId === voice.id) {
+            return;
+        }
         audio.pause();
         audio.currentTime = 0;
-        audio.src = url;
+        setPreviewingId(voice.id);
         try {
+            const language = voiceMetaText(voice, "language");
+            const text = voiceMetaText(voice, "sampleText") ?? defaultVoicePreviewText(language);
+            const url = voicePreviewUrl(voice) ?? (await previewVoice(voice.id, { language, text }));
+            audio.src = url;
             await audio.play();
             setPlayingId(voice.id);
         } catch (error) {
             prompt.error({ content: consoleErrorMessage(error, "试听音频加载失败。") });
             setPlayingId(undefined);
+        } finally {
+            setPreviewingId(undefined);
         }
     };
     // 操作成功后统一刷新查询，确保详情与列表状态同步。
