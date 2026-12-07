@@ -2,7 +2,7 @@
   "openapi": "3.0.1",
   "info": {
     "title": "pudans",
-    "version": "1.0.3-SNAPSHOT"
+    "version": "1.0.4-SNAPSHOT"
   },
   "servers": [
     {
@@ -12720,6 +12720,37 @@
         ]
       }
     },
+    "/apis/api.pudans.tolim.cn/v1alpha1/voices/{name}/preview": {
+      "post": {
+        "description": "Synthesize a short preview with an accessible active voice.",
+        "operationId": "previewVoice",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoicePreviewRequest"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "default": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoicePreviewView"
+                }
+              }
+            },
+            "description": "default response"
+          }
+        },
+        "tags": [
+          "CreationVoiceV1alpha1"
+        ]
+      }
+    },
     "/apis/api.pudans.tolim.cn/v1alpha1/voices/-/create": {
       "post": {
         "description": "Clone or design a private voice through the configured provider.",
@@ -23090,6 +23121,25 @@
             "items": {
               "$ref": "#/components/schemas/PolicyRule"
             }
+          }
+        }
+      },
+      "VoicePreviewRequest": {
+        "type": "object",
+        "properties": {
+          "language": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "VoicePreviewView": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
           }
         }
       },
