@@ -14,7 +14,7 @@ import cn.tolim.pudans.contract.creation.dto.TemplateReviewRequest;
 import cn.tolim.pudans.contract.creation.dto.TemplateUpdateRequest;
 import cn.tolim.pudans.contract.creation.dto.WorkInteractionRequest;
 import cn.tolim.pudans.contract.creation.dto.WorkPublishRequest;
-import cn.tolim.pudans.contract.creation.dto.WorkRemixRequest;
+import cn.tolim.pudans.contract.creation.dto.WorkRenameRequest;
 import cn.tolim.pudans.contract.creation.dto.WorkReportRequest;
 import cn.tolim.pudans.core.creation.archive.AssetCatalog;
 import cn.tolim.pudans.core.creation.content.ContentCategories;
@@ -152,6 +152,20 @@ public class ContentEndpoint implements CustomEndpoint {
                                 .responseCode("201")
                                 .description("Published work")
                                 .implementation(Work.class)))
+                .PUT("/works/{name}/-/title", this::renameWork, builder -> builder.operationId("renameWork")
+                        .description("Rename a work owned by the current identity.")
+                        .tag(TAG)
+                        .requestBody(requestBodyBuilder()
+                                .required(true)
+                                .content(contentBuilder()
+                                        .mediaType(MediaType.APPLICATION_JSON_VALUE)
+                                        .schema(schemaBuilder().implementation(WorkRenameRequest.class))))
+                        .response(responseBuilder().implementation(Work.class)))
+                .DELETE("/works/{name}/-/self", this::deleteOwnWork, builder -> builder
+                        .operationId("deleteOwnWork")
+                        .description("Soft delete a work owned by the current identity.")
+                        .tag(TAG)
+                        .response(responseBuilder().responseCode("204").description("Work deleted")))
                 .POST("/works/{name}/-/unpublish", this::unpublishOwnWork, builder -> builder
                         .operationId("unpublishOwnWork")
                         .description("Unpublish a published work owned by the current identity.")
@@ -214,10 +228,6 @@ public class ContentEndpoint implements CustomEndpoint {
                         .description("Record a work report without fabricating a moderation decision.")
                         .tag(TAG)
                         .response(responseBuilder().responseCode("200").description("Recorded report")))
-                .POST("/works/{name}/-/remix", this::remixWork, builder -> builder.operationId("remixWork")
-                        .description("Create a private draft remixed from a visible work.")
-                        .tag(TAG)
-                        .response(responseBuilder().responseCode("200").description("Remixed work")))
                 .GET("/templates/-/feed", this::templateFeed, builder -> builder.operationId("getTemplateFeed")
                         .description("List published public templates with cursor pagination.")
                         .tag(TAG)
@@ -489,6 +499,25 @@ public class ContentEndpoint implements CustomEndpoint {
     }
 
     // 个人作品下架只按当前身份校验归属。
+    private Mono<ServerResponse> renameWork(ServerRequest request) {
+        var workId = uuidPath(request, "work-not-found", "作品不存在。");
+        return identity
+                .resolve(request)
+                .flatMap(owner -> request
+                        .bodyToMono(WorkRenameRequest.class)
+                        .switchIfEmpty(Mono.error(new ServerWebInputException("请求体不能为空。")))
+                        .flatMap(body -> works.renameOwned(owner, workId, body.title())))
+                .flatMap(work -> ServerResponse.ok().bodyValue(work));
+    }
+
+    private Mono<ServerResponse> deleteOwnWork(ServerRequest request) {
+        var workId = uuidPath(request, "work-not-found", "作品不存在。");
+        return identity
+                .resolve(request)
+                .flatMap(owner -> works.deleteOwned(owner, workId))
+                .then(ServerResponse.noContent().build());
+    }
+
     private Mono<ServerResponse> unpublishOwnWork(ServerRequest request) {
         var workId = uuidPath(request, "work-not-found", "作品不存在。");
         return identity.resolve(request).flatMap(owner -> auditedReview(
@@ -599,23 +628,6 @@ public class ContentEndpoint implements CustomEndpoint {
                 .switchIfEmpty(Mono.error(new ServerWebInputException("请求体不能为空。")))
                 .flatMap(body -> works.report(owner, workId, body)))
                 .flatMap(result -> auditInteraction(request, "report", true, null)
-                        .thenReturn(result))
-                .flatMap(result -> ServerResponse.ok().bodyValue(result));
-    }
-
-    private Mono<ServerResponse> remixWork(ServerRequest request) {
-        var workId = uuidPath(request, "work-not-found", "作品不存在。");
-        return identity.resolve(request).flatMap(owner -> request
-                .bodyToMono(WorkRemixRequest.class)
-                .defaultIfEmpty(new WorkRemixRequest(null, null))
-                .flatMap(body -> works.remix(owner, workId, body)))
-                .flatMap(result -> audits
-                        .record(
-                                request,
-                                "REMIX_WORK",
-                                "Work",
-                                result.work().id().toString(),
-                                Map.of("remixedFromWorkId", workId.toString()))
                         .thenReturn(result))
                 .flatMap(result -> ServerResponse.ok().bodyValue(result));
     }

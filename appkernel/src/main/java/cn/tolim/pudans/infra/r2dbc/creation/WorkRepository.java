@@ -92,6 +92,20 @@ public class WorkRepository {
                 created_at, updated_at
             """;
 
+    private static final String UPDATE_TITLE_SQL = """
+            UPDATE works
+               SET title = :title,
+                   updated_at = :updatedAt
+             WHERE id = :id
+               AND deleted_at IS NULL
+            RETURNING id, owner_id, workspace_id, title, description, category_key, cover_asset_id,
+                primary_asset_id, template_id, activity_id, remixed_from_work_id,
+                tags_jsonb::text AS tags_json, metadata_jsonb::text AS metadata_json,
+                status, visibility, view_count,
+                like_count, favorite_count, share_count, remix_count, published_at,
+                created_at, updated_at
+            """;
+
     private static final String UPDATE_CATEGORY_SQL = """
             UPDATE works
                SET category_key = :categoryKey,
@@ -280,6 +294,16 @@ public class WorkRepository {
     }
 
     // 分类调整不改变作品状态与发布时间。
+    public Mono<Work> updateTitle(UUID id, String title, Instant updatedAt) {
+        return databaseClient
+                .sql(UPDATE_TITLE_SQL)
+                .bind("id", id)
+                .bind("title", title)
+                .bind("updatedAt", CreationRows.offset(updatedAt))
+                .map((row, metadata) -> map(row))
+                .one();
+    }
+
     public Mono<Work> updateCategory(UUID id, String categoryKey, Instant updatedAt) {
         return databaseClient
                 .sql(UPDATE_CATEGORY_SQL)

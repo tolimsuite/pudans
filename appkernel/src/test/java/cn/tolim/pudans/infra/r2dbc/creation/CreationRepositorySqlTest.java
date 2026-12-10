@@ -686,15 +686,28 @@ class CreationRepositorySqlTest {
         var workId = UUID.randomUUID();
 
         assertSql(
-                () -> repository.removeLike(workId, IDENTITY.ownerId(), IDENTITY.workspaceId(), NOW),
+                () -> repository.removeLike(workId, IDENTITY.ownerId(), NOW),
                 "RETURNING like_count AS counter, FALSE AS active");
         assertThat(queries.getLast()).doesNotContain("EXISTS");
+        verify(lastSpec).bind("workId", workId);
+        verify(lastSpec).bind("ownerId", IDENTITY.ownerId());
+        verify(lastSpec).bind("interactionType", CreationValues.INTERACTION_LIKE);
+        verify(lastSpec, never()).bind(eq("id"), any());
+        verify(lastSpec, never()).bind(eq("workspaceId"), any());
+        verify(lastSpec, never()).bind(eq("metadata"), any());
+        verify(lastSpec, never()).bind(eq("createdAt"), any());
 
         assertSql(
-                () -> repository.removeFavorite(
-                        workId, IDENTITY.ownerId(), IDENTITY.workspaceId(), NOW),
+                () -> repository.removeFavorite(workId, IDENTITY.ownerId(), NOW),
                 "RETURNING favorite_count AS counter, FALSE AS active");
         assertThat(queries.getLast()).doesNotContain("EXISTS");
+        verify(lastSpec).bind("workId", workId);
+        verify(lastSpec).bind("ownerId", IDENTITY.ownerId());
+        verify(lastSpec).bind("interactionType", CreationValues.INTERACTION_FAVORITE);
+        verify(lastSpec, never()).bind(eq("id"), any());
+        verify(lastSpec, never()).bind(eq("workspaceId"), any());
+        verify(lastSpec, never()).bind(eq("metadata"), any());
+        verify(lastSpec, never()).bind(eq("createdAt"), any());
     }
 
     @Test

@@ -120,13 +120,6 @@ public class InteractionRepository {
             RETURNING id
             """;
 
-    private static final String INCREMENT_REMIX_SQL = """
-            UPDATE works
-            SET remix_count = remix_count + 1
-            WHERE id = :workId
-            RETURNING remix_count AS counter
-            """;
-
     private static final String INCREMENT_VIEW_SQL = """
             UPDATE works
             SET view_count = view_count + 1
@@ -170,9 +163,8 @@ public class InteractionRepository {
         return change(ADD_LIKE_SQL, workId, ownerId, workspaceId, CreationValues.INTERACTION_LIKE, now);
     }
 
-    public Mono<InteractionCount> removeLike(
-            UUID workId, String ownerId, String workspaceId, Instant now) {
-        return change(REMOVE_LIKE_SQL, workId, ownerId, workspaceId, CreationValues.INTERACTION_LIKE, now);
+    public Mono<InteractionCount> removeLike(UUID workId, String ownerId, Instant now) {
+        return remove(REMOVE_LIKE_SQL, workId, ownerId, CreationValues.INTERACTION_LIKE, now);
     }
 
     public Mono<InteractionCount> addFavorite(
@@ -181,10 +173,8 @@ public class InteractionRepository {
                 ADD_FAVORITE_SQL, workId, ownerId, workspaceId, CreationValues.INTERACTION_FAVORITE, now);
     }
 
-    public Mono<InteractionCount> removeFavorite(
-            UUID workId, String ownerId, String workspaceId, Instant now) {
-        return change(
-                REMOVE_FAVORITE_SQL, workId, ownerId, workspaceId, CreationValues.INTERACTION_FAVORITE, now);
+    public Mono<InteractionCount> removeFavorite(UUID workId, String ownerId, Instant now) {
+        return remove(REMOVE_FAVORITE_SQL, workId, ownerId, CreationValues.INTERACTION_FAVORITE, now);
     }
 
     public Mono<Long> share(UUID workId, String ownerId, String workspaceId, Instant now) {
@@ -214,14 +204,6 @@ public class InteractionRepository {
                 .bind("metadata", CreationRows.jsonObject(metadata))
                 .bind("createdAt", CreationRows.offset(now))
                 .map((row, ignored) -> CreationRows.uuid(row, "id"))
-                .one();
-    }
-
-    public Mono<Long> incrementRemix(UUID workId) {
-        return databaseClient
-                .sql(INCREMENT_REMIX_SQL)
-                .bind("workId", workId)
-                .map((row, metadata) -> row.get("counter", Long.class))
                 .one();
     }
 
@@ -278,6 +260,21 @@ public class InteractionRepository {
                 .bind("interactionType", interactionType)
                 .bind("metadata", "{}")
                 .bind("createdAt", CreationRows.offset(now))
+                .bind("updatedAt", CreationRows.offset(now))
+                .map((row, metadata) -> new InteractionCount(
+                        Boolean.TRUE.equals(row.get("active", Boolean.class)),
+                        row.get("counter", Long.class)))
+                .one();
+    }
+
+    // 删除语句不含插入参数，只绑定语句中存在的占位符。
+    private Mono<InteractionCount> remove(
+            String sql, UUID workId, String ownerId, String interactionType, Instant now) {
+        return databaseClient
+                .sql(sql)
+                .bind("workId", workId)
+                .bind("ownerId", ownerId)
+                .bind("interactionType", interactionType)
                 .bind("updatedAt", CreationRows.offset(now))
                 .map((row, metadata) -> new InteractionCount(
                         Boolean.TRUE.equals(row.get("active", Boolean.class)),

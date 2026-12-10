@@ -20,4 +20,7 @@ public record ExploreItem(
         String model,
         String aspectRatio,
         String resolution,
-        Instant createdAt) {}
+        Instant createdAt,
+        String ownerId,
+        long viewCount,
+        long likeCount) {}
