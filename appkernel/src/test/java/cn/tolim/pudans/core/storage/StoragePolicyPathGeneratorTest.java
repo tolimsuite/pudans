@@ -1,11 +1,14 @@
 package cn.tolim.pudans.core.storage;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 import cn.tolim.pudans.contract.storage.StoragePolicy;
 import cn.tolim.pudans.contract.storage.StoragePolicyType;
+import cn.tolim.pudans.infra.exception.ApiException;
 
 class StoragePolicyPathGeneratorTest {
 
@@ -24,6 +27,46 @@ class StoragePolicyPathGeneratorTest {
         assertThat(key).endsWith("_report.pdf");
         var fileName = key.substring(key.lastIndexOf('/') + 1);
         assertThat(fileName).hasSize(8 + 1 + "report.pdf".length());
+    }
+
+    // 本地文件系统单个路径段不能超过 255 字节，中文按 UTF-8 字节计算。
+    @Test
+    void rejectsMultibyteNamesThatExceedTheLocalSegmentLimit() {
+        var policy = policy("uploads", "{randomkey8}_{originname}");
+        var originalName = "粉护垫".repeat(43) + ".png";
+
+        assertThatThrownBy(() -> generator.generate(
+                        policy, new StoragePathContext(null, "", originalName, now)))
+                .isInstanceOf(ApiException.class)
+                .satisfies(error -> {
+                    var exception = (ApiException) error;
+                    assertThat(exception.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(exception.getCode()).isEqualTo("storage-file-name-too-long");
+                    assertThat(exception.getReason()).isEqualTo("文件名过长。");
+                });
+    }
+
+    // 对象存储键不受本地文件系统路径段长度限制。
+    @Test
+    void allowsMultibyteNamesBeyondTheLocalLimitForObjectStorage() {
+        var policy = policy("uploads", "{randomkey8}_{originname}");
+        policy.getSpec().setType(StoragePolicyType.S3);
+        var originalName = "粉护垫".repeat(43) + ".png";
+
+        var key = generator.generate(
+                policy, new StoragePathContext(null, "", originalName, now));
+
+        assertThat(key).endsWith("_" + originalName);
+    }
+
+    @Test
+    void keepsShortMultibyteNamesForLocalStorage() {
+        var policy = policy("uploads", "{originname}");
+
+        var key = generator.generate(
+                policy, new StoragePathContext(null, "", "粉护垫.png", now));
+
+        assertThat(key).isEqualTo("uploads/粉护垫.png");
     }
 
     @Test
