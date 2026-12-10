@@ -22,6 +22,7 @@ okhttp = '4.12.0'
 aws-sdk = '2.59.3'
 aliyun-oss = '3.18.5'
 tencent-cos = '5.6.283'
+tencentcloud = '3.2.68'
 qiniu = '7.19.0'
 upyun = '4.2.3'
 huawei-obs = '3.26.9'
@@ -67,6 +68,8 @@ aws-sdk-s3 = { module = 'software.amazon.awssdk:s3', version.ref = 'aws-sdk' }
 aws-sdk-netty-nio-client = { module = 'software.amazon.awssdk:netty-nio-client', version.ref = 'aws-sdk' }
 aliyun-oss = { module = 'com.aliyun.oss:aliyun-sdk-oss', version.ref = 'aliyun-oss' }
 tencent-cos = { module = 'com.qcloud:cos_api', version.ref = 'tencent-cos' }
+tencentcloud-sdk-java = { module = 'com.tencentcloudapi:tencentcloud-sdk-java', version.ref = 'tencentcloud' }
+tencentcloud-sdk-java-tokenhub = { module = 'com.tencentcloudapi:tencentcloud-sdk-java-tokenhub', version.ref = 'tencentcloud' }
 qiniu-java-sdk = { module = 'com.qiniu:qiniu-java-sdk', version.ref = 'qiniu' }
 upyun-java-sdk = { module = 'com.upyun:java-sdk', version.ref = 'upyun' }
 huawei-obs = { module = 'com.huaweicloud:esdk-obs-java', version.ref = 'huawei-obs' }

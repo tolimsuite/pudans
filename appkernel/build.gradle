@@ -80,6 +80,8 @@ dependencies {
         libs.aws.sdk.netty.nio.client,
         libs.aliyun.oss,
         libs.tencent.cos,
+        libs.tencentcloud.sdk.java,
+        libs.tencentcloud.sdk.java.tokenhub,
         libs.qiniu.java.sdk,
         libs.upyun.java.sdk,
         libs.huawei.obs,

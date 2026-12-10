@@ -37,6 +37,7 @@ const PROVIDER_COLORS: Record<string, string> = {
     minimax: "#e73562",
     moonshot: "#171717",
     openai: "#10a37f",
+    tokenhub: "#0052d9",
     xai: "#111111",
 };
 
@@ -48,6 +49,7 @@ const PROVIDER_ICONS: Record<string, BrandIconFn> = {
 const PROVIDER_BACKGROUNDS: Record<string, string> = {
     deepseek: "#5786fe",
     minimax: "linear-gradient(135deg, #e2167e 0%, #fe603c 100%)",
+    tokenhub: "#0052d9",
 };
 
 function markColor(provider: string) {
