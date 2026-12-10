@@ -58,7 +58,15 @@ Execute `.agents/rules/development-repo.md`, `.agents/rules/reuse-and-cleanup.md
    ./gradlew :api-docs:validateOpenApiDocs
    ```
 
-8. Before committing, read `.agents/rules/commit.md` and invoke the `commit-repo` skill. Do not commit from this skill.
+8. Only after the user explicitly asks to package, before a backend packaging run:
+   ```powershell
+   Get-Content gradle.properties
+   Test-Path "build/appkernel/pudans-$version.jar"
+   Test-Path "appkernel/build/libs/pudans-$version.jar"
+   ```
+   Follow `.agents/rules/jar-artifacts.md`. If either path exists, increment `version` in `gradle.properties` to a higher version before running `./gradlew build`; never delete or replace an existing JAR. After packaging, verify the previous JAR still exists.
+
+9. Before committing, read `.agents/rules/commit.md` and invoke the `commit-repo` skill. Do not commit from this skill.
 
 ## Inputs and outputs
 

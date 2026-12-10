@@ -5,17 +5,18 @@ Pudans is an enterprise identity and permission management platform. The backend
 ## Architecture
 
 - `appkernel/` owns identity, permissions, extension reconciliation and the compatibility APIs. It is a reactive Spring Boot service and exposes HTTP only.
-- `./gradlew build` writes the runnable backend jar to `build/appkernel/`; `appkernel/build/` stays intermediate and the root `build/` directory is the only distribution output.
+- `./gradlew build` writes a new versioned runnable backend jar to `build/appkernel/`; `appkernel/build/` stays intermediate and the root `build/` directory is the only distribution output.
 
 ## Mandatory reading order
 
 This order is a hard requirement. If the required file has not been read, do not start the corresponding operation.
 
 1. Before changing code, tests or configuration: read `.agents/rules/development-repo.md`, `.agents/rules/package-layout.md`, `.agents/rules/reuse-and-cleanup.md`, `.agents/rules/testing.md`, `.agents/rules/no-mock-data.md`, `.agents/skills/development-repo/SKILL.md` and `.agents/skills/reuse-check/SKILL.md`.
-2. Before staging or committing: read `.agents/rules/commit.md` and `.agents/skills/commit-repo/SKILL.md`.
-3. Before writing or changing a comment: read `.agents/rules/comments.md` and `.agents/skills/comments/SKILL.md`.
-4. Before adding or changing a role, permission, workspace, menu or extension resource: read `.agents/rules/extensions.md`.
-5. Before changing a console page, table, form, modal, detail view or shared console component: read `.agents/rules/console-ui.md`.
+2. Before packaging the backend JAR or changing JAR output tasks: read `.agents/rules/jar-artifacts.md`.
+3. Before staging or committing: read `.agents/rules/commit.md` and `.agents/skills/commit-repo/SKILL.md`.
+4. Before writing or changing a comment: read `.agents/rules/comments.md` and `.agents/skills/comments/SKILL.md`.
+5. Before adding or changing a role, permission, workspace, menu or extension resource: read `.agents/rules/extensions.md`.
+6. Before changing a console page, table, form, modal, detail view or shared console component: read `.agents/rules/console-ui.md`.
 
 The existing `.agents/rules/development.md` and `.agents/skills/development/SKILL.md` remain authoritative for branches, pull requests and merges.
 
@@ -32,6 +33,14 @@ The existing `.agents/rules/development.md` and `.agents/skills/development/SKIL
 - Do not add mock, fake, demo, seeded or stubbed data anywhere in the repository, including test fixtures and API responses. Build against real APIs and real configuration.
 - Backend tests may use Mockito mocks for collaborators, but they must not introduce fake product data.
 - Follow `.agents/rules/no-mock-data.md` for the full rule and enforcement checks.
+
+## JAR artifacts (hard)
+
+- Packaging is opt-in. Do not run `./gradlew build`, `:appkernel:stageDistribution` or any Docker build that writes a JAR until the user explicitly asks to package in the current task. Keeping local source and tests current is allowed.
+- Every backend packaging run must use a higher version; never overwrite, delete or replace an existing `build/appkernel/pudans-<version>.jar` or `appkernel/build/libs/pudans-<version>.jar`.
+- Before packaging, check both paths. If either exists, stop and increment `version` in `gradle.properties` to a higher version.
+- Never use `clean` or a manual delete to bypass the collision guard. Follow `.agents/rules/jar-artifacts.md`.
+- After every successful packaging run, add an entry (newest first) with the version, packaging time, JAR path, included changes and verification results to `%USERPROFILE%\Desktop\Pudans-JAR-更新记录.md`.
 
 ## Remote operations (hard)
 
@@ -50,6 +59,7 @@ Read the matching rule under `.agents/rules` before starting a task, and follow 
 | Tech stack | `.agents/rules/tech-stack.md` | Required versions, prohibited stacks, dependency and configuration rules |
 | Development | `.agents/rules/development.md` | Branching, pre-commit checks, PRs, dependencies, secrets, review |
 | Development (repo) | `.agents/rules/development-repo.md` | Mandatory read order, reuse first, no redundancy, minimal diff |
+| JAR artifacts | `.agents/rules/jar-artifacts.md` | Package only on explicit user request; new version per packaging run; never overwrite existing JARs; log every build in the desktop update document |
 | Package layout | `.agents/rules/package-layout.md` | Seven top-level packages, mirror of contract and core by business domain, no service directories or Service classes |
 | Reuse and cleanup | `.agents/rules/reuse-and-cleanup.md` | Search dimensions, decision tree, cleanup checklist |
 | Extensions | `.agents/rules/extensions.md` | Extension directory layout, template naming, menu and permission placement |
@@ -80,6 +90,7 @@ Skills live in `.agents/skills/<name>/` and are entered through `SKILL.md`. Layo
 | File | Purpose | Trigger | Mandatory |
 | --- | --- | --- | --- |
 | `.agents/rules/development-repo.md` | Development flow and hard reuse/no-redundancy rules | Before any code, test or configuration change | Yes |
+| `.agents/rules/jar-artifacts.md` | New version per packaging run; never overwrite existing JARs | Before packaging or changing JAR output tasks | Yes |
 | `.agents/rules/package-layout.md` | Seven top-level packages, business domain mirror, role directories and naming | Adding or moving any package, class or interface | Yes |
 | `.agents/rules/reuse-and-cleanup.md` | Search dimensions, decision tree and cleanup checklist | Before any new implementation and after implementation | Yes |
 | `.agents/rules/extensions.md` | Extension directory layout, template naming, menu and permission placement | Adding or changing a role, permission, workspace, menu or extension resource | Yes |
@@ -111,13 +122,13 @@ Skills live in `.agents/skills/<name>/` and are entered through `SKILL.md`. Layo
 | `api-docs/` | OpenAPI aggregation and validation, no business code |
 | `platform/appkernel/` | Backend dependency constraints (BOM) |
 | `gradle/libs.versions.toml` | Version catalog; backend dependency changes go here |
-| `build/appkernel/` | Distribution output: the runnable backend jar |
+| `build/appkernel/` | Distribution output: new versioned runnable backend JARs; previous versions stay untouched |
 
 ## Commands
 
 ```bash
 ./gradlew test                 # backend tests
-./gradlew build                # package build/appkernel
+./gradlew build                # only after explicit user approval; bump version first and package a new build/appkernel/pudans-<version>.jar
 ```
 
 Backend tests must pass before committing (see `.agents/rules/development.md` and `.agents/rules/testing.md`).
