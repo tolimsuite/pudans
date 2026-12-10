@@ -8,6 +8,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import cn.tolim.pudans.contract.agent.AgentProject;
 import cn.tolim.pudans.contract.agent.dto.AgentApprovalDecisionRequest;
 import cn.tolim.pudans.contract.agent.dto.AgentRunStartRequest;
 import cn.tolim.pudans.contract.creation.Asset;
@@ -55,6 +56,9 @@ class AgentRunsTest {
     Assets assets;
 
     @Mock
+    AgentProjects projects;
+
+    @Mock
     ObjectProvider<AgentRuntime> runtimes;
 
     @Mock
@@ -67,7 +71,7 @@ class AgentRunsTest {
 
     @BeforeEach
     void setUp() {
-        service = new AgentRuns(runs, approvals, sessions, assets, runtimes, events, records);
+        service = new AgentRuns(runs, approvals, sessions, assets, projects, runtimes, events, records);
     }
 
     @Test
@@ -154,6 +158,53 @@ class AgentRunsTest {
         verify(records).insertMessage(messageCaptor.capture());
         assertThat(messageCaptor.getValue().toContract().assetIds()).containsExactly(assetId);
         verify(assets).require(OWNER, assetId);
+    }
+
+    @Test
+    void injectsTheBoundProjectIntoTheRunContext() {
+        var projectId = UUID.randomUUID();
+        var assetId = UUID.randomUUID();
+        var session = AgentSessionEntity.create(
+                "alice",
+                "workspace-a",
+                "Planning",
+                null,
+                null,
+                projectId,
+                OffsetDateTime.now(ZoneOffset.UTC));
+        var runtime = org.mockito.Mockito.mock(AgentRuntime.class);
+        when(runtimes.getIfAvailable()).thenReturn(runtime);
+        when(sessions.require(OWNER, session.getId())).thenReturn(Mono.just(session));
+        when(projects.require(OWNER, projectId)).thenReturn(Mono.just(new AgentProject(
+                projectId,
+                OWNER.ownerId(),
+                OWNER.workspaceId(),
+                "火星计划",
+                "围绕火星基地的系列短片",
+                List.of(assetId),
+                "active",
+                OffsetDateTime.now(ZoneOffset.UTC).toInstant(),
+                OffsetDateTime.now(ZoneOffset.UTC).toInstant())));
+        when(assets.require(OWNER, assetId)).thenReturn(Mono.just(asset(assetId)));
+        when(records.insertMessage(any(AgentMessageEntity.class)))
+                .thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
+        when(records.updateMessageRun(any(), any())).thenReturn(Mono.empty());
+        when(records.insertRun(any(AgentRunEntity.class)))
+                .thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
+        when(sessions.touch(eq(OWNER), eq(session.getId()), any())).thenReturn(Mono.empty());
+        when(runtime.start(any())).thenReturn(Mono.empty());
+        when(events.publish(any(), any(), any(), anyMap())).thenReturn(Mono.empty());
+
+        service.start(OWNER, Set.of("agent-user"), new AgentRunStartRequest(
+                        session.getId(), "继续火星计划", null, null, null, null, null, null, null))
+                .block();
+
+        var contextCaptor = ArgumentCaptor.forClass(AgentRunContext.class);
+        verify(runtime).start(contextCaptor.capture());
+        assertThat(contextCaptor.getValue().projectContext())
+                .contains("火星计划")
+                .contains("围绕火星基地的系列短片")
+                .contains("reference.png");
     }
 
     @Test

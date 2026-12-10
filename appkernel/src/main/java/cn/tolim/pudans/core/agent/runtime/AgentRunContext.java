@@ -16,7 +16,8 @@ public record AgentRunContext(
         Set<String> roles,
         String prompt,
         Double temperature,
-        Integer maxOutputTokens) {
+        Integer maxOutputTokens,
+        String projectContext) {
 
     public static final double DEFAULT_TEMPERATURE = 0.7;
 
@@ -31,6 +32,7 @@ public record AgentRunContext(
         maxOutputTokens = maxOutputTokens == null
                 ? DEFAULT_MAX_OUTPUT_TOKENS
                 : Math.max(1, maxOutputTokens);
+        projectContext = projectContext == null ? "" : projectContext;
     }
 
     // 输出上限不得超过模型声明的上限，避免按模型最大值预扣费用。

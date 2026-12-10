@@ -95,7 +95,11 @@ public class DefaultAgentRuntime implements AgentRuntime {
 
     private static final int MAX_ITERATIONS = 10;
 
-    private static final int HISTORY_MESSAGE_LIMIT = 20;
+    private static final int MAX_HISTORY_MESSAGES = 200;
+
+    private static final int FALLBACK_HISTORY_TOKEN_BUDGET = 8_000;
+
+    private static final double HISTORY_BUDGET_RATIO = 0.5;
 
     private static final int DEFAULT_STREAM_TIMEOUT_MS = 60_000;
 
@@ -240,7 +244,7 @@ public class DefaultAgentRuntime implements AgentRuntime {
     private Mono<ActiveExecution> prepare(AgentRunContext context) {
         return routes.resolve(context.workspaceId(), context.modelId()).flatMap(route -> memoryContext
                 .recall(context.ownerId(), context.workspaceId(), context.prompt())
-                .flatMap(remembered -> history(context).flatMap(history -> {
+                .flatMap(remembered -> history(context, historyTokenBudget(route)).flatMap(history -> {
                     var outputTokens = context.effectiveMaxOutputTokens(route.model().maxOutputTokens());
                     var model = modelFactory.create(
                             route, context.reasoning(), context.temperature(), outputTokens);
@@ -276,46 +280,82 @@ public class DefaultAgentRuntime implements AgentRuntime {
                 context, route, model, toolContext, reservation.id(), reservation.credits());
         active.messages.add(
                 dev.langchain4j.data.message.SystemMessage.from(
-                        systemPrompt(rememberedContext, route, context.toolIds())));
+                        systemPrompt(
+                                context.projectContext(), rememberedContext, route, context.toolIds())));
         active.messages.addAll(history);
         active.messages.add(UserMessage.from(context.prompt()));
         return active;
     }
 
-    // 按时间顺序加载当前会话的历史消息，当前运行的用户消息单独追加。
-    private Mono<List<ChatMessage>> history(AgentRunContext context) {
+    // 历史消息按模型上下文的固定比例做 token 预算裁剪，配置缺失时用保守预算。
+    private static int historyTokenBudget(AgentModelRoute route) {
+        var contextWindow = route.model().contextWindow();
+        if (contextWindow == null || contextWindow <= 0) {
+            return FALLBACK_HISTORY_TOKEN_BUDGET;
+        }
+        return Math.max(1, (int) (contextWindow * HISTORY_BUDGET_RATIO));
+    }
+
+    // 从最新消息往前装满预算后按时间正序回放，当前运行的用户消息单独追加。
+    private Mono<List<ChatMessage>> history(AgentRunContext context, int tokenBudget) {
         return messages
                 .findBySessionIdOrderByCreatedAtDesc(
-                        context.sessionId(), PageRequest.of(0, HISTORY_MESSAGE_LIMIT + 1))
+                        context.sessionId(), PageRequest.of(0, MAX_HISTORY_MESSAGES + 1))
                 .filter(message -> !context.runId().equals(message.getRunId()))
                 .flatMap(message -> {
-                    var history = historyMessage(message);
-                    return history == null ? Flux.empty() : Flux.just(history);
+                    var text = historyText(message);
+                    return text == null
+                            ? Flux.empty()
+                            : Flux.just(new HistoryText(message.getRole(), text));
                 })
-                .take(HISTORY_MESSAGE_LIMIT)
+                .take(MAX_HISTORY_MESSAGES)
                 .collectList()
-                .map(items -> {
-                    var ordered = new ArrayList<>(items);
-                    Collections.reverse(ordered);
-                    return List.<ChatMessage>copyOf(ordered);
-                });
+                .map(items -> selectHistory(items, tokenBudget));
+    }
+
+    private static List<ChatMessage> selectHistory(List<HistoryText> newestFirst, int tokenBudget) {
+        var selected = new ArrayList<ChatMessage>();
+        var remaining = tokenBudget;
+        for (var item : newestFirst) {
+            var message = historyMessage(item);
+            if (message == null) {
+                continue;
+            }
+            var cost = estimateTokens(item.text());
+            if (remaining - cost < 0 && !selected.isEmpty()) {
+                break;
+            }
+            selected.add(message);
+            remaining -= cost;
+        }
+        Collections.reverse(selected);
+        return List.copyOf(selected);
     }
 
     // 历史记录只回放真实文本，跳过工具调用等无法还原为聊天消息的内容。
-    private ChatMessage historyMessage(AgentMessageEntity message) {
+    private static String historyText(AgentMessageEntity message) {
         var content = message.toContract().content();
         var value = content == null ? null : content.get("text");
-        if (!(value instanceof String text) || !StringUtils.hasText(text)) {
-            return null;
+
+        return value instanceof String text && StringUtils.hasText(text) ? text : null;
+    }
+
+    private static ChatMessage historyMessage(HistoryText item) {
+        if ("user".equals(item.role())) {
+            return UserMessage.from(item.text());
         }
-        if ("user".equals(message.getRole())) {
-            return UserMessage.from(text);
-        }
-        if ("assistant".equals(message.getRole())) {
-            return AiMessage.from(text);
+        if ("assistant".equals(item.role())) {
+            return AiMessage.from(item.text());
         }
         return null;
     }
+
+    // 中文场景按约 2 个字符 1 个 token 保守估算。
+    private static int estimateTokens(String text) {
+        return Math.max(1, (text.length() + 1) / 2);
+    }
+
+    private record HistoryText(String role, String text) {}
 
     private Mono<ReservedQuota> reserve(AgentRunContext context, AiModel model, int outputTokens) {
         var inputTokens = BigDecimal.valueOf(
@@ -727,7 +767,7 @@ public class DefaultAgentRuntime implements AgentRuntime {
 
     // 把真实路由身份写入系统提示，避免模型自称其他厂商。
     private static String systemPrompt(
-            String rememberedContext, AgentModelRoute route, List<String> toolIds) {
+            String projectContext, String rememberedContext, AgentModelRoute route, List<String> toolIds) {
         var model = route.model();
         var displayName = StringUtils.hasText(model.displayName())
                 ? model.displayName()
@@ -742,6 +782,9 @@ public class DefaultAgentRuntime implements AgentRuntime {
         var prompt = SYSTEM_PROMPT + "\n" + identity;
         if (toolIds.isEmpty()) {
             prompt += "\n本轮未启用任何工具，请直接回答，不要请求或调用工具。";
+        }
+        if (StringUtils.hasText(projectContext)) {
+            prompt += "\n\n" + projectContext;
         }
         return StringUtils.hasText(rememberedContext)
                 ? prompt + "\n\n" + rememberedContext

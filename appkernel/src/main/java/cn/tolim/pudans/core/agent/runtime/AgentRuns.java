@@ -1,6 +1,7 @@
 package cn.tolim.pudans.core.agent.runtime;
 
 import cn.tolim.pudans.contract.agent.AgentApproval;
+import cn.tolim.pudans.contract.agent.AgentProject;
 import cn.tolim.pudans.contract.agent.AgentRun;
 import cn.tolim.pudans.contract.agent.dto.AgentApprovalDecisionRequest;
 import cn.tolim.pudans.contract.agent.dto.AgentRunStartRequest;
@@ -52,6 +53,8 @@ public class AgentRuns {
     private final AgentSessions sessions;
 
     private final Assets assets;
+
+    private final AgentProjects projects;
 
     private final ObjectProvider<AgentRuntime> runtimes;
 
@@ -117,23 +120,26 @@ public class AgentRuns {
                                                 AgentRunEvents.RUN_QUEUED,
                                                 Map.of("status", QUEUED)))
                                         .thenReturn(run));
-                    });
-        }).flatMap(run -> runtime
-                .start(new AgentRunContext(
-                        run.getId(),
-                        run.getSessionId(),
-                        identity.ownerId(),
-                        identity.workspaceId(),
-                        run.getModelId(),
-                        run.getAnswerMode(),
-                        run.getReasoning(),
-                        request.toolIds() == null ? List.of() : request.toolIds(),
-                        roles(roles),
-                        request.content().trim(),
-                        request.temperature(),
-                        request.maxOutputTokens()))
-                .onErrorResume(error -> markFailed(run, error))
-                .thenReturn(run.toContract()));
+                    })
+                    .flatMap(run -> projectContext(identity, session.getProjectId())
+                            .flatMap(context -> runtime
+                                    .start(new AgentRunContext(
+                                            run.getId(),
+                                            run.getSessionId(),
+                                            identity.ownerId(),
+                                            identity.workspaceId(),
+                                            run.getModelId(),
+                                            run.getAnswerMode(),
+                                            run.getReasoning(),
+                                            request.toolIds() == null ? List.of() : request.toolIds(),
+                                            roles(roles),
+                                            request.content().trim(),
+                                            request.temperature(),
+                                            request.maxOutputTokens(),
+                                            context))
+                                    .onErrorResume(error -> markFailed(run, error))
+                                    .thenReturn(run.toContract())));
+        });
     }
 
     // 按归属读取运行状态。
@@ -280,7 +286,45 @@ public class AgentRuns {
                 roles(roles),
                 null,
                 null,
-                null);
+                null,
+                "");
+    }
+
+    // 会话绑定项目时，把项目名称、描述与资料清单注入运行上下文。
+    private Mono<String> projectContext(RequestIdentity identity, UUID projectId) {
+        if (projectId == null) {
+            return Mono.just("");
+        }
+        return projects
+                .require(identity, projectId)
+                .flatMap(project -> projectAssetNames(identity, project.assetIds())
+                        .map(names -> renderProjectContext(project, names)))
+                .defaultIfEmpty("")
+                .onErrorResume(error -> {
+                    log.warn("项目上下文读取失败，按无项目继续：project={}", projectId, error);
+                    return Mono.just("");
+                });
+    }
+
+    // 项目资料只取可见资产的展示名，读取失败的资产跳过。
+    private Mono<List<String>> projectAssetNames(RequestIdentity identity, List<UUID> assetIds) {
+        return Flux.fromIterable(assetIds)
+                .concatMap(assetId -> assets
+                        .require(identity, assetId)
+                        .map(asset -> StringUtils.hasText(asset.name()) ? asset.name().trim() : "未命名资料")
+                        .onErrorResume(error -> Mono.empty()))
+                .collectList();
+    }
+
+    private static String renderProjectContext(AgentProject project, List<String> assetNames) {
+        var text = new StringBuilder("当前会话绑定了项目「" + project.name() + "」。");
+        if (StringUtils.hasText(project.description())) {
+            text.append("\n项目描述：").append(project.description().trim());
+        }
+        if (!assetNames.isEmpty()) {
+            text.append("\n项目资料：").append(String.join("、", assetNames));
+        }
+        return text.toString();
     }
 
     // 运行启动失败时保存稳定错误状态。
