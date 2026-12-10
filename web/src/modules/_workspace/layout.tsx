@@ -131,11 +131,16 @@ function WorkspaceLayoutContent({ children, workspace }: WorkspaceLayoutProps) {
     const dynamicMenu = useDynamicMenu(workspace);
     const prompt = useMessagePrompt();
     const { collapsed } = useWorkspaceStore();
-    const { ready: roleReady, userRole } = useEffectiveUserRole();
+    const { ready: roleReady, session, userRole } = useEffectiveUserRole();
     const reportedNavigation = useRef<string | undefined>(undefined);
     const deniedNotice = useRef(false);
     const isConsoleWorkspace = workspace === CONSOLE_WORKSPACE_KEY;
-    const canAccessConsole = userRole === "admin";
+    // 控制台入口按真实菜单权限判定，管理员始终放行，被整体禁用的账号一律拦截。
+    const hasConsoleMenu = dynamicMenu.groups.length > 0;
+    const consoleDecided = !dynamicMenu.loading && !dynamicMenu.error;
+    const canAccessConsole =
+        !session?.consoleAccessDisallowed && (userRole === "admin" || (consoleDecided && hasConsoleMenu));
+    const consolePending = isConsoleWorkspace && (!roleReady || dynamicMenu.loading);
     const sidebar = workspace === HOME_WORKSPACE_KEY ? IndexSidebar : undefined;
     const navigation = useMemo(
         () => buildNavigation(workspace, dynamicMenu.groups, dynamicMenu.selection),
@@ -204,7 +209,7 @@ function WorkspaceLayoutContent({ children, workspace }: WorkspaceLayoutProps) {
     }, [dynamicMenu.loading, dynamicMenu.selectionPath, prompt]);
 
     useEffect(() => {
-        if (!isConsoleWorkspace || !roleReady || canAccessConsole) {
+        if (!isConsoleWorkspace || consolePending || canAccessConsole) {
             deniedNotice.current = false;
             return;
         }
@@ -215,9 +220,9 @@ function WorkspaceLayoutContent({ children, workspace }: WorkspaceLayoutProps) {
         }
 
         router.replace(`/workspace/${HOME_WORKSPACE_KEY}`);
-    }, [canAccessConsole, isConsoleWorkspace, prompt, roleReady, router]);
+    }, [canAccessConsole, consolePending, isConsoleWorkspace, prompt, router]);
 
-    if (isConsoleWorkspace && (!roleReady || !canAccessConsole)) {
+    if (isConsoleWorkspace && (consolePending || !canAccessConsole)) {
         return (
             <div className="flex min-h-dvh items-center justify-center">
                 <Loading />
