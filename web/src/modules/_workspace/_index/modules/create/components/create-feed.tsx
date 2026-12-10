@@ -153,6 +153,7 @@ function DiscoverFeed({
                     mediaType={mediaType}
                     modelsByMediaMode={modelsByMediaMode}
                     myPublishedWorkIds={myPublishedWorkIds}
+                    myPublishedWorks={myPublishedWorksQuery.data?.items}
                     resultAssets={resultAssetsQuery.data?.items}
                     tasks={tasks}
                 />

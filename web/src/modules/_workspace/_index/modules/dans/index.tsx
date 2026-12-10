@@ -35,12 +35,6 @@ import {
     uploadConversationAssets,
 } from "../../composables/_conversation";
 import { startComposerGeneration } from "../../composables/_creation-generation";
-import {
-    DEFAULT_DANS_PREFILL_NOTICE,
-    type DansComposerPrefill,
-    clearDansComposerPrefill,
-    readDansComposerPrefill,
-} from "../../composables/_dans-prefill";
 import { CREATION_TASKS_QUERY_KEY } from "../create/composables/_generation";
 import { DansGenerationThread, type DansGenerationTurn } from "./components/dans-generation-thread";
 import { CHAT_RECOMMENDATIONS, WORK_RECOMMENDATIONS } from "./composables/_dans";
@@ -61,9 +55,8 @@ function creationMediaMode(kind: string | undefined): "audio" | "image" | "video
 export function DansView() {
     const router = useRouter();
     const queryClient = useQueryClient();
-    const [prefill, setPrefill] = useState<DansComposerPrefill | null>(() => readDansComposerPrefill());
-    const [variant, setVariant] = useState<AiChatComposerVariant>(() => (prefill ? "work" : "chat"));
-    const [prompt, setPrompt] = useState(() => prefill?.prompt ?? "");
+    const [variant, setVariant] = useState<AiChatComposerVariant>("chat");
+    const [prompt, setPrompt] = useState("");
     const [project, setProject] = useState<ConversationProject | null>(null);
     const [generationTurns, setGenerationTurns] = useState<DansGenerationTurn[]>([]);
     const threadRef = useRef<HTMLDivElement>(null);
@@ -79,12 +72,6 @@ export function DansView() {
         setVariant(nextVariant);
         setPrompt("");
     };
-
-    useEffect(() => {
-        if (prefill) {
-            clearDansComposerPrefill();
-        }
-    }, [prefill]);
 
     useEffect(() => {
         const thread = threadRef.current;
@@ -270,13 +257,7 @@ export function DansView() {
 
                 <div className={styles.composerSlot}>
                     <AiChatComposer
-                        initialCapsule={prefill?.capsule}
-                        initialFeatureParams={prefill?.params}
                         key={variant}
-                        onInitialPrefillApplied={() => {
-                            MessagePlugin.success(prefill?.notice ?? DEFAULT_DANS_PREFILL_NOTICE);
-                            setPrefill(null);
-                        }}
                         onProjectChange={setProject}
                         onSubmit={handleSubmit}
                         onValueChange={setPrompt}

@@ -80,13 +80,10 @@ function voiceErrorMessage(error: string): string {
 
 type AiChatComposerProps = {
     disabled?: boolean;
-    initialCapsule?: AiChatComposerCapsule | null;
-    initialFeatureParams?: AiChatComposerFeatureParams;
     initialModelId?: string;
     onProjectChange?: (project: ConversationProject | null) => void;
     onStop?: () => Promise<void> | void;
     onSubmit: (request: AiChatComposerRequest) => Promise<void> | void;
-    onInitialPrefillApplied?: () => void;
     onValueChange?: (value: string) => void;
     placeholder?: string;
     project?: ConversationProject | null;
@@ -98,13 +95,10 @@ type AiChatComposerProps = {
 
 export function AiChatComposer({
     disabled = false,
-    initialCapsule,
-    initialFeatureParams,
     initialModelId,
     onProjectChange,
     onStop,
     onSubmit,
-    onInitialPrefillApplied,
     onValueChange,
     placeholder,
     project: controlledProject,
@@ -211,7 +205,6 @@ export function AiChatComposer({
     );
     const senderRef = useRef<HTMLElement>(null);
     const selectionSequenceRef = useRef(0);
-    const initialPrefillAppliedRef = useRef(false);
     const composerRef = useClickOutside<HTMLElement>(() => setPanel(null), panel === "skills");
     const fileInputRef = useRef<HTMLInputElement>(null);
     const voiceBaseRef = useRef("");
@@ -249,23 +242,6 @@ export function AiChatComposer({
     useEffect(() => {
         updateValueRef.current = updateValue;
     });
-
-    useEffect(() => {
-        if (initialPrefillAppliedRef.current || !initialCapsule) {
-            return;
-        }
-
-        initialPrefillAppliedRef.current = true;
-        const models = creationModelsForFeature(creationCatalogQuery.data, initialCapsule.kind);
-        setCapsule(initialCapsule);
-        setSelections([initialCapsule]);
-        setActiveTool(AI_CHAT_TOOL_FEATURE[initialCapsule.kind] ?? "chat");
-        setFeatureParams({
-            ...defaultCreationFeatureParams(initialCapsule.kind, models[0] ?? null),
-            ...initialFeatureParams,
-        });
-        onInitialPrefillApplied?.();
-    }, [creationCatalogQuery.data, initialCapsule, initialFeatureParams, onInitialPrefillApplied]);
 
     useEffect(() => {
         if (!speech.listening && !speech.transcript && !speech.interimTranscript) {

@@ -75,6 +75,7 @@ export type ExploreItem = {
     likeCount?: number | null;
     model?: string | null;
     modelId?: string | null;
+    ownerId?: string | null;
     playbackUrl?: string | null;
     prompt?: string | null;
     resolution?: string | null;

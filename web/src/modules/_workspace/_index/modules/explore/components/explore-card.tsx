@@ -8,13 +8,11 @@ import {
     BrowseIcon,
     CloseCircleIcon,
     ErrorCircleIcon,
-    FolderIcon,
     HeartFilledIcon,
     HeartIcon,
     PlayCircleIcon,
     QueueIcon,
     RefreshIcon,
-    ShareIcon,
     StarFilledIcon,
     StarIcon,
 } from "tdesign-icons-react";
@@ -43,19 +41,15 @@ type ExploreCardProps = {
     item: ExploreItem;
     liked?: boolean;
     onFavorite?: () => void;
-    onGoAssets?: () => void;
+    onDismiss?: () => void;
     onLike?: () => void;
     onOpen?: (item: ExploreItem, trigger: HTMLButtonElement) => void;
     onRetry?: () => void;
-    onShare?: () => void;
-    onUnpublish?: () => void;
     priority?: boolean;
     progress?: number;
     queuePosition?: number;
     retrying?: boolean;
-    sharing?: boolean;
     status?: ExploreCardStatus;
-    unpublishing?: boolean;
 };
 
 const STATUS_THEMES: Record<ExploreCardStatus, "danger" | "default" | "primary" | "success" | "warning"> = {
@@ -91,20 +85,16 @@ export function ExploreCard({
     favorited = false,
     item,
     liked = false,
+    onDismiss,
     onFavorite,
-    onGoAssets,
     onLike,
     onOpen,
     onRetry,
-    onShare,
-    onUnpublish,
     priority = false,
     progress,
     queuePosition,
     retrying = false,
-    sharing = false,
     status,
-    unpublishing = false,
 }: ExploreCardProps) {
     // 卡片以独立按钮承载详情入口，重试操作保持为按钮避免嵌套
     const title = exploreItemTitle(item);
@@ -233,60 +223,6 @@ export function ExploreCard({
                         {modelLabel}
                     </span>
                 ) : null}
-                {resolvedStatus === "completed" && (onGoAssets || onShare || onUnpublish) ? (
-                    <span className={styles.cardOverlayActions}>
-                        {onGoAssets ? (
-                            <Button
-                                className={styles.cardOverlayAction}
-                                icon={<FolderIcon size={14} />}
-                                onClick={(event) => {
-                                    event.preventDefault();
-                                    event.stopPropagation();
-                                    onGoAssets();
-                                }}
-                                size="small"
-                                type="button"
-                                variant="text"
-                            >
-                                去资产
-                            </Button>
-                        ) : null}
-                        {onShare ? (
-                            <Button
-                                className={styles.cardOverlayAction}
-                                icon={<ShareIcon size={14} />}
-                                loading={sharing}
-                                onClick={(event) => {
-                                    event.preventDefault();
-                                    event.stopPropagation();
-                                    onShare();
-                                }}
-                                size="small"
-                                type="button"
-                                variant="text"
-                            >
-                                分享
-                            </Button>
-                        ) : null}
-                        {onUnpublish ? (
-                            <Button
-                                className={styles.cardOverlayAction}
-                                icon={<CloseCircleIcon size={14} />}
-                                loading={unpublishing}
-                                onClick={(event) => {
-                                    event.preventDefault();
-                                    event.stopPropagation();
-                                    onUnpublish();
-                                }}
-                                size="small"
-                                type="button"
-                                variant="text"
-                            >
-                                下架
-                            </Button>
-                        ) : null}
-                    </span>
-                ) : null}
                 {resolvedStatus === "generating" ? <span aria-hidden className={styles.coverShimmer} /> : null}
                 {resolvedStatus === "generating" ? (
                     <span aria-label="任务生成中" className={styles.coverState} role="status">
@@ -385,19 +321,26 @@ export function ExploreCard({
                         </span>
                     ) : null}
                 </span>
-                {onRetry ? (
+                {onRetry || onDismiss ? (
                     <span className={styles.cardRetryRow}>
-                        <Button
-                            disabled={retrying}
-                            icon={<RefreshIcon />}
-                            loading={retrying}
-                            onClick={onRetry}
-                            size="small"
-                            theme="primary"
-                            variant="outline"
-                        >
-                            一键重试
-                        </Button>
+                        {onRetry ? (
+                            <Button
+                                disabled={retrying}
+                                icon={<RefreshIcon />}
+                                loading={retrying}
+                                onClick={onRetry}
+                                size="small"
+                                theme="primary"
+                                variant="outline"
+                            >
+                                一键重试
+                            </Button>
+                        ) : null}
+                        {onDismiss ? (
+                            <Button onClick={onDismiss} size="small" theme="default" variant="outline">
+                                移除
+                            </Button>
+                        ) : null}
                     </span>
                 ) : null}
             </div>

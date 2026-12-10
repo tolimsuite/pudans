@@ -5,11 +5,11 @@ import { useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 
-import { BrowseIcon, CloseCircleIcon, HeartIcon, PlayCircleIcon, SoundIcon, UploadIcon } from "tdesign-icons-react";
+import { PlayCircleIcon, SoundIcon } from "tdesign-icons-react";
 import { Button } from "tdesign-react";
 
 import { GlobalDialog } from "@/components/ui";
-import { formatCount, formatDateTime } from "@/modules/_workspace/_console/composables/_format";
+import { formatDateTime } from "@/modules/_workspace/_console/composables/_format";
 import { indexExploreWorkHref } from "@/routes/(_workspace)/(_index)/paths";
 
 import {
@@ -22,14 +22,26 @@ import {
 import styles from "../styles/explore-view.module.css";
 import { ExploreKindIcon } from "./explore-kind-icon";
 import { ExploreWaveform } from "./explore-waveform";
+import { type WorkActionContext, WorkDetailActionBar } from "./work-detail-action-bar";
 
 const DETAIL_TITLE_ID = "explore-detail-title";
 
 type ExploreDetailModalProps = {
+    context: WorkActionContext;
+    isAdmin?: boolean;
+    isOwner?: boolean;
     item: ExploreItem;
+    liked?: boolean;
+    likeCount?: number;
+    liking?: boolean;
     onClose: () => void;
+    onDelete?: () => void;
+    onLike?: () => void;
     onPublish?: () => void;
-    onRemix?: () => void;
+    onRemix: () => void;
+    onRename?: () => void;
+    onShare?: () => void;
+    onTakedown?: () => void;
     onUnpublish?: () => void;
     published?: boolean;
     publishing?: boolean;
@@ -37,10 +49,21 @@ type ExploreDetailModalProps = {
 };
 
 export function ExploreDetailModal({
+    context,
+    isAdmin = false,
+    isOwner = false,
     item,
+    liked = false,
+    likeCount,
+    liking = false,
     onClose,
+    onDelete,
+    onLike,
     onPublish,
     onRemix,
+    onRename,
+    onShare,
+    onTakedown,
     onUnpublish,
     published = false,
     publishing = false,
@@ -56,8 +79,6 @@ export function ExploreDetailModal({
     const authorName = item.authorName?.trim() || "创作者信息不可用";
     const detailHref = item.workId ? indexExploreWorkHref(item.workId) : null;
     const modelLabel = item.model?.trim() || item.modelId?.trim() || null;
-    const remixableKind = item.kind === "image" || item.kind === "video";
-    const canRemix = remixableKind && Boolean(item.prompt?.trim());
 
     return (
         <GlobalDialog
@@ -183,84 +204,51 @@ export function ExploreDetailModal({
                     </div>
 
                     <div className={styles.modalFooter}>
-                        <span className={styles.modalStats}>
-                            <span>
-                                <HeartIcon size={16} />
-                                {formatCount(item.likeCount)} 点赞
-                            </span>
-                            <span>
-                                <BrowseIcon size={17} />
-                                {formatCount(item.viewCount)} 浏览
-                            </span>
-                        </span>
-                        <div className={styles.modalFooterActions}>
-                            {detailHref ? (
-                                <Button
-                                    className={styles.detailLink}
-                                    href={detailHref}
-                                    onClick={(event) => {
-                                        // 保留修饰键打开新标签页，普通点击走站内跳转
-                                        if (
-                                            event.defaultPrevented ||
-                                            event.metaKey ||
-                                            event.ctrlKey ||
-                                            event.shiftKey ||
-                                            event.altKey
-                                        ) {
-                                            return;
-                                        }
-                                        event.preventDefault();
-                                        router.push(detailHref);
-                                    }}
-                                    size="small"
-                                    tag="a"
-                                    variant="text"
-                                >
-                                    打开完整详情
-                                </Button>
-                            ) : null}
-                            {remixableKind && onRemix ? (
-                                <Button
-                                    className={styles.detailLink}
-                                    disabled={!canRemix}
-                                    onClick={onRemix}
-                                    size="small"
-                                    title={canRemix ? undefined : "该作品未提供提示词，无法做同款"}
-                                    variant="text"
-                                >
-                                    ✨ 做同款
-                                </Button>
-                            ) : null}
-                            {onPublish ? (
-                                <Button
-                                    data-testid="publish-work"
-                                    disabled={publishing || published}
-                                    icon={<UploadIcon size={16} />}
-                                    loading={publishing}
-                                    onClick={onPublish}
-                                    size="small"
-                                    theme="primary"
-                                    type="button"
-                                >
-                                    {published ? "已发布" : publishing ? "发布中…" : "发布到探索"}
-                                </Button>
-                            ) : null}
-                            {onUnpublish ? (
-                                <Button
-                                    data-testid="unpublish-work"
-                                    disabled={unpublishing}
-                                    icon={<CloseCircleIcon size={16} />}
-                                    loading={unpublishing}
-                                    onClick={onUnpublish}
-                                    size="small"
-                                    theme="danger"
-                                    type="button"
-                                    variant="outline"
-                                >
-                                    下架
-                                </Button>
-                            ) : null}
-                        </div>
+                        <WorkDetailActionBar
+                            context={context}
+                            isAdmin={isAdmin}
+                            isOwner={isOwner}
+                            liked={liked}
+                            likeCount={likeCount ?? item.likeCount ?? 0}
+                            liking={liking}
+                            onDelete={onDelete}
+                            onLike={onLike}
+                            onPublish={onPublish}
+                            onRemix={onRemix}
+                            onRename={onRename}
+                            onShare={onShare}
+                            onTakedown={onTakedown}
+                            onUnpublish={onUnpublish}
+                            published={published}
+                            publishing={publishing}
+                            unpublishing={unpublishing}
+                            viewCount={item.viewCount ?? 0}
+                        />
+                        {detailHref ? (
+                            <Button
+                                className={styles.detailLink}
+                                href={detailHref}
+                                onClick={(event) => {
+                                    // 保留修饰键打开新标签页，普通点击走站内跳转
+                                    if (
+                                        event.defaultPrevented ||
+                                        event.metaKey ||
+                                        event.ctrlKey ||
+                                        event.shiftKey ||
+                                        event.altKey
+                                    ) {
+                                        return;
+                                    }
+                                    event.preventDefault();
+                                    router.push(detailHref);
+                                }}
+                                size="small"
+                                tag="a"
+                                variant="text"
+                            >
+                                打开完整详情
+                            </Button>
+                        ) : null}
                     </div>
                 </aside>
             </div>
