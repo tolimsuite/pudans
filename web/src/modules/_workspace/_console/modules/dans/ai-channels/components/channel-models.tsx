@@ -32,6 +32,7 @@ import type {
     AiProviderDescriptor,
     AiProviderModelDescriptor,
 } from "../../composables/_dans";
+import { modelVisibleForProvider } from "../../composables/_model-allowlist";
 import {
     MODEL_TABS,
     MODEL_TYPE_LABELS,
@@ -100,38 +101,14 @@ const TAB_ICONS = {
     embedding: ChartBubbleIcon,
 } as const;
 
-// 百炼渠道只展示已适配的模型，历史路由仍保留在数据层。
-const DASHSCOPE_MODEL_KEYS = new Set(
-    [
-        "qwen3.7-max",
-        "qwen3.7-plus",
-        "qwen3.7-flash",
-        "qwen3.7-text-embedding",
-        "qwen3.7-text-embedding-flash",
-        "qwen3.7-text-rerank",
-        "qwen-image-2.0-pro",
-        "qwen-image-3.0-pro",
-        "wan3.0-video",
-        "wan3.0-video-prime",
-        "qwen-audio-3.1-tts-plus",
-        "qwen-audio-3.1-tts-flash",
-    ].map((value) => value.toLowerCase()),
-);
-
 function normalized(value?: string): string {
     return value?.trim().toLowerCase() ?? "";
 }
 
 function visibleForProvider(provider: string, row: ChannelModelRow): boolean {
-    if (normalized(provider) !== "dashscope") {
-        return true;
-    }
+    const modelKey = row.route?.upstreamModelKey ?? row.catalog?.modelId ?? row.model?.logicalName?.split("/").pop();
 
-    const modelKey = normalized(
-        row.route?.upstreamModelKey ?? row.catalog?.modelId ?? row.model?.logicalName?.split("/").pop(),
-    );
-
-    return DASHSCOPE_MODEL_KEYS.has(modelKey);
+    return modelVisibleForProvider(provider, modelKey);
 }
 
 function matchesCatalog(model: AiModel, catalog: AiProviderModelDescriptor): boolean {

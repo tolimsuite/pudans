@@ -24,6 +24,7 @@ import {
     listAiQuotaAssignments,
     listAiQuotaPlans,
 } from "../composables/_dans";
+import { priceRuleVisibleForAllowlist } from "../composables/_model-allowlist";
 import { PriceRuleDialog } from "./components/price-rule-dialog";
 import { PriceRules } from "./components/price-rules";
 import { QuotaAssignmentDialog } from "./components/quota-assignment-dialog";
@@ -61,7 +62,10 @@ export function AiBillingView() {
         queryFn: listAiQuotaAssignments,
         queryKey: ["dans", "ai", "quota-assignments"],
     });
-    const prices = useMemo<AiPriceRule[]>(() => pricesQuery.data ?? [], [pricesQuery.data]);
+    const prices = useMemo<AiPriceRule[]>(
+        () => (pricesQuery.data ?? []).filter((rule) => priceRuleVisibleForAllowlist(rule.targetType, rule.targetKey)),
+        [pricesQuery.data],
+    );
     const plans = useMemo<AiQuotaPlan[]>(() => plansQuery.data ?? [], [plansQuery.data]);
     const assignments = useMemo<AiQuotaAssignment[]>(() => assignmentsQuery.data ?? [], [assignmentsQuery.data]);
     const assignmentCounts = useMemo(() => {
