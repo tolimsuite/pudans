@@ -1,12 +1,12 @@
 import { differenceInCalendarDays } from "date-fns";
 
-import type { ConversationSession } from "../../composables/_conversation";
+import type { ConversationProject, ConversationSession } from "../../composables/_conversation";
 
 type ConversationSessionGroupKey =
     "pinned" | "today" | "yesterday" | "recent3Days" | "recent7Days" | "recent30Days" | "recent60Days" | "older";
 
 export type ConversationSessionGroup = {
-    key: ConversationSessionGroupKey;
+    key: string;
     label: string;
     sessions: ConversationSession[];
 };
@@ -79,28 +79,59 @@ export function sortConversationSessions(sessions: readonly ConversationSession[
 
 export function groupConversationSessions(
     sessions: readonly ConversationSession[],
+    projects: readonly Pick<ConversationProject, "id" | "name">[] = [],
     now = new Date(),
 ): ConversationSessionGroup[] {
-    const groups = new Map<ConversationSessionGroupKey, ConversationSession[]>();
+    const groupOrder = new Map<ConversationSessionGroupKey, ConversationSession[]>();
+    const projectGroups = new Map<string, { label: string; sessions: ConversationSession[]; activity: number }>();
+    const projectNames = new Map(projects.map((project) => [project.id, project.name?.trim() || "未命名项目"]));
 
     for (const session of sortConversationSessions(sessions)) {
+        const projectId = session.projectId;
+        const projectName = projectId ? projectNames.get(projectId) : undefined;
+
+        // 绑定项目的会话单独成组，未绑定项目的回落到时间分组。
+        if (projectId && projectName) {
+            const entry = projectGroups.get(projectId) ?? { label: projectName, sessions: [], activity: 0 };
+            entry.sessions.push(session);
+            entry.activity = Math.max(entry.activity, conversationSessionActivityTimestamp(session));
+            projectGroups.set(projectId, entry);
+            continue;
+        }
+
         const key = session.pinnedAt ? "pinned" : conversationSessionTimeGroup(session, now);
-        const group = groups.get(key);
+        const group = groupOrder.get(key);
 
         if (group) {
             group.push(session);
         } else {
-            groups.set(key, [session]);
+            groupOrder.set(key, [session]);
         }
     }
 
-    return CONVERSATION_SESSION_GROUP_ORDER.flatMap((key) => {
-        const groupSessions = groups.get(key);
+    return [
+        ...CONVERSATION_SESSION_GROUP_ORDER.filter((key) => key === "pinned").flatMap((key) => {
+            const groupSessions = groupOrder.get(key);
 
-        return groupSessions?.length
-            ? [{ key, label: CONVERSATION_SESSION_GROUP_LABELS[key], sessions: groupSessions }]
-            : [];
-    });
+            return groupSessions?.length
+                ? [{ key, label: CONVERSATION_SESSION_GROUP_LABELS[key], sessions: groupSessions }]
+                : [];
+        }),
+        ...[...projectGroups.entries()]
+            .sort((left, right) => right[1].activity - left[1].activity)
+            .map(([projectId, group]) => ({
+                key: `project:${projectId}`,
+                label: group.label,
+                sessions: group.sessions,
+            })),
+        ...CONVERSATION_SESSION_GROUP_ORDER.filter((key) => key !== "pinned").flatMap((key) => {
+            const groupSessions = groupOrder.get(key);
+
+            return groupSessions?.length
+                ? [{ key, label: CONVERSATION_SESSION_GROUP_LABELS[key], sessions: groupSessions }]
+                : [];
+        }),
+    ];
 }
 
 export function touchConversationSession(
