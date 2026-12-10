@@ -1,6 +1,8 @@
 import { type SetupRequest, apiClient } from "@pudans-dev/api-client";
 import { isAxiosError } from "axios";
 
+import { csrfHeaders, getLoginStatus } from "@/modules/_auth/composables/_auth-login";
+
 type SetupErrorResult = {
     message: string;
     setupCompleted: boolean;
@@ -12,7 +14,8 @@ type SetupProblemDetail = {
 };
 
 export async function submitSetup(input: SetupRequest): Promise<void> {
-    await apiClient.systemSetup.setupSystem({ setupRequest: input }, { timeout: 60_000 });
+    await getLoginStatus();
+    await apiClient.systemSetup.setupSystem({ setupRequest: input }, { headers: csrfHeaders(), timeout: 60_000 });
 }
 
 export function setupErrorMessage(error: unknown): SetupErrorResult {
