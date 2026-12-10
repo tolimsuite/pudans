@@ -55,6 +55,7 @@ const REGISTRATION_STATE_LABELS: Record<string, string> = {
 
 // 常见生成错误码转换成中文，未知错误码保留原文供排查。
 const TASK_ERROR_LABELS: Record<string, string> = {
+    "generation-provider-rate-limited": "供应商繁忙",
     "generation-provider-request-failed": "供应商请求失败",
     "generation-task-failed": "生成失败",
     "storage-endpoint-forbidden": "存储地址不可用",

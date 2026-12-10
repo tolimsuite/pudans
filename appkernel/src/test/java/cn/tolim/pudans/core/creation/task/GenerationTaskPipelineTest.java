@@ -270,6 +270,52 @@ class GenerationTaskPipelineTest {
     }
 
     @Test
+    void recordsProviderRateLimitAsNotSentWithAUserFacingMessage() {
+        var queued = task(GenerationTask.Status.QUEUED, false, null);
+        var dispatching = task(queued.id(), GenerationTask.Status.DISPATCHING, false, null);
+        var failed = task(queued.id(), GenerationTask.Status.FAILED, false, null);
+        var attempt = attempt(queued.id(), GenerationTask.AttemptStatus.REQUESTING);
+        var route = new GenerationTasks.Route(profile(), gateway);
+
+        when(tasks.find(queued.id())).thenReturn(Mono.just(queued));
+        when(tasks.latestAttempt(queued.id())).thenReturn(Mono.just(Optional.empty()));
+        when(tasks.nextAttemptNumber(queued.id())).thenReturn(Mono.just(1));
+        when(tasks.beginProcessing(eq(queued), any()))
+                .thenReturn(Mono.just(new GenerationTaskStore.Processing(dispatching, attempt)));
+        when(tasks.cancelled(any())).thenReturn(Mono.just(false));
+        when(tasks.routeFor(any(), eq(MODEL_ID))).thenReturn(Mono.just(route));
+        when(tasks.markProviderRequestStarted(queued.id())).thenReturn(Mono.just(dispatching));
+        when(gateway.submit(any())).thenReturn(Mono.error(new ApiException(
+                HttpStatus.BAD_GATEWAY,
+                "ai-provider-request-http-error",
+                "供应商接口返回 HTTP 429。")));
+        when(tasks.fail(
+                        eq(queued.id()),
+                        eq(attempt.id()),
+                        any(),
+                        eq(MediaGenerationGateway.RATE_LIMITED_CODE),
+                        eq(MediaGenerationGateway.RATE_LIMITED_MESSAGE),
+                        eq(false),
+                        isNull()))
+                .thenReturn(Mono.just(failed));
+        when(events.publish(any(), anyString(), anyMap())).thenReturn(Mono.empty());
+
+        StepVerifier.create(pipeline.process(queued.id()))
+                .assertNext(result -> assertThat(result.status())
+                        .isEqualTo(GenerationTask.Status.FAILED))
+                .verifyComplete();
+
+        verify(tasks).fail(
+                eq(queued.id()),
+                eq(attempt.id()),
+                any(),
+                eq(MediaGenerationGateway.RATE_LIMITED_CODE),
+                eq(MediaGenerationGateway.RATE_LIMITED_MESSAGE),
+                eq(false),
+                isNull());
+    }
+
+    @Test
     void resumesAcceptedProviderWorkWithoutSubmittingAgain() {
         var running = task(GenerationTask.Status.PROVIDER_RUNNING, true, "provider-task-1");
         var downloading = task(running.id(), GenerationTask.Status.DOWNLOADING, true, "provider-task-1");

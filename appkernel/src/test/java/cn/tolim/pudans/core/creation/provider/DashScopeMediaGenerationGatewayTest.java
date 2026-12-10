@@ -18,6 +18,7 @@ import cn.tolim.pudans.infra.r2dbc.ai.AiChannelEntity;
 import cn.tolim.pudans.infra.r2dbc.ai.AiChannelRepository;
 import cn.tolim.pudans.infra.r2dbc.creation.AssetRepository;
 import cn.tolim.pudans.infra.utils.RequestIdentity;
+import com.alibaba.dashscope.common.Status;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -1000,6 +1001,29 @@ class DashScopeMediaGenerationGatewayTest {
                     var failure = failure(error);
                     assertThat(failure.code()).isEqualTo("generation-provider-request-failed");
                     assertThat(failure.requestSent()).isTrue();
+                })
+                .verify();
+    }
+
+    @Test
+    void mapsProviderRateLimitsToNotSentFailures() {
+        when(channels.findById(CHANNEL_ID)).thenReturn(Mono.just(channel));
+        when(secrets.resolve(channel)).thenReturn(Mono.just(CREDENTIALS));
+        when(client.image(any())).thenReturn(Mono.error(
+                new com.alibaba.dashscope.exception.ApiException(Status.builder()
+                        .statusCode(429)
+                        .code("Throttling")
+                        .message("Requests rate limit exceeded")
+                        .build())));
+
+        StepVerifier.create(mediaGateway.submit(imageRequest()))
+                .expectErrorSatisfies(error -> {
+                    var failure = failure(error);
+                    assertThat(failure.code())
+                            .isEqualTo(MediaGenerationGateway.RATE_LIMITED_CODE);
+                    assertThat(failure.getMessage())
+                            .isEqualTo(MediaGenerationGateway.RATE_LIMITED_MESSAGE);
+                    assertThat(failure.requestSent()).isFalse();
                 })
                 .verify();
     }

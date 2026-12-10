@@ -11,6 +11,10 @@ import reactor.core.publisher.Mono;
 
 public interface MediaGenerationGateway {
 
+    String RATE_LIMITED_CODE = "generation-provider-rate-limited";
+
+    String RATE_LIMITED_MESSAGE = "供应商当前请求过于频繁，请稍后重试。";
+
     // 供应商标识必须与模型目录中的 provider 一致。
     String provider();
 
