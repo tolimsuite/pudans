@@ -100,7 +100,11 @@ public enum AiSupport {
 
     // 只有未设置状态元数据的模型才可出现在目录。
     public static boolean catalogAvailable(AiModel model) {
-        return catalogMetadata(model.capabilities()).status() == null;
+        return catalogAvailable(model.capabilities());
+    }
+
+    public static boolean catalogAvailable(Map<String, Object> capabilities) {
+        return catalogMetadata(capabilities).status() == null;
     }
 
     // 供应商目录状态以未公开或已淘汰优先，避免手工改库绕过能力限制。

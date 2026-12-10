@@ -6,8 +6,11 @@ import static org.springdoc.core.fn.builders.requestbody.Builder.requestBodyBuil
 import static org.springdoc.core.fn.builders.schema.Builder.schemaBuilder;
 
 import cn.tolim.pudans.contract.ai.dto.AiCapabilityDescriptor;
+import cn.tolim.pudans.contract.ai.dto.AiCapabilityModelItem;
 import cn.tolim.pudans.contract.ai.dto.AiCapabilityStatusRequest;
+import cn.tolim.pudans.contract.ai.dto.AiOfficialModelItem;
 import cn.tolim.pudans.core.ai.catalog.AiCapabilities;
+import cn.tolim.pudans.core.ai.catalog.AiOfficialModelDirectory;
 import cn.tolim.pudans.extension.contract.endpoint.CustomEndpoint;
 import cn.tolim.pudans.infra.exception.ApiException;
 import cn.tolim.pudans.infra.utils.ReactiveRequestIdentity;
@@ -29,6 +32,8 @@ public class AiCapabilityEndpoint implements CustomEndpoint {
 
     private final AiCapabilities capabilities;
 
+    private final AiOfficialModelDirectory officialModels;
+
     private final ReactiveRequestIdentity identity;
 
     @Override
@@ -38,6 +43,15 @@ public class AiCapabilityEndpoint implements CustomEndpoint {
                         .description("List platform capabilities derived from available models and runtime tools.")
                         .tag(TAG)
                         .response(responseBuilder().responseCode("200").implementationArray(AiCapabilityDescriptor.class)))
+                .GET("/capabilities/-/official-matrix", this::matrix, builder -> builder
+                        .operationId("listAiOfficialModelMatrix")
+                        .description("List the official model matrix by capability, provider and upstream model key.")
+                        .tag(TAG)
+                        .response(responseBuilder().responseCode("200").implementationArray(AiOfficialModelItem.class)))
+                .GET("/capabilities/{key}/models", this::models, builder -> builder.operationId("listAiCapabilityModels")
+                        .description("List the official models that provide a capability.")
+                        .tag(TAG)
+                        .response(responseBuilder().responseCode("200").implementationArray(AiCapabilityModelItem.class)))
                 .PUT("/capabilities/{key}/status", this::updateStatus, builder -> builder.operationId("updateAiCapabilityStatus")
                         .description("Enable or disable a platform capability for every workspace.")
                         .tag(TAG)
@@ -56,6 +70,19 @@ public class AiCapabilityEndpoint implements CustomEndpoint {
                 .resolve(request)
                 .flatMap(ignored -> ServerResponse.ok()
                         .body(capabilities.list(), AiCapabilityDescriptor.class));
+    }
+
+    private Mono<ServerResponse> matrix(ServerRequest request) {
+        return identity
+                .resolve(request)
+                .flatMap(ignored -> ServerResponse.ok().bodyValue(officialModels.items()));
+    }
+
+    private Mono<ServerResponse> models(ServerRequest request) {
+        return identity
+                .resolve(request)
+                .then(capabilities.models(request.pathVariable("key")).collectList())
+                .flatMap(items -> ServerResponse.ok().bodyValue(items));
     }
 
     private Mono<ServerResponse> updateStatus(ServerRequest request) {

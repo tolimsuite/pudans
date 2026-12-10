@@ -10,6 +10,7 @@ import {
     listWorkspaceAiChannels,
 } from "./_dans";
 import { buildModelMatrixRows, modelMatrixMetrics } from "./_model-matrix";
+import { useOfficialModels } from "./_official-models";
 import {
     AI_CHANNELS_KEY,
     AI_CHANNEL_MODELS_KEY,
@@ -24,11 +25,13 @@ export function useModelMatrix() {
     const defaultsQuery = useQuery({ queryFn: listAiDefaultModels, queryKey: AI_DEFAULT_MODELS_KEY });
     const catalogQuery = useQuery({ queryFn: listAiProviderModels, queryKey: AI_PROVIDER_MODELS_KEY });
     const channelsQuery = useQuery({ queryFn: listWorkspaceAiChannels, queryKey: AI_CHANNELS_KEY });
+    const official = useOfficialModels();
     const { refetch: refetchModels } = modelsQuery;
     const { refetch: refetchRoutes } = routesQuery;
     const { refetch: refetchDefaults } = defaultsQuery;
     const { refetch: refetchCatalog } = catalogQuery;
     const { refetch: refetchChannels } = channelsQuery;
+    const { refetch: refetchOfficial } = official;
     const models = useMemo(() => modelsQuery.data ?? [], [modelsQuery.data]);
     const routes = useMemo(() => routesQuery.data ?? [], [routesQuery.data]);
     const defaults = useMemo(() => defaultsQuery.data ?? [], [defaultsQuery.data]);
@@ -39,10 +42,11 @@ export function useModelMatrix() {
             buildModelMatrixRows({
                 catalogModels,
                 channels,
+                isOfficial: official.isOfficial,
                 models,
                 routes,
             }),
-        [catalogModels, channels, models, routes],
+        [catalogModels, channels, models, official.isOfficial, routes],
     );
     const rows = useMemo(
         () =>
@@ -83,22 +87,36 @@ export function useModelMatrix() {
     const metrics = useMemo(() => modelMatrixMetrics(rows, defaults), [defaults, rows]);
     const plazaMetrics = useMemo(() => modelMatrixMetrics(plazaRows, defaults), [defaults, plazaRows]);
     const error =
-        modelsQuery.error ?? routesQuery.error ?? defaultsQuery.error ?? catalogQuery.error ?? channelsQuery.error;
+        modelsQuery.error ??
+        routesQuery.error ??
+        defaultsQuery.error ??
+        catalogQuery.error ??
+        channelsQuery.error ??
+        official.error;
     const loading =
         modelsQuery.isPending ||
         routesQuery.isPending ||
         defaultsQuery.isPending ||
         catalogQuery.isPending ||
-        channelsQuery.isPending;
+        channelsQuery.isPending ||
+        official.loading;
     const refreshing =
         modelsQuery.isFetching ||
         routesQuery.isFetching ||
         defaultsQuery.isFetching ||
         catalogQuery.isFetching ||
-        channelsQuery.isFetching;
+        channelsQuery.isFetching ||
+        official.refreshing;
     const refresh = useCallback(async () => {
-        await Promise.all([refetchModels(), refetchRoutes(), refetchDefaults(), refetchCatalog(), refetchChannels()]);
-    }, [refetchCatalog, refetchChannels, refetchDefaults, refetchModels, refetchRoutes]);
+        await Promise.all([
+            refetchModels(),
+            refetchRoutes(),
+            refetchDefaults(),
+            refetchCatalog(),
+            refetchChannels(),
+            refetchOfficial(),
+        ]);
+    }, [refetchCatalog, refetchChannels, refetchDefaults, refetchModels, refetchOfficial, refetchRoutes]);
 
     return {
         catalogModels,
