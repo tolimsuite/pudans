@@ -61,10 +61,13 @@ class GenerateMediaToolTest {
         var quote = quote(modelId);
         var summary = new GenerationTaskSummary(
                 UUID.randomUUID(),
+                "alice",
+                null,
                 sessionId,
                 "image",
                 "text",
                 modelId,
+                null,
                 "a prompt",
                 GenerationTask.Status.QUEUED,
                 false,

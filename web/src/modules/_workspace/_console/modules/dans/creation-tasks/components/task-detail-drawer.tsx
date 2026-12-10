@@ -46,8 +46,11 @@ export function TaskDetailDrawer({ onClose, task: taskProp }: TaskDetailDrawerPr
     const descriptionItems = [
         { label: "任务标识", value: <CopyableIdentifier mask value={task.id} /> },
         { label: "状态", value: <TaskStatusTag status={task.status} /> },
+        { label: "用户名称", value: task.ownerName?.trim() || <EmptyValue /> },
+        { label: "用户标识", value: task.ownerId ?? <EmptyValue /> },
         { label: "媒体类型", value: task.mediaType ?? <EmptyValue /> },
         { label: "操作", value: task.operation ?? <EmptyValue /> },
+        { label: "模型名称", value: task.modelName?.trim() || <EmptyValue /> },
         { label: "模型标识", value: task.modelId ?? <EmptyValue /> },
         {
             label: "供应商请求",

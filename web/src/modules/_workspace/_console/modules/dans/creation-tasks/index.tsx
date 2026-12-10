@@ -60,6 +60,26 @@ export function CreationTasksView({ scope = "all" }: CreationTasksViewProps) {
             title: "任务",
         },
         {
+            cell: ({ row }) => {
+                const ownerName = row.ownerName?.trim();
+                const ownerLabel = ownerName || row.ownerId;
+                return (
+                    <div className="flex min-w-0 flex-col gap-1">
+                        <span className="line-clamp-2 max-w-[180px]">{ownerLabel || <EmptyValue />}</span>
+                        {ownerName && row.ownerId ? (
+                            <Tooltip content={row.ownerId} placement="top-left">
+                                <span className="truncate font-mono text-xs text-[var(--td-text-color-secondary)]">
+                                    {row.ownerId}
+                                </span>
+                            </Tooltip>
+                        ) : null}
+                    </div>
+                );
+            },
+            colKey: "ownerName",
+            title: "用户",
+        },
+        {
             cell: ({ row }) => (
                 <div className="flex flex-wrap gap-1">
                     <Tag variant="light">{row.mediaType ?? "—"}</Tag>
@@ -69,7 +89,26 @@ export function CreationTasksView({ scope = "all" }: CreationTasksViewProps) {
             colKey: "mediaType",
             title: "媒体 / 操作",
         },
-        { cell: ({ row }) => row.modelId ?? <EmptyValue />, colKey: "modelId", title: "模型标识" },
+        {
+            cell: ({ row }) => {
+                const modelName = row.modelName?.trim();
+                const modelLabel = modelName || row.modelId;
+                return (
+                    <div className="flex min-w-0 flex-col gap-1">
+                        <span className="line-clamp-2 max-w-[220px]">{modelLabel || <EmptyValue />}</span>
+                        {modelName && row.modelId ? (
+                            <Tooltip content={row.modelId} placement="top-left">
+                                <span className="truncate font-mono text-xs text-[var(--td-text-color-secondary)]">
+                                    {row.modelId}
+                                </span>
+                            </Tooltip>
+                        ) : null}
+                    </div>
+                );
+            },
+            colKey: "modelName",
+            title: "模型",
+        },
         {
             cell: ({ row }) => (
                 <Tag theme={generationTaskStatusTheme(row.status)} variant="light">
@@ -135,8 +174,8 @@ export function CreationTasksView({ scope = "all" }: CreationTasksViewProps) {
                 breadcrumbParents={isMine ? ["创作"] : undefined}
                 description={
                     isMine
-                        ? "仅展示本人发起的生成任务，包含媒体类型、操作、模型、执行状态、错误和结果资产数量，存在活跃任务时每 3 秒自动刷新。"
-                        : "生成任务展示平台范围的媒体类型、操作、模型、执行状态、错误和结果资产数量，存在活跃任务时每 3 秒自动刷新。"
+                        ? "仅展示本人发起的生成任务，包含用户、媒体类型、操作、模型、执行状态、错误和结果资产数量，存在活跃任务时每 3 秒自动刷新。"
+                        : "生成任务展示平台范围的用户、媒体类型、操作、模型、执行状态、错误和结果资产数量，存在活跃任务时每 3 秒自动刷新。"
                 }
                 icon={<VideoIcon size={22} />}
                 metrics={[

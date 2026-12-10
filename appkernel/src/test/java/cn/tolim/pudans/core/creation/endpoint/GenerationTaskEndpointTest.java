@@ -675,10 +675,13 @@ class GenerationTaskEndpointTest {
         var task = task(status, sessionId);
         return new GenerationTaskSummary(
                 task.id(),
+                task.ownerId(),
+                null,
                 task.sessionId(),
                 task.mediaType().getCode(),
                 task.operation().getCode(),
                 task.modelId(),
+                null,
                 task.prompt(),
                 task.status(),
                 task.providerRequestSent(),

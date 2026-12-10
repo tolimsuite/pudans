@@ -274,7 +274,10 @@ export type GenerationTask = {
     id: string;
     mediaType?: string;
     modelId?: string;
+    modelName?: string;
     operation?: string;
+    ownerId?: string;
+    ownerName?: string;
     prompt?: string;
     providerRequestSent?: boolean;
     resultAssetIds?: string[];

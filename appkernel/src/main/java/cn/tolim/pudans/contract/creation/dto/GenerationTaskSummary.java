@@ -7,10 +7,13 @@ import java.util.UUID;
 
 public record GenerationTaskSummary(
         UUID id,
+        String ownerId,
+        String ownerName,
         UUID sessionId,
         String mediaType,
         String operation,
         UUID modelId,
+        String modelName,
         String prompt,
         GenerationTask.Status status,
         boolean providerRequestSent,
