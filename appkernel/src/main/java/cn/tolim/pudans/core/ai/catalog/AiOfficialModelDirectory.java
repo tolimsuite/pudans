@@ -27,7 +27,8 @@ public class AiOfficialModelDirectory {
         var matrix = new LinkedHashMap<String, List<MatrixEntry>>();
         matrix.put("chat", List.of(
                 new MatrixEntry("deepseek", Set.of()),
-                new MatrixEntry("minimax", Set.of())));
+                new MatrixEntry("minimax", Set.of()),
+                new MatrixEntry("tokenhub", Set.of())));
         matrix.put("image", List.of(
                 new MatrixEntry("minimax", Set.of("MiniMax-H3-Image", "MiniMax-H3-Image-Highspeed")),
                 new MatrixEntry("dashscope", Set.of("qwen-image-2.0-pro", "qwen-image-3.0-pro"))));
@@ -39,7 +40,8 @@ public class AiOfficialModelDirectory {
         matrix.put("audio", List.of(
                 new MatrixEntry("dashscope", Set.of("qwen-audio-3.1-tts-plus", "qwen-audio-3.1-tts-flash"))));
         matrix.put("embedding", List.of(
-                new MatrixEntry("dashscope", Set.of("qwen3.7-text-embedding", "qwen3.7-text-embedding-flash"))));
+                new MatrixEntry("dashscope", Set.of("qwen3.7-text-embedding", "qwen3.7-text-embedding-flash")),
+                new MatrixEntry("tokenhub", Set.of())));
         matrix.put("rerank", List.of(new MatrixEntry("dashscope", Set.of("qwen3.7-text-rerank"))));
         return Collections.unmodifiableMap(matrix);
     }

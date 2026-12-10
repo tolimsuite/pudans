@@ -28,7 +28,7 @@ public class TokenHubProvider implements AiProvider {
 
     static final String PROVIDER = "tokenhub";
 
-    private static final String DEFAULT_BASE_URL = "https://tokenhub.tencentcloudmaas.com";
+    private static final String DEFAULT_BASE_URL = "https://tokenhub.tencentmaas.com";
 
     private static final String API_VERSION = "/v1";
 
@@ -81,14 +81,10 @@ public class TokenHubProvider implements AiProvider {
         return protocol == AiProtocol.CHAT_COMPLETIONS ? CHAT_COMPLETIONS : null;
     }
 
-    // 仅接纳文本与向量模型，媒体模型留给后续专用适配器。
+    // 平台聚合全量目录，媒体与 3D 模型按类型归类后入库展示。
     @Override
     public boolean acceptsModel(String modelId) {
-        if (modelId == null) {
-            return false;
-        }
-        var modelType = modelType(modelId);
-        return modelType == AiModelType.CHAT || modelType == AiModelType.EMBEDDING;
+        return StringUtils.hasText(modelId);
     }
 
     @Override
@@ -131,8 +127,8 @@ public class TokenHubProvider implements AiProvider {
                                 StringUtils.hasText(model.name()) ? model.name().trim() : id,
                                 modelType(id),
                                 "provider",
-                                null,
-                                null,
+                                model.contextLength(),
+                                model.maxOutputTokens(),
                                 List.of(),
                                 List.of(),
                                 List.of(),
@@ -169,19 +165,26 @@ public class TokenHubProvider implements AiProvider {
         if (value.contains("embedding")) {
             return AiModelType.EMBEDDING;
         }
-        if (value.contains("3d")) {
+        if (value.contains("3d") || value.contains("world")) {
             return AiModelType.THREE_D;
         }
-        if (value.contains("video")) {
+        if (value.contains("video")
+                || value.contains("motion")
+                || value.contains("previs")
+                || value.contains("humanactor")
+                || value.contains("nomas")) {
             return AiModelType.VIDEO;
         }
-        if (value.contains("image")) {
+        if (value.contains("image") || value.contains("seedream")) {
             return AiModelType.IMAGE;
         }
         if (value.contains("speech")
                 || value.contains("tts")
                 || value.contains("asr")
-                || value.contains("audio")) {
+                || value.contains("audio")
+                || value.contains("music")
+                || value.contains("voice")
+                || value.contains("dubbing")) {
             return AiModelType.AUDIO;
         }
         return AiModelType.CHAT;

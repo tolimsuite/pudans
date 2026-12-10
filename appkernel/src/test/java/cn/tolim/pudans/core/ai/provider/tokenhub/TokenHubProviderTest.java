@@ -36,7 +36,9 @@ class TokenHubProviderTest {
                   "object": "model",
                   "name": "hy4",
                   "created": 1783267200,
-                  "status": "online"
+                  "status": "online",
+                  "context_length": 131072,
+                  "max_output_tokens": 8192
                 },
                 {
                   "id": "deepseek-v4-pro",
@@ -88,7 +90,7 @@ class TokenHubProviderTest {
         assertThat(descriptor.provider()).isEqualTo("tokenhub");
         assertThat(descriptor.displayName()).isEqualTo("腾讯云 TokenHub");
         assertThat(descriptor.defaultBaseUrl())
-                .isEqualTo("https://tokenhub.tencentcloudmaas.com");
+                .isEqualTo("https://tokenhub.tencentmaas.com");
         assertThat(descriptor.defaultProtocol()).isEqualTo("chat-completions");
         assertThat(descriptor.protocols()).containsExactly("chat-completions");
         assertThat(descriptor.modelTypes()).containsExactly("chat", "embedding");
@@ -106,25 +108,25 @@ class TokenHubProviderTest {
         var provider = provider();
 
         assertThat(provider.modelsUrl(null))
-                .isEqualTo("https://tokenhub.tencentcloudmaas.com/v1/models");
-        assertThat(provider.modelsUrl("https://tokenhub.tencentcloudmaas.com/"))
-                .isEqualTo("https://tokenhub.tencentcloudmaas.com/v1/models");
-        assertThat(provider.modelsUrl("https://tokenhub.tencentcloudmaas.com/v1"))
-                .isEqualTo("https://tokenhub.tencentcloudmaas.com/v1/models");
+                .isEqualTo("https://tokenhub.tencentmaas.com/v1/models");
+        assertThat(provider.modelsUrl("https://tokenhub.tencentmaas.com/"))
+                .isEqualTo("https://tokenhub.tencentmaas.com/v1/models");
+        assertThat(provider.modelsUrl("https://tokenhub.tencentmaas.com/v1"))
+                .isEqualTo("https://tokenhub.tencentmaas.com/v1/models");
         assertThat(provider.modelsUrl("https://tokenhub-intl.tencentcloudmaas.com"))
                 .isEqualTo("https://tokenhub-intl.tencentcloudmaas.com/v1/models");
         assertThat(provider.modelsUrl("https://tokenhub-us.tencentcloudmaas.com/"))
                 .isEqualTo("https://tokenhub-us.tencentcloudmaas.com/v1/models");
         assertThat(provider.chatCompletionsBaseUrl(null))
-                .isEqualTo("https://tokenhub.tencentcloudmaas.com/v1");
-        assertThat(provider.embeddingBaseUrl("https://tokenhub.tencentcloudmaas.com/v1"))
-                .isEqualTo("https://tokenhub.tencentcloudmaas.com/v1");
+                .isEqualTo("https://tokenhub.tencentmaas.com/v1");
+        assertThat(provider.embeddingBaseUrl("https://tokenhub.tencentmaas.com/v1"))
+                .isEqualTo("https://tokenhub.tencentmaas.com/v1");
     }
 
     @Test
     void parsesTheModelCatalogWithTokenHubModelTypes() {
         var provider = provider();
-        var channel = channel("https://tokenhub.tencentcloudmaas.com");
+        var channel = channel("https://tokenhub.tencentmaas.com");
         when(http.getJson(any(), eq(Map.of("apiKey", "secret")), any(Duration.class)))
                 .thenReturn(Mono.just(CATALOG));
 
@@ -142,6 +144,8 @@ class TokenHubProviderTest {
                     var chat = model(models, "hy4");
                     assertThat(chat.displayName()).isEqualTo("hy4");
                     assertThat(chat.modelType().value()).isEqualTo("chat");
+                    assertThat(chat.contextWindow()).isEqualTo(131_072);
+                    assertThat(chat.maxOutputTokens()).isEqualTo(8192);
                     assertThat(chat.catalog())
                             .containsEntry("provider", "tokenhub")
                             .containsEntry("model", "hy4")
@@ -167,7 +171,7 @@ class TokenHubProviderTest {
         verify(http).getJson(
                 uri.capture(), eq(Map.of("apiKey", "secret")), eq(Duration.ofMillis(30_000)));
         assertThat(uri.getValue())
-                .isEqualTo(URI.create("https://tokenhub.tencentcloudmaas.com/v1/models"));
+                .isEqualTo(URI.create("https://tokenhub.tencentmaas.com/v1/models"));
     }
 
     @Test
@@ -176,7 +180,7 @@ class TokenHubProviderTest {
         when(http.getJson(any(), any(), any(Duration.class))).thenReturn(Mono.just("{}"));
 
         StepVerifier.create(provider.discover(
-                        channel("https://tokenhub.tencentcloudmaas.com"), Map.of("apiKey", "secret")))
+                        channel("https://tokenhub.tencentmaas.com"), Map.of("apiKey", "secret")))
                 .expectErrorSatisfies(error -> {
                     assertThat(error).isInstanceOf(ApiException.class);
                     assertThat(((ApiException) error).getCode())
@@ -197,15 +201,17 @@ class TokenHubProviderTest {
     }
 
     @Test
-    void acceptsOnlyTextAndEmbeddingModelIdentifiers() {
+    void acceptsEveryCatalogModelIdentifier() {
         var provider = provider();
 
         assertThat(provider.acceptsModel("hy4")).isTrue();
         assertThat(provider.acceptsModel(" DeepSeek-V4-Pro ")).isTrue();
         assertThat(provider.acceptsModel("kinfra-text-embedding-0.6b")).isTrue();
-        assertThat(provider.acceptsModel("hy-3d-3.6")).isFalse();
-        assertThat(provider.acceptsModel("minimax-speech-2.8-hd")).isFalse();
+        assertThat(provider.acceptsModel("hy-3d-3.6")).isTrue();
+        assertThat(provider.acceptsModel("minimax-speech-2.8-hd")).isTrue();
+        assertThat(provider.acceptsModel("minimax-music-v3.0")).isTrue();
         assertThat(provider.acceptsModel(null)).isFalse();
+        assertThat(provider.acceptsModel("  ")).isFalse();
         assertThat(provider.supportsOpenAiCompatibleEmbedding()).isTrue();
     }
 

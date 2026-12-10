@@ -1,6 +1,7 @@
 package cn.tolim.pudans.core.ai.provider.tokenhub;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 record TokenHubModel(
@@ -8,4 +9,6 @@ record TokenHubModel(
         String object,
         String name,
         Long created,
-        String status) {}
+        String status,
+        @JsonProperty("context_length") Integer contextLength,
+        @JsonProperty("max_output_tokens") Integer maxOutputTokens) {}
