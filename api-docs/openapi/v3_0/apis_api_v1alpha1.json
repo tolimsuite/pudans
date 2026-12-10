@@ -4487,6 +4487,54 @@
         ]
       }
     },
+    "/apis/api.pudans.tolim.cn/v1alpha1/capabilities/-/official-matrix": {
+      "get": {
+        "description": "List the official model matrix by capability, provider and upstream model key.",
+        "operationId": "listAiOfficialModelMatrix",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AiOfficialModelItem"
+                  }
+                }
+              }
+            },
+            "description": "Official model matrix"
+          }
+        },
+        "tags": [
+          "AiCapabilityV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/capabilities/{key}/models": {
+      "get": {
+        "description": "List the official models that provide a capability.",
+        "operationId": "listAiCapabilityModels",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AiCapabilityModelItem"
+                  }
+                }
+              }
+            },
+            "description": "Official models of the capability"
+          }
+        },
+        "tags": [
+          "AiCapabilityV1alpha1"
+        ]
+      }
+    },
     "/apis/api.pudans.tolim.cn/v1alpha1/capabilities/{key}/status": {
       "put": {
         "description": "Enable or disable a platform capability for every workspace.",
@@ -13265,6 +13313,51 @@
         ]
       }
     },
+    "/apis/api.pudans.tolim.cn/v1alpha1/works/{name}/-/title": {
+      "put": {
+        "description": "Rename a work owned by the current identity.",
+        "operationId": "renameWork",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkRenameRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/Work"
+                }
+              }
+            },
+            "description": "Renamed work"
+          }
+        },
+        "tags": [
+          "CreationContentV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/works/{name}/-/self": {
+      "delete": {
+        "description": "Soft delete a work owned by the current identity.",
+        "operationId": "deleteOwnWork",
+        "responses": {
+          "204": {
+            "description": "Work deleted"
+          }
+        },
+        "tags": [
+          "CreationContentV1alpha1"
+        ]
+      }
+    },
     "/apis/api.pudans.tolim.cn/v1alpha1/works/{name}/-/unpublish": {
       "post": {
         "description": "Unpublish a published work owned by the current identity.",
@@ -13307,20 +13400,6 @@
         "responses": {
           "200": {
             "description": "Like state"
-          }
-        },
-        "tags": [
-          "CreationContentV1alpha1"
-        ]
-      }
-    },
-    "/apis/api.pudans.tolim.cn/v1alpha1/works/{name}/-/remix": {
-      "post": {
-        "description": "Create a private draft remixed from a visible work.",
-        "operationId": "remixWork",
-        "responses": {
-          "200": {
-            "description": "Remixed work"
           }
         },
         "tags": [
@@ -17745,6 +17824,12 @@
               "cancelled",
               "retry_queued"
             ]
+          },
+          "workspaceId": {
+            "type": "string"
+          },
+          "workspaceName": {
+            "type": "string"
           }
         }
       },
@@ -19907,6 +19992,54 @@
           }
         }
       },
+      "AiCapabilityModelItem": {
+        "type": "object",
+        "properties": {
+          "capability": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "logicalName": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "upstreamModelKey": {
+            "type": "string"
+          }
+        }
+      },
+      "AiOfficialModelItem": {
+        "type": "object",
+        "properties": {
+          "capability": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "upstreamModelKeys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "AiCapabilityStatusRequest": {
         "required": [
           "enabled"
@@ -20863,9 +20996,15 @@
             "type": "string",
             "format": "uuid"
           },
+          "parentAssetName": {
+            "type": "string"
+          },
           "parentTaskId": {
             "type": "string",
             "format": "uuid"
+          },
+          "parentTaskPrompt": {
+            "type": "string"
           },
           "runId": {
             "type": "string",
@@ -25952,6 +26091,14 @@
           }
         }
       },
+      "WorkRenameRequest": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          }
+        }
+      },
       "ExploreItem": {
         "type": "object",
         "properties": {
@@ -26012,6 +26159,17 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "ownerId": {
+            "type": "string"
+          },
+          "viewCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "likeCount": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
