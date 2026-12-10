@@ -5,11 +5,13 @@ import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 
-import { useQueryClient } from "@tanstack/react-query";
-import { Layers2, Trash2 } from "lucide-react";
-import { MessagePlugin } from "tdesign-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { FileText, Layers2, Trash2 } from "lucide-react";
+import { Button, MessagePlugin } from "tdesign-react";
 
 import { consoleErrorMessage } from "@/modules/_workspace/_console/composables/_errors";
+import { formatBytes } from "@/modules/_workspace/_console/composables/_format";
+import { getWorkspaceAssetDownloadUrl } from "@/modules/_workspace/_index/composables/_workspace-assets";
 import {
     DANS_AGENT_SESSIONS_KEY,
     DANS_AGENT_SESSION_SUMMARY_KEY,
@@ -37,7 +39,12 @@ import {
 import { startComposerGeneration } from "../../composables/_creation-generation";
 import { CREATION_TASKS_QUERY_KEY } from "../create/composables/_generation";
 import { DansGenerationThread, type DansGenerationTurn } from "./components/dans-generation-thread";
-import { CHAT_RECOMMENDATIONS, WORK_RECOMMENDATIONS } from "./composables/_dans";
+import {
+    FALLBACK_RECOMMENDATIONS,
+    type GeneratedDocument,
+    generateDansDocument,
+    getDansRecommendations,
+} from "./composables/_dans";
 import styles from "./styles/dans.module.css";
 
 function creationMediaMode(kind: string | undefined): "audio" | "image" | "video" | null {
@@ -57,12 +64,27 @@ export function DansView() {
     const queryClient = useQueryClient();
     const [variant, setVariant] = useState<AiChatComposerVariant>("chat");
     const [prompt, setPrompt] = useState("");
+    const [focusRequest, setFocusRequest] = useState(0);
     const [project, setProject] = useState<ConversationProject | null>(null);
     const [generationTurns, setGenerationTurns] = useState<DansGenerationTurn[]>([]);
+    const [documents, setDocuments] = useState<GeneratedDocument[]>([]);
     const threadRef = useRef<HTMLDivElement>(null);
     const turnSequenceRef = useRef(0);
     const title = variant === "work" ? "DANS 工作，让 AI 帮你干活" : "有什么我能帮你的吗？";
-    const recommendations = variant === "work" ? WORK_RECOMMENDATIONS : CHAT_RECOMMENDATIONS;
+    const recommendationsQuery = useQuery({
+        queryFn: () => getDansRecommendations(variant),
+        queryKey: ["index", "dans", "recommendations", variant],
+        staleTime: 0,
+    });
+    const recommendations = recommendationsQuery.data?.length
+        ? recommendationsQuery.data
+        : recommendationsQuery.isError
+          ? FALLBACK_RECOMMENDATIONS
+          : [];
+    const fillRecommendation = (recommendationPrompt: string) => {
+        setPrompt(recommendationPrompt);
+        setFocusRequest((current) => current + 1);
+    };
     const hasTurns = generationTurns.length > 0;
     const selectVariant = (nextVariant: AiChatComposerVariant) => {
         if (nextVariant === variant) {
@@ -142,7 +164,37 @@ export function DansView() {
         }
     };
 
+    const generateDocument = async (request: AiChatComposerRequest) => {
+        try {
+            const document = await generateDansDocument({
+                modelId: request.modelId,
+                prompt: request.prompt,
+            });
+
+            setDocuments((current) => [document, ...current]);
+            MessagePlugin.success(`文档已生成：${document.name}`);
+        } catch (error) {
+            MessagePlugin.error(consoleErrorMessage(error, "文档生成失败，请稍后重试。"));
+            throw error;
+        }
+    };
+
+    const downloadDocument = async (document: GeneratedDocument) => {
+        try {
+            const url = await getWorkspaceAssetDownloadUrl(document.storageFileId);
+
+            window.open(url, "_blank", "noopener");
+        } catch (error) {
+            MessagePlugin.error(consoleErrorMessage(error, "文档下载失败，请稍后重试。"));
+        }
+    };
+
     const handleSubmit = async (request: AiChatComposerRequest) => {
+        if (request.capsule?.kind === "document") {
+            await generateDocument(request);
+            return;
+        }
+
         const mediaMode = creationMediaMode(request.capsule?.kind);
 
         if (mediaMode && request.capsule) {
@@ -233,7 +285,7 @@ export function DansView() {
                         </div>
                         <DansGenerationThread turns={generationTurns} />
                     </div>
-                ) : (
+                ) : recommendations.length > 0 ? (
                     <div className={styles.recommendations}>
                         <span className={styles.recommendationLabel}>为你推荐</span>
                         <div className={styles.recommendationList}>
@@ -241,7 +293,7 @@ export function DansView() {
                                 <button
                                     className={styles.recommendation}
                                     key={recommendation.prompt}
-                                    onClick={() => setPrompt(recommendation.prompt)}
+                                    onClick={() => fillRecommendation(recommendation.prompt)}
                                     type="button"
                                 >
                                     <Layers2 className={styles.recommendationIcon} size={16} strokeWidth={1.8} />
@@ -253,10 +305,38 @@ export function DansView() {
                             ))}
                         </div>
                     </div>
-                )}
+                ) : null}
+
+                {documents.length > 0 ? (
+                    <div className="flex w-full flex-col gap-2" data-testid="dans-documents">
+                        {documents.map((document) => (
+                            <div
+                                className="flex min-w-0 items-center justify-between gap-2 rounded-lg border border-[var(--td-component-stroke)] bg-[var(--td-bg-color-container)] px-3 py-2"
+                                key={document.assetId}
+                            >
+                                <span className="inline-flex min-w-0 items-center gap-2 text-sm">
+                                    <FileText className="shrink-0" size={16} strokeWidth={1.8} />
+                                    <span className="truncate">{document.name}</span>
+                                    <span className="shrink-0 text-xs text-[var(--td-text-color-placeholder)]">
+                                        {formatBytes(document.size)}
+                                    </span>
+                                </span>
+                                <Button
+                                    onClick={() => void downloadDocument(document)}
+                                    size="small"
+                                    theme="primary"
+                                    variant="text"
+                                >
+                                    下载
+                                </Button>
+                            </div>
+                        ))}
+                    </div>
+                ) : null}
 
                 <div className={styles.composerSlot}>
                     <AiChatComposer
+                        focusRequest={focusRequest}
                         key={variant}
                         onProjectChange={setProject}
                         onSubmit={handleSubmit}

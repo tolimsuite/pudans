@@ -1,18 +1,45 @@
+import { axiosInstance } from "@pudans-dev/api-client";
+
+import { csrfHeaders } from "@/modules/_auth/composables/_auth-login";
+
+const API_ROOT = "/apis/api.pudans.tolim.cn/v1alpha1";
+
+export type DansRecommendationMode = "chat" | "work";
+
 export type Recommendation = {
     prompt: string;
     title?: string;
 };
 
-export const CHAT_RECOMMENDATIONS: readonly Recommendation[] = [
-    { prompt: "资讯：大学生用 AI 造电子汴京城引 65 万人云摆摊" },
-    { prompt: "帮我设计一个融合东方龙元素的西方奇幻风格恶龙形象" },
-    { prompt: "给我一些脑洞大开的故事创意" },
-    { prompt: "全国有多少个知名的吴家村？" },
-];
+export const FALLBACK_RECOMMENDATIONS: readonly Recommendation[] = [{ prompt: "帮我写一段工作总结" }];
 
-export const WORK_RECOMMENDATIONS: readonly Recommendation[] = [
-    { prompt: "把零散资料整理成一份云文档", title: "云文档" },
-    { prompt: "做城市打卡攻略图", title: "创意设计" },
-    { prompt: "上传服装平铺图，做模特换装走秀视频", title: "创意视频" },
-    { prompt: "做一份新疆 7 天游攻略", title: "万能攻略" },
-];
+// 推荐词由后端从配置池随机抽取，进入页面或切换模式时重新请求。
+export async function getDansRecommendations(mode: DansRecommendationMode): Promise<Recommendation[]> {
+    const response = await axiosInstance.get<{ items?: Recommendation[] }>(
+        `${API_ROOT}/dans/-/recommendations`,
+        { params: { mode } },
+    );
+
+    return response.data.items ?? [];
+}
+
+export type GeneratedDocument = {
+    assetId: string;
+    contentType: string;
+    name: string;
+    size: number;
+    storageFileId: string;
+};
+
+// 文档生成把模型输出保存为可下载的 Markdown 资产。
+export async function generateDansDocument(input: {
+    modelId?: string;
+    prompt: string;
+    title?: string;
+}): Promise<GeneratedDocument> {
+    const response = await axiosInstance.post<GeneratedDocument>(`${API_ROOT}/documents/-/generate`, input, {
+        headers: csrfHeaders(),
+    });
+
+    return response.data;
+}

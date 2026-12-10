@@ -6,7 +6,7 @@ export type AiChatComposerCapsule = {
     label: string;
 };
 
-export type AiChatComposerFeatureKind = "image" | "podcast" | "video";
+export type AiChatComposerFeatureKind = "document" | "image" | "podcast" | "video";
 
 export type AiChatComposerFeatureParams = {
     audio?: boolean;
@@ -47,6 +47,7 @@ export type AiChatComposerSkill = {
 export type AiChatComposerTool = "audio" | "chat" | "image" | "project" | "video";
 
 export const AI_CHAT_FEATURE_PLACEHOLDERS: Record<AiChatComposerFeatureKind, string> = {
+    document: "描述你需要的文档，例如：产品需求文档",
     image: "描述你想要的图片",
     podcast: "输入播客主题或上传文稿",
     video: "描述你想要的视频",

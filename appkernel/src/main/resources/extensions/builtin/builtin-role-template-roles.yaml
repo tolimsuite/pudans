@@ -153,7 +153,7 @@ metadata:
     rbac.authorization.pudans.tolim.cn/system-reserved: "true"
   annotations:
     rbac.authorization.pudans.tolim.cn/display-name: "普通用户"
-    rbac.authorization.pudans.tolim.cn/dependencies: '[ "authenticated", "role-template-use-index-content", "role-template-use-index-assets", "role-template-manage-generation-tasks", "role-template-index-ai" ]'
+    rbac.authorization.pudans.tolim.cn/dependencies: '[ "authenticated", "role-template-use-index-content", "role-template-use-index-assets", "role-template-manage-generation-tasks", "role-template-index-ai", "role-template-view-dans-recommendations" ]'
     rbac.authorization.pudans.tolim.cn/ui-permissions: '["profile:manage","authentications:manage"]'
   finalizers:
     - system-protection

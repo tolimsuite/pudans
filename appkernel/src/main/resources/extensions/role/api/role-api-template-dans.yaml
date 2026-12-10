@@ -239,3 +239,20 @@ rules:
     verbs:
       - "get"
       - "list"
+---
+apiVersion: pudans.tolim.cn/v1alpha1
+kind: Role
+metadata:
+  name: role-template-view-dans-recommendations
+  labels:
+    pudans.tolim.cn/role-template: "true"
+  annotations:
+    rbac.authorization.pudans.tolim.cn/module: "DANS"
+    rbac.authorization.pudans.tolim.cn/display-name: "DANS 首页推荐查看"
+rules:
+  - apiGroups:
+      - "api.pudans.tolim.cn"
+    resources:
+      - "dans/recommendations"
+    verbs:
+      - "get"
