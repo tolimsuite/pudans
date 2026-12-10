@@ -10,28 +10,36 @@ import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import reactor.core.Disposable;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.Sinks;
+import reactor.core.scheduler.Schedulers;
 
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class GenerationTaskWorker {
 
-    private static final int CONCURRENCY = 4;
+    // MiniMax-H3 官方最大并行任务数为 30。
+    private static final int CONCURRENCY = 30;
 
     private static final Duration READ_BLOCK = Duration.ofSeconds(2);
+
+    private static final Duration POLL_INTERVAL = Duration.ofMillis(250);
 
     private static final Duration CLAIM_IDLE = Duration.ofMinutes(2);
 
     private static final Duration RECOVERY_AGE = Duration.ofMinutes(1);
+
+    private static final long RECOVERY_DELAY_MS = 60_000L;
 
     private static final Duration RETRY_DELAY = Duration.ofSeconds(5);
 
@@ -48,6 +56,13 @@ public class GenerationTaskWorker {
     private final GenerationTaskStore store;
 
     private final AtomicBoolean running = new AtomicBoolean();
+
+    private final AtomicBoolean recovering = new AtomicBoolean();
+
+    private final AtomicInteger active = new AtomicInteger();
+
+    private final Sinks.Many<AiTaskQueue.Message> inbox =
+            Sinks.many().unicast().onBackpressureBuffer();
 
     private final String consumerName =
             "pudans-ai-" + UUID.randomUUID().toString().substring(0, 8);
@@ -67,16 +82,31 @@ public class GenerationTaskWorker {
             return;
         }
         subscription = initializeWithRetry()
-                .then(Mono.defer(this::consumeLoop))
+                .then(Mono.defer(this::runWorkers))
                 .subscribe(
                         ignored -> {},
                         error -> log.error("生成任务 worker 已停止", error));
+    }
+
+    // 启动恢复之外持续补偿丢失的队列消息。
+    @Scheduled(fixedDelay = RECOVERY_DELAY_MS, initialDelay = RECOVERY_DELAY_MS)
+    public void scheduleRecovery() {
+        if (!recovering.compareAndSet(false, true)) {
+            return;
+        }
+        recoverStale()
+                .subscribeOn(Schedulers.boundedElastic())
+                .doFinally(signal -> recovering.set(false))
+                .subscribe(
+                        ignored -> {},
+                        error -> log.warn("生成任务恢复扫描失败", error));
     }
 
     // 关闭时停止领取消息，正在处理的订阅随后释放各自租约。
     @PreDestroy
     public void stop() {
         running.set(false);
+        inbox.tryEmitComplete();
         if (subscription != null) {
             subscription.dispose();
         }
@@ -116,33 +146,68 @@ public class GenerationTaskWorker {
         });
     }
 
+    private Mono<Void> runWorkers() {
+        return Mono.when(
+                inbox.asFlux()
+                        .flatMap(this::processQueuedMessage, CONCURRENCY)
+                        .then(),
+                consumeLoop());
+    }
+
     private Mono<Void> consumeLoop() {
-        if (!running.get()) {
-            return Mono.empty();
-        }
-        return consumeBatch()
+        return Flux.interval(POLL_INTERVAL)
+                .onBackpressureDrop()
+                .takeWhile(ignored -> running.get())
+                .concatMap(ignored -> dispatchBatch())
+                .then();
+    }
+
+    private Mono<Void> dispatchBatch() {
+        return Flux.concat(Flux.defer(this::readAvailable), Flux.defer(this::claimAvailable))
+                .distinct(AiTaskQueue.Message::recordId)
+                .doOnNext(this::dispatch)
+                .then()
                 .onErrorResume(error -> {
                     log.warn("生成任务队列读取失败", error);
                     return Mono.delay(RETRY_DELAY).then();
-                })
-                .then(Mono.defer(() -> running.get() ? consumeLoop() : Mono.empty()));
+                });
     }
 
-    private Mono<Void> consumeBatch() {
-        return Flux.concat(
-                        queue.read(consumerName, CONCURRENCY, READ_BLOCK),
-                        queue.autoClaim(consumerName, CLAIM_IDLE, CONCURRENCY))
-                .distinct(AiTaskQueue.Message::recordId)
-                .flatMap(
-                        message -> processMessage(message).onErrorResume(error -> {
-                            log.warn(
-                                    "生成任务消息处理失败：record={}",
-                                    message.recordId(),
-                                    error);
-                            return Mono.empty();
-                        }),
-                        CONCURRENCY)
-                .then();
+    private Flux<AiTaskQueue.Message> readAvailable() {
+        var available = CONCURRENCY - active.get();
+        return available <= 0 ? Flux.empty() : queue.read(consumerName, available, READ_BLOCK);
+    }
+
+    private Flux<AiTaskQueue.Message> claimAvailable() {
+        var available = CONCURRENCY - active.get();
+        return available <= 0
+                ? Flux.empty()
+                : queue.autoClaim(consumerName, CLAIM_IDLE, available);
+    }
+
+    // 读取与执行解耦，任意任务完成都立即释放一个消费名额。
+    private void dispatch(AiTaskQueue.Message message) {
+        active.incrementAndGet();
+        var result = inbox.tryEmitNext(message);
+        if (result.isFailure()) {
+            active.decrementAndGet();
+            log.warn(
+                    "生成任务消息入队失败：record={}, result={}",
+                    message.recordId(),
+                    result);
+        }
+    }
+
+    private Mono<Void> processQueuedMessage(AiTaskQueue.Message message) {
+        return processMessage(message)
+                .onErrorResume(error -> {
+                    log.warn(
+                            "生成任务消息处理失败：record={}",
+                            message.recordId(),
+                            error);
+                    return Mono.empty();
+                })
+                .doFinally(signal -> active.decrementAndGet());
     }
 
     private Mono<Void> processTask(
