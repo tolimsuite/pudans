@@ -50,6 +50,7 @@ import {
 } from "@/routes/(_workspace)/(_index)/paths";
 
 import {
+    CONVERSATION_PROJECTS_QUERY_KEY,
     CONVERSATION_SESSIONS_QUERY_KEY,
     CONVERSATION_SUMMARY_QUERY_KEY,
     type ConversationProject,
@@ -58,6 +59,7 @@ import {
     deleteConversationSessionWithCache,
     deleteConversationSessions,
     getMyConversationSummary,
+    listMyConversationProjects,
     listMyConversationSessions,
     removeConversationSessionsWithCache,
     renameConversationSession,
@@ -101,7 +103,15 @@ export function IndexSidebar({ collapsed, isDark, onNavigate }: AppShellSidebarP
         queryFn: getMyConversationSummary,
         queryKey: CONVERSATION_SUMMARY_QUERY_KEY,
     });
-    const conversationGroups = useMemo(() => groupConversationSessions(sessionsQuery.data ?? []), [sessionsQuery.data]);
+    const projectsQuery = useQuery({
+        queryFn: () => listMyConversationProjects(100),
+        queryKey: CONVERSATION_PROJECTS_QUERY_KEY,
+    });
+    // 会话按绑定项目分组，未绑定项目的回落到时间分组。
+    const conversationGroups = useMemo(
+        () => groupConversationSessions(sessionsQuery.data ?? [], projectsQuery.data ?? []),
+        [projectsQuery.data, sessionsQuery.data],
+    );
     const sessions = useMemo(() => conversationGroups.flatMap((group) => group.sessions), [conversationGroups]);
     const sessionCount = summaryQuery.data?.total ?? sessions.length;
     const [historyOpen, setHistoryOpen] = useState(false);
