@@ -10,13 +10,19 @@ import com.lark.oapi.service.auth.v3.model.InternalTenantAccessTokenReqBody;
 import com.lark.oapi.service.auth.v3.model.InternalTenantAccessTokenResp;
 import com.lark.oapi.service.authen.v1.model.CreateAccessTokenReq;
 import com.lark.oapi.service.authen.v1.model.CreateAccessTokenReqBody;
+import com.lark.oapi.service.contact.v3.model.ChildrenDepartmentReq;
+import com.lark.oapi.service.contact.v3.model.ChildrenDepartmentResp;
+import com.lark.oapi.service.contact.v3.model.Department;
 import com.lark.oapi.service.contact.v3.model.FindByDepartmentUserReq;
 import com.lark.oapi.service.contact.v3.model.FindByDepartmentUserResp;
 import com.lark.oapi.service.contact.v3.model.GetUserReq;
 import com.lark.oapi.service.im.v1.model.CreateMessageReq;
 import com.lark.oapi.service.im.v1.model.CreateMessageReqBody;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
@@ -28,6 +34,14 @@ import reactor.core.scheduler.Schedulers;
 
 @Component
 public class FeishuSdkClient {
+
+    private static final String ROOT_DEPARTMENT_ID = "0";
+
+    private static final String OPEN_DEPARTMENT_ID_TYPE = "open_department_id";
+
+    private static final String UNION_ID_TYPE = "union_id";
+
+    private static final int MAX_CONTACT_PAGE_SIZE = 50;
 
     private final SecurityParameters securitySettings;
 
@@ -153,20 +167,80 @@ public class FeishuSdkClient {
         });
     }
 
-    // 分页读取根部门的飞书通讯录成员。
+    // 读取当前租户根部门及所有子部门的通讯录成员。
     public Mono<ContactPage> listContactUsers(String pageToken, int pageSize) {
         var client = client(securitySettings.feishu());
-        return call(() -> {
+        return call(() -> new ContactPage(listAllContactUsers(client, pageSize), null, false));
+    }
+
+    // 汇总根部门及所有子部门的通讯录成员。
+    private static List<UserInfo> listAllContactUsers(Client client, int pageSize) throws Exception {
+        var pages = new ArrayList<ContactPage>();
+        pages.add(listDepartmentContactUsers(client, ROOT_DEPARTMENT_ID, pageSize));
+        for (var departmentId : listDepartmentIds(client, pageSize)) {
+            pages.add(listDepartmentContactUsers(client, departmentId, pageSize));
+        }
+        return mergeContactUsers(pages);
+    }
+
+    // 分页读取指定部门的直属成员。
+    private static ContactPage listDepartmentContactUsers(Client client, String departmentId, int pageSize)
+            throws Exception {
+        var users = new ArrayList<UserInfo>();
+        String pageToken = null;
+        do {
             var request = FindByDepartmentUserReq.newBuilder()
-                    .departmentId("0")
-                    .departmentIdType("open_department_id")
-                    .userIdType("union_id")
-                    .pageSize(pageSize)
+                    .departmentId(departmentId)
+                    .departmentIdType(OPEN_DEPARTMENT_ID_TYPE)
+                    .userIdType(UNION_ID_TYPE)
+                    .pageSize(contactPageSize(pageSize))
                     .pageToken(StringUtils.hasText(pageToken) ? pageToken : null)
                     .build();
             var response = client.contact().v3().user().findByDepartment(request);
-            return toContactPage(response);
-        });
+            var page = toContactPage(response);
+            users.addAll(page.items());
+            pageToken = page.hasMore() ? page.pageToken() : null;
+        } while (StringUtils.hasText(pageToken));
+        return new ContactPage(users, null, false);
+    }
+
+    // 分页读取根部门下的全部子部门编号。
+    private static List<String> listDepartmentIds(Client client, int pageSize) throws Exception {
+        var departmentIds = new ArrayList<String>();
+        String pageToken = null;
+        do {
+            var request = ChildrenDepartmentReq.newBuilder()
+                    .departmentId(ROOT_DEPARTMENT_ID)
+                    .departmentIdType(OPEN_DEPARTMENT_ID_TYPE)
+                    .userIdType(UNION_ID_TYPE)
+                    .fetchChild(true)
+                    .pageSize(contactPageSize(pageSize))
+                    .pageToken(StringUtils.hasText(pageToken) ? pageToken : null)
+                    .build();
+            var response = client.contact().v3().department().children(request);
+            var page = toDepartmentPage(response);
+            departmentIds.addAll(page.items());
+            pageToken = page.hasMore() ? page.pageToken() : null;
+        } while (StringUtils.hasText(pageToken));
+        return departmentIds;
+    }
+
+    // 限制飞书通讯录接口的分页大小。
+    private static int contactPageSize(int pageSize) {
+        return Math.max(1, Math.min(MAX_CONTACT_PAGE_SIZE, pageSize));
+    }
+
+    // 将通讯录分页按联合标识或开放标识去重合并。
+    static List<UserInfo> mergeContactUsers(List<ContactPage> pages) {
+        Map<String, UserInfo> users = new LinkedHashMap<>();
+        pages.forEach(page -> page.items().forEach(info -> {
+            var providerUserId =
+                    StringUtils.hasText(info.unionId()) ? info.unionId() : info.openId();
+            if (StringUtils.hasText(providerUserId)) {
+                users.putIfAbsent(providerUserId, info);
+            }
+        }));
+        return List.copyOf(users.values());
     }
 
     // 以指定消息类型向接收方发送消息。
@@ -225,7 +299,24 @@ public class FeishuSdkClient {
         return new ContactPage(users, data.getPageToken(), Boolean.TRUE.equals(data.getHasMore()));
     }
 
+    // 校验子部门响应并转换分页结果。
+    static DepartmentPage toDepartmentPage(ChildrenDepartmentResp response) {
+        if (!response.success() || response.getData() == null) {
+            throw new FeishuSdkException(failure("飞书子部门列表请求失败", response.getCode(), response.getMsg()));
+        }
+        var data = response.getData();
+        var departmentIds = data.getItems() == null
+                ? List.<String>of()
+                : Arrays.stream(data.getItems())
+                        .map(Department::getOpenDepartmentId)
+                        .filter(StringUtils::hasText)
+                        .toList();
+        return new DepartmentPage(departmentIds, data.getPageToken(), Boolean.TRUE.equals(data.getHasMore()));
+    }
+
     private record CachedClient(String appId, String appSecret, Client client) {}
+
+    record DepartmentPage(List<String> items, String pageToken, boolean hasMore) {}
 
     public record Token(String accessToken, long expiresIn) {}
 
