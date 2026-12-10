@@ -139,8 +139,32 @@ bootJar {
     }
 }
 
+def bootJarTask = tasks.named('bootJar')
+def distributionDirectory = rootProject.layout.buildDirectory.dir('appkernel')
+
+def verifyJarVersion = tasks.register('verifyJarVersion') {
+    group = 'verification'
+    description = 'Fail packaging when the versioned runnable JAR already exists in either output directory.'
+    doLast {
+        def jarFile = bootJarTask.get().archiveFile.get().asFile
+        def distributionJar = distributionDirectory.get().file(jarFile.name).asFile
+        def existingFiles = [jarFile, distributionJar].findAll { it.exists() }
+        if (!existingFiles.isEmpty()) {
+            def paths = existingFiles.collect { it.absolutePath }.join(', ')
+            throw new GradleException(
+                "Refusing to overwrite existing JAR at ${paths}. Increment version in gradle.properties to a higher value and package again."
+            )
+        }
+    }
+}
+
+tasks.named('bootJar') {
+    dependsOn verifyJarVersion
+}
+
 tasks.register('stageDistribution', Copy) {
-    description = 'Copy the runnable backend jar into the root build directory without deleting previous versions.'
+    description = 'Copy the new versioned runnable backend jar into the root build directory without touching previous versions.'
+    dependsOn verifyJarVersion
     dependsOn tasks.named('bootJar')
     from(tasks.named('bootJar').flatMap { it.archiveFile })
     into(rootProject.layout.buildDirectory.dir('appkernel'))

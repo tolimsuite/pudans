@@ -30,6 +30,13 @@
 - Keep commits atomic and rebase the branch on `origin/main` before opening the PR; `main` stays linear.
 - Do not use merge commits or squash unless a branch's commits are intentionally collapsed.
 
+## JAR packaging
+
+- Follow `.agents/rules/jar-artifacts.md` before every backend packaging run.
+- Check `build/appkernel/pudans-<version>.jar` and `appkernel/build/libs/pudans-<version>.jar`; if either exists, increment `version` in `gradle.properties` to a higher version first.
+- Never run `clean`, delete a JAR or replace an existing JAR to resolve a collision. Previous JARs stay untouched.
+- After packaging, verify the new filename and confirm the previous JAR still exists unchanged.
+
 ## Before committing
 
 - Tests must pass: `./gradlew test`.
