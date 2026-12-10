@@ -1,9 +1,13 @@
 package cn.tolim.pudans.core.creation.task;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -199,13 +203,120 @@ class GenerationTaskWorkerTest {
         verify(queue).enqueue(second.id(), "recovery");
     }
 
+    @Test
+    void periodicallyRequeuesStaleTasks() {
+        var task = task(GenerationTask.Status.QUEUED);
+        when(store.listRecoverable(NOW.minus(Duration.ofMinutes(1)), 200))
+                .thenReturn(Flux.just(task));
+        when(queue.enqueue(task.id(), "recovery")).thenReturn(Mono.just("1-0"));
+
+        worker.scheduleRecovery();
+
+        verify(queue, timeout(1_000)).enqueue(task.id(), "recovery");
+    }
+
+    @Test
+    void keepsPollingAfterEachBatch() {
+        when(queue.ensureGroup()).thenReturn(Mono.empty());
+        when(store.listRecoverable(NOW.minus(Duration.ofMinutes(1)), 200))
+                .thenReturn(Flux.empty());
+        when(queue.read(anyString(), eq(30), any())).thenReturn(Flux.empty());
+        when(queue.autoClaim(anyString(), any(), eq(30))).thenReturn(Flux.empty());
+
+        worker.start();
+
+        verify(queue, timeout(1_000)).read(anyString(), eq(30), any());
+        clearInvocations(queue);
+        verify(queue, timeout(1_000)).read(anyString(), eq(30), any());
+
+        worker.stop();
+    }
+
+    @Test
+    void dispatchesNextTaskWhileAnotherTaskIsStillRunning() {
+        var runningTaskId = UUID.randomUUID();
+        var readyTaskId = UUID.randomUUID();
+        var running = task(runningTaskId, GenerationTask.Status.QUEUED);
+        var ready = task(readyTaskId, GenerationTask.Status.QUEUED);
+        var succeeded = task(readyTaskId, GenerationTask.Status.SUCCEEDED);
+        var runningLease = lease(runningTaskId);
+        var readyLease = lease(readyTaskId);
+        when(queue.ensureGroup()).thenReturn(Mono.empty());
+        when(store.listRecoverable(NOW.minus(Duration.ofMinutes(1)), 200))
+                .thenReturn(Flux.empty());
+        when(queue.read(anyString(), anyInt(), any()))
+                .thenReturn(Flux.just(message("1-0", runningTaskId)))
+                .thenReturn(Flux.just(message("2-0", readyTaskId)))
+                .thenReturn(Flux.empty());
+        when(queue.autoClaim(anyString(), any(), anyInt())).thenReturn(Flux.empty());
+        when(tasks.find(runningTaskId)).thenReturn(Mono.just(running));
+        when(tasks.find(readyTaskId)).thenReturn(Mono.just(ready));
+        when(store.countAttempts(runningTaskId)).thenReturn(Mono.just(1L));
+        when(store.countAttempts(readyTaskId)).thenReturn(Mono.just(1L));
+        when(leases.acquire(runningTaskId)).thenReturn(Mono.just(runningLease));
+        when(leases.acquire(readyTaskId)).thenReturn(Mono.just(readyLease));
+        when(leases.heartbeats(any(TokenLease.class), anyString())).thenReturn(Flux.never());
+        when(pipeline.process(runningTaskId)).thenReturn(Mono.never());
+        when(pipeline.process(readyTaskId)).thenReturn(Mono.just(succeeded));
+        when(queue.acknowledge("2-0")).thenReturn(Mono.empty());
+        when(leases.release(any(TokenLease.class))).thenReturn(Mono.just(LeaseResult.APPLIED));
+
+        worker.start();
+
+        verify(queue, timeout(2_000)).acknowledge("2-0");
+        verify(queue, never()).acknowledge("1-0");
+
+        worker.stop();
+    }
+
+    @Test
+    void dispatchesOnlyUpToTheConfiguredConcurrencyLimit() {
+        var taskIds = java.util.stream.IntStream.range(0, 31)
+                .mapToObj(ignored -> UUID.randomUUID())
+                .toList();
+        var messages = taskIds.stream()
+                .map(taskId -> message(UUID.randomUUID().toString(), taskId))
+                .toList();
+        var remaining = new java.util.ArrayList<>(messages);
+        when(queue.ensureGroup()).thenReturn(Mono.empty());
+        when(store.listRecoverable(NOW.minus(Duration.ofMinutes(1)), 200))
+                .thenReturn(Flux.empty());
+        when(queue.read(anyString(), anyInt(), any())).thenAnswer(invocation -> {
+            var count = (Integer) invocation.getArgument(1);
+            var batch = remaining.stream().limit(count).toList();
+            remaining.removeAll(batch);
+            return Flux.fromIterable(batch);
+        });
+        when(tasks.find(any(UUID.class))).thenAnswer(invocation -> Mono.just(
+                task((UUID) invocation.getArgument(0), GenerationTask.Status.QUEUED)));
+        when(store.countAttempts(any(UUID.class))).thenReturn(Mono.just(1L));
+        when(leases.acquire(any(UUID.class))).thenAnswer(invocation -> Mono.just(
+                lease((UUID) invocation.getArgument(0))));
+        when(leases.heartbeats(any(TokenLease.class), anyString())).thenReturn(Flux.never());
+        when(pipeline.process(any(UUID.class))).thenReturn(Mono.never());
+
+        worker.start();
+
+        verify(pipeline, timeout(2_000).times(30)).process(any(UUID.class));
+
+        worker.stop();
+    }
+
     private static AiTaskQueue.Message message(UUID taskId) {
-        return new AiTaskQueue.Message("1-0", taskId);
+        return message("1-0", taskId);
+    }
+
+    private static AiTaskQueue.Message message(String recordId, UUID taskId) {
+        return new AiTaskQueue.Message(recordId, taskId);
     }
 
     private static TokenLease lease() {
+        return lease(TASK_ID);
+    }
+
+    private static TokenLease lease(UUID taskId) {
         return new TokenLease(
-                GenerationTaskKeys.lock(TASK_ID), UUID.randomUUID().toString(), Duration.ofSeconds(90));
+                GenerationTaskKeys.lock(taskId), UUID.randomUUID().toString(), Duration.ofSeconds(90));
     }
 
     private static GenerationTask task(GenerationTask.Status status) {
