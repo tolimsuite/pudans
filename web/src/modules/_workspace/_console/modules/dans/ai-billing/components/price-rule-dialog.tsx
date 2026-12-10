@@ -28,6 +28,7 @@ import {
     listAiTools,
     updateAiPriceRule,
 } from "../../composables/_dans";
+import { modelVisibleForLogicalName } from "../../composables/_model-allowlist";
 import { modelLabel, modelProvider } from "../../composables/_model-meta";
 
 type PriceRuleDialogProps = {
@@ -114,6 +115,7 @@ export function PriceRuleDialog({ onClose, onSaved, rule }: PriceRuleDialogProps
         () =>
             (modelsQuery.data ?? [])
                 .slice()
+                .filter((model) => modelVisibleForLogicalName(model.logicalName))
                 .sort((left, right) => modelLabel(left).localeCompare(modelLabel(right), "zh-CN"))
                 .map((model) => ({
                     label: (

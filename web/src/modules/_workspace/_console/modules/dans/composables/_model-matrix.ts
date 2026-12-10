@@ -1,4 +1,5 @@
 import type { AiChannel, AiChannelModel, AiDefaultModel, AiModel, AiProviderModelDescriptor } from "./_dans";
+import { modelVisibleForProvider } from "./_model-allowlist";
 import { modelAdaptationStatus, modelDescription, modelLabel, modelProvider, modelTypeOf } from "./_model-meta";
 
 export type ModelMatrixRow = {
@@ -212,42 +213,47 @@ export function buildModelMatrixRows({ catalogModels, channels, models, routes }
         }
     }
 
-    const rows: ModelMatrixRow[] = catalogModels.map((model) => {
-        const key = modelKey(model.provider, model.modelId);
-        const persistedModel = persistedByKey.get(key);
-        const modelType = model.modelType ?? (persistedModel ? modelTypeOf(persistedModel) : "unknown");
-        const toggleable = isToggleable(model);
-        const displayName = persistedModel?.displayName?.trim() || model.displayName?.trim() || model.modelId;
-        const route = routeSummary(persistedModel, index);
+    const rows: ModelMatrixRow[] = catalogModels
+        .filter((model) => modelVisibleForProvider(model.provider, model.modelId))
+        .map((model) => {
+            const key = modelKey(model.provider, model.modelId);
+            const persistedModel = persistedByKey.get(key);
+            const modelType = model.modelType ?? (persistedModel ? modelTypeOf(persistedModel) : "unknown");
+            const toggleable = isToggleable(model);
+            const displayName = persistedModel?.displayName?.trim() || model.displayName?.trim() || model.modelId;
+            const route = routeSummary(persistedModel, index);
 
-        return {
-            availableRouteCount: route.availableRouteCount,
-            adaptationStatus: model.adaptationStatus,
-            capabilities: persistedModel
-                ? persistedCapabilities(persistedModel, modelType)
-                : descriptorCapabilities(model),
-            contextWindow: persistedModel?.contextWindow ?? model.contextWindow,
-            description: persistedModel?.description?.trim() || model.description,
-            displayName,
-            enabled: toggleable && (persistedModel ? persistedModel.status === "active" : model.enabled === true),
-            id: persistedModel?.id ?? `catalog:${model.provider}:${model.modelId}`,
-            logicalName: persistedModel?.logicalName?.trim() || `${model.provider}/${model.modelId}`,
-            maxOutputTokens: persistedModel?.maxOutputTokens ?? model.maxOutputTokens,
-            modelId: model.modelId,
-            modelType,
-            parameterSchema: persistedModel?.parameterSchema ?? model.parameterSchema,
-            persistedModel,
-            provider: model.provider,
-            providerLabel: model.providerDisplayName?.trim() || providerLabel(model.provider),
-            routeProviders: route.routeProviders,
-            toggleable,
-        };
-    });
+            return {
+                availableRouteCount: route.availableRouteCount,
+                adaptationStatus: model.adaptationStatus,
+                capabilities: persistedModel
+                    ? persistedCapabilities(persistedModel, modelType)
+                    : descriptorCapabilities(model),
+                contextWindow: persistedModel?.contextWindow ?? model.contextWindow,
+                description: persistedModel?.description?.trim() || model.description,
+                displayName,
+                enabled: toggleable && (persistedModel ? persistedModel.status === "active" : model.enabled === true),
+                id: persistedModel?.id ?? `catalog:${model.provider}:${model.modelId}`,
+                logicalName: persistedModel?.logicalName?.trim() || `${model.provider}/${model.modelId}`,
+                maxOutputTokens: persistedModel?.maxOutputTokens ?? model.maxOutputTokens,
+                modelId: model.modelId,
+                modelType,
+                parameterSchema: persistedModel?.parameterSchema ?? model.parameterSchema,
+                persistedModel,
+                provider: model.provider,
+                providerLabel: model.providerDisplayName?.trim() || providerLabel(model.provider),
+                routeProviders: route.routeProviders,
+                toggleable,
+            };
+        });
 
     const addedKeys = new Set<string>();
     for (const model of models) {
         const provider = modelProvider(model);
         const modelId = catalogModelId(model);
+        if (!modelVisibleForProvider(provider, modelId)) {
+            continue;
+        }
         const key = modelKey(provider, modelId);
         if (catalogKeys.has(key) || addedKeys.has(key)) {
             continue;
