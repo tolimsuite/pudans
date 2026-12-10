@@ -1,5 +1,6 @@
 import { type Asset, type MemoryItem, axiosInstance } from "@pudans-dev/api-client";
 
+import { csrfHeaders } from "@/modules/_auth/composables/_auth-login";
 import { formatDateTime } from "@/modules/_workspace/_console/composables/_format";
 import {
     type WorkspaceAsset,
@@ -296,7 +297,11 @@ export type WorkspaceSubjectUpdateInput = {
 };
 
 export async function renameWorkspaceAsset(id: string, name: string): Promise<WorkspaceAsset> {
-    const response = await axiosInstance.patch<Asset>(`${API_ROOT}/assets/${encodeURIComponent(id)}`, { name });
+    const response = await axiosInstance.patch<Asset>(
+        `${API_ROOT}/assets/${encodeURIComponent(id)}`,
+        { name },
+        { headers: csrfHeaders() },
+    );
 
     if (!response.data.id) {
         throw new Error("重命名结果缺少资产标识。");
@@ -306,7 +311,9 @@ export async function renameWorkspaceAsset(id: string, name: string): Promise<Wo
 }
 
 export async function deleteWorkspaceAsset(id: string): Promise<void> {
-    await axiosInstance.delete(`${API_ROOT}/assets/${encodeURIComponent(id)}`);
+    await axiosInstance.delete(`${API_ROOT}/assets/${encodeURIComponent(id)}`, {
+        headers: csrfHeaders(),
+    });
 }
 
 // 读取真实文件内容，下载和创作引用共用同一份校验。
@@ -337,7 +344,9 @@ export async function fetchWorkspaceAssetFile(
 
 // 记忆与主体沿用工作区标识，由后端返回完整记录
 export async function createWorkspaceMemory(input: WorkspaceMemoryCreateInput): Promise<WorkspaceMemory> {
-    const response = await axiosInstance.post<MemoryItem>(`${API_ROOT}/memories`, input);
+    const response = await axiosInstance.post<MemoryItem>(`${API_ROOT}/memories`, input, {
+        headers: csrfHeaders(),
+    });
 
     if (!response.data.id) {
         throw new Error("新增记忆缺少标识。");
@@ -350,7 +359,9 @@ export async function updateWorkspaceMemory(
     id: string,
     input: { content: string; summary?: string },
 ): Promise<WorkspaceMemory> {
-    const response = await axiosInstance.patch<MemoryItem>(`${API_ROOT}/memories/${encodeURIComponent(id)}`, input);
+    const response = await axiosInstance.patch<MemoryItem>(`${API_ROOT}/memories/${encodeURIComponent(id)}`, input, {
+        headers: csrfHeaders(),
+    });
 
     if (!response.data.id) {
         throw new Error("记忆更新缺少标识。");
@@ -360,11 +371,15 @@ export async function updateWorkspaceMemory(
 }
 
 export async function deleteWorkspaceMemory(id: string): Promise<void> {
-    await axiosInstance.delete(`${API_ROOT}/memories/${encodeURIComponent(id)}`);
+    await axiosInstance.delete(`${API_ROOT}/memories/${encodeURIComponent(id)}`, {
+        headers: csrfHeaders(),
+    });
 }
 
 export async function createWorkspaceSubject(input: WorkspaceSubjectCreateInput): Promise<WorkspaceSubject> {
-    const response = await axiosInstance.post<WorkspaceSubject>(`${API_ROOT}/subjects/-/create`, input);
+    const response = await axiosInstance.post<WorkspaceSubject>(`${API_ROOT}/subjects/-/create`, input, {
+        headers: csrfHeaders(),
+    });
 
     if (!response.data.id) {
         throw new Error("新建主体缺少标识。");
@@ -377,7 +392,13 @@ export async function updateWorkspaceSubject(
     id: string,
     input: WorkspaceSubjectUpdateInput,
 ): Promise<WorkspaceSubject> {
-    const response = await axiosInstance.put<WorkspaceSubject>(`${API_ROOT}/subjects/${encodeURIComponent(id)}`, input);
+    const response = await axiosInstance.put<WorkspaceSubject>(
+        `${API_ROOT}/subjects/${encodeURIComponent(id)}`,
+        input,
+        {
+            headers: csrfHeaders(),
+        },
+    );
 
     if (!response.data.id) {
         throw new Error("主体更新缺少标识。");
@@ -387,7 +408,9 @@ export async function updateWorkspaceSubject(
 }
 
 export async function archiveWorkspaceSubject(id: string): Promise<void> {
-    await axiosInstance.post(`${API_ROOT}/subjects/${encodeURIComponent(id)}/archive`);
+    await axiosInstance.post(`${API_ROOT}/subjects/${encodeURIComponent(id)}/archive`, undefined, {
+        headers: csrfHeaders(),
+    });
 }
 
 export function assetKindLabel(kind?: string | null): string {
