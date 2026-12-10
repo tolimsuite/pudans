@@ -5232,6 +5232,68 @@
         ]
       }
     },
+    "/apis/api.pudans.tolim.cn/v1alpha1/dans/-/recommendations": {
+      "get": {
+        "description": "Randomly pick DANS home prompt recommendations for chat or work mode.",
+        "operationId": "getDansRecommendations",
+        "parameters": [
+          {
+            "description": "Recommendation mode: chat or work, defaults to chat.",
+            "in": "query",
+            "name": "mode",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/DansRecommendationView"
+                }
+              }
+            },
+            "description": "default response"
+          }
+        },
+        "tags": [
+          "DansRecommendationV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/documents/-/generate": {
+      "post": {
+        "description": "Generate a markdown document with the routed chat model and save it as an asset.",
+        "operationId": "generateDocument",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocumentGenerateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "default": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentGenerateResult"
+                }
+              }
+            },
+            "description": "default response"
+          }
+        },
+        "tags": [
+          "DocumentV1alpha1"
+        ]
+      }
+    },
     "/apis/api.pudans.tolim.cn/v1alpha1/devices": {
       "get": {
         "description": "List all user devices",
@@ -20814,6 +20876,67 @@
             "type": "string"
           },
           "title": {
+            "type": "string"
+          }
+        }
+      },
+      "DocumentGenerateRequest": {
+        "type": "object",
+        "properties": {
+          "modelId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "DocumentGenerateResult": {
+        "type": "object",
+        "properties": {
+          "assetId": {
+            "type": "string"
+          },
+          "contentType": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "storageFileId": {
+            "type": "string"
+          }
+        }
+      },
+      "DansRecommendationItem": {
+        "type": "object",
+        "properties": {
+          "prompt": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "DansRecommendationView": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DansRecommendationItem"
+            }
+          },
+          "mode": {
             "type": "string"
           }
         }
