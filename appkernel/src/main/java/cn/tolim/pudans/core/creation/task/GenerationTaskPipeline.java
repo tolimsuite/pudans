@@ -7,6 +7,7 @@ import cn.tolim.pudans.contract.storage.StorageRoute;
 import cn.tolim.pudans.core.creation.content.Voices;
 import cn.tolim.pudans.core.creation.provider.MediaGenerationGateway;
 import cn.tolim.pudans.core.creation.provider.GenerationParameterSchema;
+import cn.tolim.pudans.core.creation.provider.ProviderRateLimits;
 import cn.tolim.pudans.core.storage.StorageRoutes;
 import cn.tolim.pudans.core.storage.StorageTransfer;
 import cn.tolim.pudans.core.storage.upload.StorageWriteRequest;
@@ -42,7 +43,8 @@ public class GenerationTaskPipeline {
 
     private static final Duration STORAGE_TIMEOUT = Duration.ofMinutes(30);
 
-    private static final Duration PROVIDER_POLL_INTERVAL = Duration.ofSeconds(2);
+    // 按 30 个并行任务、300 RPM 均摊，轮询间隔取 7 秒。
+    private static final Duration PROVIDER_POLL_INTERVAL = Duration.ofSeconds(7);
 
     private static final int PROVIDER_POLL_LIMIT = 1_800;
 
@@ -822,6 +824,15 @@ public class GenerationTaskPipeline {
 
     private Mono<GenerationTask> submissionFailure(
             GenerationTask task, GenerationTask.Attempt attempt, Throwable error) {
+        if (ProviderRateLimits.isRateLimited(error)) {
+            return failTask(
+                    task,
+                    attempt,
+                    MediaGenerationGateway.RATE_LIMITED_CODE,
+                    MediaGenerationGateway.RATE_LIMITED_MESSAGE,
+                    false,
+                    task.providerTaskId());
+        }
         if (error instanceof MediaGenerationGateway.Failure failure) {
             return failTask(
                     task,
@@ -843,6 +854,15 @@ public class GenerationTaskPipeline {
             Throwable error,
             boolean providerRequestSent,
             String providerTaskId) {
+        if (ProviderRateLimits.isRateLimited(error)) {
+            return failTask(
+                    task,
+                    attempt,
+                    MediaGenerationGateway.RATE_LIMITED_CODE,
+                    MediaGenerationGateway.RATE_LIMITED_MESSAGE,
+                    providerRequestSent,
+                    providerTaskId);
+        }
         if (error instanceof ApiException api) {
             return failTask(
                     task,

@@ -246,7 +246,8 @@ public class DashScopeMediaGenerationGateway implements MediaGenerationGateway {
                         size,
                         quantity,
                         inputImages))
-                .onErrorMap(error -> providerFailure(error, "generation-provider-request-failed"))
+                .onErrorMap(error -> providerSubmissionFailure(
+                        error, "generation-provider-request-failed"))
                 .flatMap(result -> imageState(request, channel, result))
                 .map(state -> new Submission(
                         state.providerTaskId(), state.providerRequestId(), channel.channel().getId(), state)));
@@ -361,7 +362,8 @@ public class DashScopeMediaGenerationGateway implements MediaGenerationGateway {
                                 ratioValue == null ? null : ratioValue.value(),
                                 audio,
                                 media))
-                        .onErrorMap(error -> providerFailure(error, "generation-provider-request-failed"))
+                        .onErrorMap(error -> providerSubmissionFailure(
+                                error, "generation-provider-request-failed"))
                         .flatMap(submitted -> {
                             if (submitted == null || !StringUtils.hasText(submitted.taskId())) {
                                 return Mono.error(providerFailure(
@@ -539,7 +541,8 @@ public class DashScopeMediaGenerationGateway implements MediaGenerationGateway {
                         volume,
                         language,
                         instruction))
-                .onErrorMap(error -> providerFailure(error, "generation-provider-request-failed"))
+                .onErrorMap(error -> providerSubmissionFailure(
+                        error, "generation-provider-request-failed"))
                 .flatMap(result -> speechState(request, channel, result))
                 .map(state -> new Submission(
                         state.providerTaskId(), state.providerRequestId(), channel.channel().getId(), state)));
@@ -973,6 +976,18 @@ public class DashScopeMediaGenerationGateway implements MediaGenerationGateway {
                 "供应商请求失败：" + (message == null ? error.getClass().getSimpleName() : message),
                 true,
                 error);
+    }
+
+    // 提交阶段限流视为未发送，避免把供应商拒绝误判为远端任务已创建。
+    private static Throwable providerSubmissionFailure(Throwable error, String code) {
+        if (ProviderRateLimits.isRateLimited(error)) {
+            return new Failure(
+                    MediaGenerationGateway.RATE_LIMITED_CODE,
+                    MediaGenerationGateway.RATE_LIMITED_MESSAGE,
+                    false,
+                    error);
+        }
+        return providerFailure(error, code);
     }
 
     private record ResolvedChannel(AiChannelEntity channel, String apiKey) {}
