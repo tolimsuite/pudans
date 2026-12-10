@@ -126,7 +126,7 @@ export function ProviderDetail({
             if (result.success) {
                 prompt.success({ content: "渠道连通性检查通过。" });
             } else {
-                prompt.error({ content: result.message ?? "渠道连通性检查失败。" });
+                prompt.error({ content: testFailureMessage(result) });
             }
         } catch (error) {
             prompt.error({ content: consoleErrorMessage(error, "渠道连通性检查失败。") });
@@ -298,4 +298,18 @@ export function ProviderDetail({
             </div>
         </section>
     );
+}
+
+// 失败提示补充上游状态码，鉴权类错误直接给出排查方向。
+function testFailureMessage(result: AiChannelTestResult): string {
+    const base = result.message ?? "渠道连通性检查失败。";
+
+    if (result.statusCode == null) {
+        return base;
+    }
+    if (result.statusCode === 401 || result.statusCode === 403) {
+        return `${base}（HTTP ${result.statusCode}，请确认 API Key 有效且账号已开通该服务）`;
+    }
+
+    return `${base}（HTTP ${result.statusCode}）`;
 }
