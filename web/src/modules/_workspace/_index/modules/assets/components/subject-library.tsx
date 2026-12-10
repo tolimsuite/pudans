@@ -7,6 +7,7 @@ import { AddIcon, SearchErrorIcon, UsercaseIcon } from "tdesign-icons-react";
 import { Button } from "tdesign-react";
 
 import { confirmGlobalDialog } from "@/components/ui";
+import { useCopyToClipboard } from "@/hooks/ui/use-copy-to-clipboard";
 import { useMessagePrompt } from "@/hooks/ui/use-message-prompt";
 import { useDownload } from "@/hooks/utils/use-download";
 import { consoleErrorMessage } from "@/modules/_workspace/_console/composables/_errors";
@@ -42,6 +43,7 @@ const SUBJECT_KIND_OPTIONS: readonly LibraryFilterOption[] = [
 
 export function SubjectLibrary() {
     const prompt = useMessagePrompt();
+    const { copy } = useCopyToClipboard();
     const { download } = useDownload();
     const queryClient = useQueryClient();
     const [kind, setKind] = useState<SubjectKindFilter>("all");
@@ -142,12 +144,11 @@ export function SubjectLibrary() {
     const quoteSubject = async (subject: WorkspaceSubject) => {
         const title = subject.name?.trim() || "未命名主体";
 
-        try {
-            await copyText(`@${title}`);
+        if (await copy(`@${title}`)) {
             prompt.success({ content: `已复制 @${title}，可在 DANS 中使用` });
-        } catch {
-            prompt.error({ content: "复制主体引用失败，请重试。" });
+            return;
         }
+        prompt.error({ content: "复制主体引用失败，请重试。" });
     };
     const downloadSubjectImages = async (subject: WorkspaceSubject) => {
         const title = subject.name?.trim() || "未命名主体";
@@ -349,30 +350,4 @@ function imageExtension(contentType: string): string {
 
 function safeFileName(name: string): string {
     return name.replace(/[\\/:*?"<>|]/g, "-").trim() || "主体";
-}
-
-async function copyText(text: string): Promise<void> {
-    if (navigator.clipboard?.writeText) {
-        try {
-            await navigator.clipboard.writeText(text);
-            return;
-        } catch {
-            // 权限受限时回落到选区复制
-        }
-    }
-
-    const textarea = document.createElement("textarea");
-
-    textarea.value = text;
-    textarea.style.position = "fixed";
-    textarea.style.opacity = "0";
-    document.body.append(textarea);
-    textarea.select();
-    const copied = document.execCommand("copy");
-
-    textarea.remove();
-
-    if (!copied) {
-        throw new Error("复制失败。");
-    }
 }

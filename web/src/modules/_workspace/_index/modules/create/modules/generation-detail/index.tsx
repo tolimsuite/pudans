@@ -12,6 +12,7 @@ import { useQuery } from "@tanstack/react-query";
 import { AiImageIcon, ChevronLeftIcon, DownloadIcon, ShareIcon, SoundIcon } from "tdesign-icons-react";
 import { Loading } from "tdesign-react";
 
+import { useCopyToClipboard } from "@/hooks/ui/use-copy-to-clipboard";
 import { useMessagePrompt } from "@/hooks/ui/use-message-prompt";
 import { DescriptionGrid } from "@/modules/_workspace/_console/components/description-grid";
 import { consoleErrorMessage } from "@/modules/_workspace/_console/composables/_errors";
@@ -90,6 +91,7 @@ type GenerationResultFile = ArchivedResult & { fileId: string };
 export function GenerationDetailView({ name }: GenerationDetailViewProps) {
     const router = useRouter();
     const prompt = useMessagePrompt();
+    const { copy } = useCopyToClipboard();
     const statusQuery = useQuery({
         queryFn: () => getGenerationTaskStatus(name),
         queryKey: ["index", "creation", "generation-status", name],
@@ -122,12 +124,11 @@ export function GenerationDetailView({ name }: GenerationDetailViewProps) {
     }>();
 
     const copyText = async (value: string, successMessage: string) => {
-        try {
-            await navigator.clipboard.writeText(value);
+        if (await copy(value)) {
             prompt.success(successMessage);
-        } catch {
-            prompt.error("复制失败，请手动选择内容后复制。");
+            return;
         }
+        prompt.error("复制失败，请手动选择内容后复制。");
     };
 
     if (loading) {
