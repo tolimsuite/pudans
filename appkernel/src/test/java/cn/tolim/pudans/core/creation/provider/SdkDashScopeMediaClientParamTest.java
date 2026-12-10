@@ -148,7 +148,28 @@ class SdkDashScopeMediaClientParamTest {
                 .containsEntry("duration", 4)
                 .containsEntry("ratio", "16:9")
                 .containsEntry("audio", false)
-                .doesNotContainKeys("extend_prompt", "with_audio");
+                .doesNotContainKeys("extend_prompt", "with_audio", "reference_task_type");
+    }
+
+    @Test
+    void buildsHappyWanReferenceTaskParameters() {
+        var param = SdkDashScopeMediaClient.Wan3VideoParam.builder()
+                .apiKey("key")
+                .model("happywan-prime")
+                .prompt("把视频中的天空换成晚霞")
+                .resolution("1080P")
+                .duration(-1)
+                .ratio("adaptive")
+                .audio(true)
+                .referenceTaskType("edit")
+                .build();
+
+        var parameters = param.getParameters();
+
+        assertThat(parameters)
+                .containsEntry("reference_task_type", "edit")
+                .containsEntry("duration", -1)
+                .containsEntry("ratio", "adaptive");
     }
 
     @Test

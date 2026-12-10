@@ -10,6 +10,7 @@ import cn.tolim.pudans.core.creation.provider.GenerationParameterSchema;
 import cn.tolim.pudans.infra.exception.ApiException;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 
 class DashScopeCatalogTest {
@@ -23,6 +24,7 @@ class DashScopeCatalogTest {
                 .containsExactly(
                         "wan3.0-video",
                         "wan3.0-video-prime",
+                        "happywan-prime",
                         "qwen-image-2.0-pro",
                         "qwen-image-3.0-pro",
                         "qwen-audio-3.1-tts-plus",
@@ -34,7 +36,69 @@ class DashScopeCatalogTest {
         });
         assertThat(models)
                 .extracting(model -> model.modelType().value())
-                .containsExactly("video", "video", "image", "image", "audio", "audio");
+                .containsExactly("video", "video", "video", "image", "image", "audio", "audio");
+    }
+
+    @Test
+    void declaresHappyWanPrimeVideoModesParametersAndLimits() {
+        var schema = GenerationParameterSchema.of(
+                documented("happywan-prime").parameterSchema(), GenerationTask.MediaType.VIDEO);
+
+        assertThat(schema.supportedModes())
+                .containsExactlyInAnyOrder(
+                        GenerationTask.Operation.TEXT,
+                        GenerationTask.Operation.REFERENCE,
+                        GenerationTask.Operation.FRAME,
+                        GenerationTask.Operation.EDIT,
+                        GenerationTask.Operation.MOTION,
+                        GenerationTask.Operation.CONTINUE);
+        assertThat(schema.normalize(Map.of()))
+                .containsEntry("resolution", "1080P")
+                .containsEntry("duration", 5)
+                .containsEntry("ratio", "adaptive")
+                .containsEntry("audio", true);
+
+        schema.validate(GenerationTask.Operation.TEXT, schema.normalize(Map.of()), List.of());
+        schema.validate(
+                GenerationTask.Operation.TEXT,
+                schema.normalize(Map.of("duration", 45, "ratio", "21:9")),
+                List.of());
+        schema.validate(
+                GenerationTask.Operation.EDIT,
+                schema.normalize(Map.of("duration", 10)),
+                List.of("asset-1"));
+        schema.validate(
+                GenerationTask.Operation.CONTINUE,
+                schema.normalize(Map.of()),
+                List.of("asset-1"));
+        schema.validate(
+                GenerationTask.Operation.FRAME,
+                schema.normalize(Map.of("frameRole", "last")),
+                List.of("asset-1"));
+        schema.validate(
+                GenerationTask.Operation.MOTION,
+                schema.normalize(Map.of()),
+                List.of("asset-1", "asset-2"));
+        schema.validate(
+                GenerationTask.Operation.REFERENCE,
+                schema.normalize(Map.of()),
+                IntStream.range(0, 70)
+                        .mapToObj(index -> "asset-" + index)
+                        .toList());
+        assertThatThrownBy(() -> schema.validate(
+                        GenerationTask.Operation.TEXT,
+                        schema.normalize(Map.of("duration", 46)),
+                        List.of()))
+                .isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.getCode())
+                        .isEqualTo("generation-duration-invalid"));
+        assertThatThrownBy(() -> schema.validate(
+                        GenerationTask.Operation.REFERENCE,
+                        schema.normalize(Map.of()),
+                        IntStream.range(0, 71)
+                                .mapToObj(index -> "asset-" + index)
+                                .toList()))
+                .isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.getCode())
+                        .isEqualTo("generation-reference-count-invalid"));
     }
 
     @Test

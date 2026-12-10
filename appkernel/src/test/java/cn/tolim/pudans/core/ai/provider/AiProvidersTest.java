@@ -42,7 +42,7 @@ class AiProvidersTest {
 
         var models = providers.documentedModels();
 
-        assertThat(models).hasSize(13);
+        assertThat(models).hasSize(14);
         assertThat(models).extracting(model -> model.provider() + "/" + model.modelId())
                 .containsExactlyInAnyOrder(
                         "minimax/MiniMax-M3.1-Flash",
@@ -54,6 +54,7 @@ class AiProvidersTest {
                         "minimax/MiniMax-H3-Image-Highspeed",
                         "dashscope/wan3.0-video",
                         "dashscope/wan3.0-video-prime",
+                        "dashscope/happywan-prime",
                         "dashscope/qwen-image-2.0-pro",
                         "dashscope/qwen-image-3.0-pro",
                         "dashscope/qwen-audio-3.1-tts-plus",

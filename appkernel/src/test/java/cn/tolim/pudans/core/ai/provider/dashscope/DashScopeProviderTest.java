@@ -46,6 +46,11 @@ class DashScopeProviderTest {
                   "owned_by": "dashscope"
                 },
                 {
+                  "id": "happywan-prime",
+                  "object": "model",
+                  "owned_by": "qianwenai"
+                },
+                {
                   "id": "text-embedding-v4",
                   "object": "model",
                   "owned_by": "dashscope"
@@ -125,6 +130,10 @@ class DashScopeProviderTest {
                 .isEqualTo("https://dashscope.aliyuncs.com/api/v1");
         assertThat(DashScopeProvider.mediaBaseUrl("https://dashscope.aliyuncs.com/v1"))
                 .isEqualTo("https://dashscope.aliyuncs.com/api/v1");
+        assertThat(DashScopeProvider.mediaBaseUrl("https://maas.qianwenaiapi.com"))
+                .isEqualTo("https://maas.qianwenaiapi.com/api/v1");
+        assertThat(DashScopeProvider.mediaBaseUrl("https://cn-beijing.maas.qianwenaiapi.com/api/v1"))
+                .isEqualTo("https://cn-beijing.maas.qianwenaiapi.com/api/v1");
         assertThat(DashScopeProvider.mediaBaseUrl("https://proxy.example.com/dashscope"))
                 .isEqualTo("https://proxy.example.com/dashscope/api/v1");
     }
@@ -138,7 +147,7 @@ class DashScopeProviderTest {
 
         StepVerifier.create(provider.discover(channel, Map.of("apiKey", "secret")))
                 .assertNext(models -> {
-                    assertThat(models).hasSize(8);
+                    assertThat(models).hasSize(9);
 
                     var chat = model(models, "qwen-plus");
                     assertThat(chat.modelId()).isEqualTo("qwen-plus");
@@ -168,10 +177,17 @@ class DashScopeProviderTest {
                     assertThat(audio.catalog()).containsEntry("source", "provider-documented");
                     assertThat(audio.parameterSchema()).isNotEmpty();
 
+                    var happyWan = model(models, "happywan-prime");
+                    assertThat(happyWan.modelType().value()).isEqualTo("video");
+                    assertThat(happyWan.displayName()).isEqualTo("HappyWan Prime 极速版");
+                    assertThat(happyWan.catalog()).containsEntry("source", "provider-documented");
+                    assertThat(happyWan.parameterSchema()).isNotEmpty();
+
                     assertThat(models)
                             .extracting(AiProviderModel::modelId)
                             .contains(
                                     "wan3.0-video-prime",
+                                    "happywan-prime",
                                     "qwen-image-2.0-pro",
                                     "qwen-image-3.0-pro",
                                     "qwen-audio-3.1-tts-flash");
@@ -218,6 +234,8 @@ class DashScopeProviderTest {
         assertThat(provider.acceptsModel("qwen-plus")).isTrue();
         assertThat(provider.acceptsModel(" Qwen-VL-Max ")).isTrue();
         assertThat(provider.acceptsModel("wan3.0-video")).isTrue();
+        assertThat(provider.acceptsModel("happywan-prime")).isTrue();
+        assertThat(provider.acceptsModel(" HappyWan-Prime ")).isTrue();
         assertThat(provider.acceptsModel("qvq-max")).isTrue();
         assertThat(provider.acceptsModel("text-embedding-v4")).isTrue();
         assertThat(provider.acceptsModel("multimodal-embedding-v1")).isTrue();

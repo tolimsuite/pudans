@@ -2,6 +2,7 @@ package cn.tolim.pudans.core.creation.provider;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
@@ -14,6 +15,7 @@ import cn.tolim.pudans.contract.creation.GenerationTask;
 import cn.tolim.pudans.core.ai.gateway.AiChannelSecrets;
 import cn.tolim.pudans.core.ai.provider.AiProviderHttp;
 import cn.tolim.pudans.core.storage.StorageTransfer;
+import cn.tolim.pudans.core.storage.driver.StorageSource;
 import cn.tolim.pudans.infra.r2dbc.ai.AiChannelEntity;
 import cn.tolim.pudans.infra.r2dbc.ai.AiChannelRepository;
 import cn.tolim.pudans.infra.r2dbc.creation.AssetRepository;
@@ -602,6 +604,7 @@ class DashScopeMediaGenerationGatewayTest {
         assertThat(video.getValue().duration()).isEqualTo(5);
         assertThat(video.getValue().ratio()).isEqualTo("adaptive");
         assertThat(video.getValue().audio()).isTrue();
+        assertThat(video.getValue().referenceTaskType()).isNull();
     }
 
     @Test
@@ -714,6 +717,342 @@ class DashScopeMediaGenerationGatewayTest {
                 .expectErrorSatisfies(error -> {
                     var failure = failure(error);
                     assertThat(failure.code()).isEqualTo("generation-operation-unsupported");
+                    assertThat(failure.requestSent()).isFalse();
+                })
+                .verify();
+
+        verifyNoInteractions(client);
+    }
+
+    @Test
+    void submitsHappyWanTextVideoWithAutomaticTaskType() {
+        stubVideoChannel();
+        when(client.submitVideo(any())).thenReturn(Mono.just(
+                new DashScopeMediaClient.VideoSubmission("task-1", "request-1")));
+
+        StepVerifier.create(mediaGateway.submit(request(
+                        GenerationTask.MediaType.VIDEO,
+                        GenerationTask.Operation.TEXT,
+                        "happywan-prime",
+                        Map.of("resolution", "720P", "duration", 10, "ratio", "16:9", "audio", true))))
+                .assertNext(submission -> assertThat(submission.state().phase())
+                        .isEqualTo(MediaGenerationGateway.Phase.PENDING))
+                .verifyComplete();
+
+        var video = ArgumentCaptor.forClass(DashScopeMediaClient.VideoRequest.class);
+        verify(client).submitVideo(video.capture());
+        assertThat(video.getValue().referenceTaskType()).isEqualTo("auto");
+        assertThat(video.getValue().resolution()).isEqualTo("720P");
+        assertThat(video.getValue().duration()).isEqualTo(10);
+        assertThat(video.getValue().ratio()).isEqualTo("16:9");
+        assertThat(video.getValue().media()).isEmpty();
+    }
+
+    @Test
+    void submitsHappyWanFrameVideoWithAutomaticTaskType() {
+        var first = imageAsset("file-first", "image/png");
+        var last = imageAsset("file-last", "image/jpeg");
+        stubVideoChannel();
+        when(assets.findOwned(eq(first.id()), any())).thenReturn(Mono.just(first));
+        when(assets.findOwned(eq(last.id()), any())).thenReturn(Mono.just(last));
+        when(storageTransfer.readBytes(anyString(), anyInt()))
+                .thenAnswer(invocation -> Mono.just(
+                        ("bytes-" + invocation.getArgument(0, String.class))
+                                .getBytes(StandardCharsets.UTF_8)));
+        when(client.submitVideo(any())).thenReturn(Mono.just(
+                new DashScopeMediaClient.VideoSubmission("task-1", "request-1")));
+
+        StepVerifier.create(mediaGateway.submit(request(
+                        GenerationTask.MediaType.VIDEO,
+                        GenerationTask.Operation.FRAME,
+                        "happywan-prime",
+                        Map.of("resolution", "1080P", "duration", 5),
+                        List.of(first.id().toString(), last.id().toString()))))
+                .assertNext(submission -> assertThat(submission.state().phase())
+                        .isEqualTo(MediaGenerationGateway.Phase.PENDING))
+                .verifyComplete();
+
+        var video = ArgumentCaptor.forClass(DashScopeMediaClient.VideoRequest.class);
+        verify(client).submitVideo(video.capture());
+        assertThat(video.getValue().referenceTaskType()).isEqualTo("auto");
+        assertThat(video.getValue().media())
+                .extracting(DashScopeMediaClient.Media::type)
+                .containsExactly("first_frame", "last_frame");
+    }
+
+    @Test
+    void submitsHappyWanSingleLastFrameAsLastFrame() {
+        var last = imageAsset("file-last", "image/png");
+        stubVideoChannel();
+        when(assets.findOwned(eq(last.id()), any())).thenReturn(Mono.just(last));
+        when(storageTransfer.readBytes(eq("file-last"), anyInt()))
+                .thenReturn(Mono.just("last-frame-bytes".getBytes(StandardCharsets.UTF_8)));
+        when(client.submitVideo(any())).thenReturn(Mono.just(
+                new DashScopeMediaClient.VideoSubmission("task-1", "request-1")));
+
+        StepVerifier.create(mediaGateway.submit(request(
+                        GenerationTask.MediaType.VIDEO,
+                        GenerationTask.Operation.FRAME,
+                        "happywan-prime",
+                        Map.of("resolution", "720P", "duration", 5, "frameRole", "last"),
+                        List.of(last.id().toString()))))
+                .assertNext(submission -> assertThat(submission.state().phase())
+                        .isEqualTo(MediaGenerationGateway.Phase.PENDING))
+                .verifyComplete();
+
+        var video = ArgumentCaptor.forClass(DashScopeMediaClient.VideoRequest.class);
+        verify(client).submitVideo(video.capture());
+        assertThat(video.getValue().media())
+                .extracting(DashScopeMediaClient.Media::type)
+                .containsExactly("last_frame");
+    }
+
+    @Test
+    void submitsHappyWanReferenceWithImagesVideosAndAudio() {
+        var image = imageAsset("file-image", "image/png");
+        var videoAsset = asset("video", "file-video", "video/mp4");
+        var audioAsset = asset("audio", "file-audio", "audio/mpeg");
+        stubVideoChannel();
+        when(assets.findOwned(eq(image.id()), any())).thenReturn(Mono.just(image));
+        when(assets.findOwned(eq(videoAsset.id()), any())).thenReturn(Mono.just(videoAsset));
+        when(assets.findOwned(eq(audioAsset.id()), any())).thenReturn(Mono.just(audioAsset));
+        when(storageTransfer.readBytes(eq("file-image"), anyInt()))
+                .thenReturn(Mono.just("image-bytes".getBytes(StandardCharsets.UTF_8)));
+        when(storageTransfer.sourceUrl(eq("file-video"), any())).thenReturn(Mono.just(
+                new StorageSource(URI.create("https://cdn.example/reference.mp4"), Instant.now(), false)));
+        when(storageTransfer.sourceUrl(eq("file-audio"), any())).thenReturn(Mono.just(
+                new StorageSource(URI.create("https://cdn.example/reference.mp3"), Instant.now(), false)));
+        when(client.submitVideo(any())).thenReturn(Mono.just(
+                new DashScopeMediaClient.VideoSubmission("task-1", "request-1")));
+
+        StepVerifier.create(mediaGateway.submit(request(
+                        GenerationTask.MediaType.VIDEO,
+                        GenerationTask.Operation.REFERENCE,
+                        "happywan-prime",
+                        Map.of("resolution", "720P", "duration", 12),
+                        List.of(
+                                image.id().toString(),
+                                videoAsset.id().toString(),
+                                audioAsset.id().toString()))))
+                .assertNext(submission -> assertThat(submission.state().phase())
+                        .isEqualTo(MediaGenerationGateway.Phase.PENDING))
+                .verifyComplete();
+
+        var video = ArgumentCaptor.forClass(DashScopeMediaClient.VideoRequest.class);
+        verify(client).submitVideo(video.capture());
+        assertThat(video.getValue().referenceTaskType()).isEqualTo("reference");
+        assertThat(video.getValue().media())
+                .extracting(DashScopeMediaClient.Media::type)
+                .containsExactly("reference_image", "reference_video", "reference_audio");
+        assertThat(video.getValue().media())
+                .extracting(DashScopeMediaClient.Media::url)
+                .contains(
+                        editDataUrl("image/png", "image-bytes"),
+                        "https://cdn.example/reference.mp4",
+                        "https://cdn.example/reference.mp3");
+    }
+
+    @Test
+    void submitsHappyWanEditWithForcedSmartDurationAndAdaptiveRatio() {
+        var videoAsset = asset("video", "file-video", "video/mp4");
+        var image = imageAsset("file-image", "image/png");
+        var audioAsset = asset("audio", "file-audio", "audio/mpeg");
+        stubVideoChannel();
+        when(assets.findOwned(eq(videoAsset.id()), any())).thenReturn(Mono.just(videoAsset));
+        when(assets.findOwned(eq(image.id()), any())).thenReturn(Mono.just(image));
+        when(assets.findOwned(eq(audioAsset.id()), any())).thenReturn(Mono.just(audioAsset));
+        when(storageTransfer.readBytes(eq("file-image"), anyInt()))
+                .thenReturn(Mono.just("edit-image-bytes".getBytes(StandardCharsets.UTF_8)));
+        when(storageTransfer.sourceUrl(eq("file-video"), any())).thenReturn(Mono.just(
+                new StorageSource(URI.create("https://cdn.example/edit.mp4"), Instant.now(), false)));
+        when(storageTransfer.sourceUrl(eq("file-audio"), any())).thenReturn(Mono.just(
+                new StorageSource(URI.create("https://cdn.example/edit.mp3"), Instant.now(), false)));
+        when(client.submitVideo(any())).thenReturn(Mono.just(
+                new DashScopeMediaClient.VideoSubmission("task-1", "request-1")));
+
+        StepVerifier.create(mediaGateway.submit(request(
+                        GenerationTask.MediaType.VIDEO,
+                        GenerationTask.Operation.EDIT,
+                        "happywan-prime",
+                        Map.of("resolution", "720P", "duration", 10, "ratio", "16:9"),
+                        List.of(
+                                videoAsset.id().toString(),
+                                image.id().toString(),
+                                audioAsset.id().toString()))))
+                .assertNext(submission -> assertThat(submission.state().phase())
+                        .isEqualTo(MediaGenerationGateway.Phase.PENDING))
+                .verifyComplete();
+
+        var video = ArgumentCaptor.forClass(DashScopeMediaClient.VideoRequest.class);
+        verify(client).submitVideo(video.capture());
+        assertThat(video.getValue().referenceTaskType()).isEqualTo("edit");
+        assertThat(video.getValue().duration()).isEqualTo(-1);
+        assertThat(video.getValue().ratio()).isEqualTo("adaptive");
+        assertThat(video.getValue().media())
+                .extracting(DashScopeMediaClient.Media::type)
+                .containsExactly("reference_video", "reference_image", "reference_audio");
+    }
+
+    @Test
+    void submitsHappyWanContinueWithAdaptiveRatio() {
+        var videoAsset = asset("video", "file-video", "video/mp4");
+        stubVideoChannel();
+        when(assets.findOwned(eq(videoAsset.id()), any())).thenReturn(Mono.just(videoAsset));
+        when(storageTransfer.sourceUrl(eq("file-video"), any())).thenReturn(Mono.just(
+                new StorageSource(URI.create("https://cdn.example/continue.mp4"), Instant.now(), false)));
+        when(client.submitVideo(any())).thenReturn(Mono.just(
+                new DashScopeMediaClient.VideoSubmission("task-1", "request-1")));
+
+        StepVerifier.create(mediaGateway.submit(request(
+                        GenerationTask.MediaType.VIDEO,
+                        GenerationTask.Operation.CONTINUE,
+                        "happywan-prime",
+                        Map.of("resolution", "720P", "duration", 8, "ratio", "16:9"),
+                        List.of(videoAsset.id().toString()))))
+                .assertNext(submission -> assertThat(submission.state().phase())
+                        .isEqualTo(MediaGenerationGateway.Phase.PENDING))
+                .verifyComplete();
+
+        var video = ArgumentCaptor.forClass(DashScopeMediaClient.VideoRequest.class);
+        verify(client).submitVideo(video.capture());
+        assertThat(video.getValue().referenceTaskType()).isEqualTo("extend");
+        assertThat(video.getValue().duration()).isEqualTo(8);
+        assertThat(video.getValue().ratio()).isEqualTo("adaptive");
+        assertThat(video.getValue().media())
+                .extracting(DashScopeMediaClient.Media::type)
+                .containsExactly("reference_video");
+    }
+
+    @Test
+    void submitsHappyWanMotionAsImageAndVideoReference() {
+        var image = imageAsset("file-image", "image/png");
+        var videoAsset = asset("video", "file-video", "video/mp4");
+        stubVideoChannel();
+        when(assets.findOwned(eq(image.id()), any())).thenReturn(Mono.just(image));
+        when(assets.findOwned(eq(videoAsset.id()), any())).thenReturn(Mono.just(videoAsset));
+        when(storageTransfer.readBytes(eq("file-image"), anyInt()))
+                .thenReturn(Mono.just("image-bytes".getBytes(StandardCharsets.UTF_8)));
+        when(storageTransfer.sourceUrl(eq("file-video"), any())).thenReturn(Mono.just(
+                new StorageSource(URI.create("https://cdn.example/motion.mp4"), Instant.now(), false)));
+        when(client.submitVideo(any())).thenReturn(Mono.just(
+                new DashScopeMediaClient.VideoSubmission("task-1", "request-1")));
+
+        StepVerifier.create(mediaGateway.submit(request(
+                        GenerationTask.MediaType.VIDEO,
+                        GenerationTask.Operation.MOTION,
+                        "happywan-prime",
+                        Map.of("resolution", "720P", "duration", 6, "ratio", "9:16"),
+                        List.of(image.id().toString(), videoAsset.id().toString()))))
+                .assertNext(submission -> assertThat(submission.state().phase())
+                        .isEqualTo(MediaGenerationGateway.Phase.PENDING))
+                .verifyComplete();
+
+        var video = ArgumentCaptor.forClass(DashScopeMediaClient.VideoRequest.class);
+        verify(client).submitVideo(video.capture());
+        assertThat(video.getValue().referenceTaskType()).isEqualTo("reference");
+        assertThat(video.getValue().ratio()).isEqualTo("adaptive");
+        assertThat(video.getValue().media())
+                .extracting(DashScopeMediaClient.Media::type)
+                .containsExactly("reference_image", "reference_video");
+    }
+
+    @Test
+    void acceptsHappyWanDurationUpToFortyFiveSeconds() {
+        stubVideoChannel();
+        when(client.submitVideo(any())).thenReturn(Mono.just(
+                new DashScopeMediaClient.VideoSubmission("task-1", "request-1")));
+
+        StepVerifier.create(mediaGateway.submit(request(
+                        GenerationTask.MediaType.VIDEO,
+                        GenerationTask.Operation.TEXT,
+                        "happywan-prime",
+                        Map.of("duration", 45))))
+                .assertNext(submission -> assertThat(submission.state().phase())
+                        .isEqualTo(MediaGenerationGateway.Phase.PENDING))
+                .verifyComplete();
+    }
+
+    @Test
+    void rejectsHappyWanDurationAboveFortyFiveSeconds() {
+        StepVerifier.create(mediaGateway.submit(request(
+                        GenerationTask.MediaType.VIDEO,
+                        GenerationTask.Operation.TEXT,
+                        "happywan-prime",
+                        Map.of("duration", 46))))
+                .expectErrorSatisfies(error -> {
+                    var failure = failure(error);
+                    assertThat(failure.code()).isEqualTo("generation-duration-invalid");
+                    assertThat(failure.requestSent()).isFalse();
+                })
+                .verify();
+
+        verifyNoInteractions(client);
+    }
+
+    @Test
+    void rejectsHappyWanEditWithoutAReferenceVideo() {
+        var image = imageAsset("file-image", "image/png");
+        when(assets.findOwned(eq(image.id()), any())).thenReturn(Mono.just(image));
+        when(storageTransfer.readBytes(eq("file-image"), anyInt()))
+                .thenReturn(Mono.just("image-bytes".getBytes(StandardCharsets.UTF_8)));
+
+        StepVerifier.create(mediaGateway.submit(request(
+                        GenerationTask.MediaType.VIDEO,
+                        GenerationTask.Operation.EDIT,
+                        "happywan-prime",
+                        Map.of("duration", 5),
+                        List.of(image.id().toString()))))
+                .expectErrorSatisfies(error -> {
+                    var failure = failure(error);
+                    assertThat(failure.code()).isEqualTo("generation-video-input-invalid");
+                    assertThat(failure.requestSent()).isFalse();
+                })
+                .verify();
+
+        verifyNoInteractions(client);
+    }
+
+    @Test
+    void rejectsHappyWanContinueWithANonVideoInput() {
+        var image = imageAsset("file-image", "image/png");
+        when(assets.findOwned(eq(image.id()), any())).thenReturn(Mono.just(image));
+        when(storageTransfer.readBytes(eq("file-image"), anyInt()))
+                .thenReturn(Mono.just("image-bytes".getBytes(StandardCharsets.UTF_8)));
+
+        StepVerifier.create(mediaGateway.submit(request(
+                        GenerationTask.MediaType.VIDEO,
+                        GenerationTask.Operation.CONTINUE,
+                        "happywan-prime",
+                        Map.of("duration", 5),
+                        List.of(image.id().toString()))))
+                .expectErrorSatisfies(error -> {
+                    var failure = failure(error);
+                    assertThat(failure.code()).isEqualTo("generation-video-input-invalid");
+                    assertThat(failure.requestSent()).isFalse();
+                })
+                .verify();
+
+        verifyNoInteractions(client);
+    }
+
+    @Test
+    void rejectsHappyWanMotionWithoutBothAnImageAndAVideo() {
+        var first = imageAsset("file-first", "image/png");
+        var second = imageAsset("file-second", "image/png");
+        when(assets.findOwned(eq(first.id()), any())).thenReturn(Mono.just(first));
+        when(assets.findOwned(eq(second.id()), any())).thenReturn(Mono.just(second));
+        when(storageTransfer.readBytes(anyString(), anyInt()))
+                .thenReturn(Mono.just("image-bytes".getBytes(StandardCharsets.UTF_8)));
+
+        StepVerifier.create(mediaGateway.submit(request(
+                        GenerationTask.MediaType.VIDEO,
+                        GenerationTask.Operation.MOTION,
+                        "happywan-prime",
+                        Map.of("duration", 5),
+                        List.of(first.id().toString(), second.id().toString()))))
+                .expectErrorSatisfies(error -> {
+                    var failure = failure(error);
+                    assertThat(failure.code()).isEqualTo("generation-video-input-invalid");
                     assertThat(failure.requestSent()).isFalse();
                 })
                 .verify();
@@ -1059,6 +1398,11 @@ class DashScopeMediaGenerationGatewayTest {
                 GenerationTask.Operation.TEXT,
                 "qwen-image-3.0-pro",
                 Map.of("size", "1328*1328"));
+    }
+
+    private void stubVideoChannel() {
+        when(channels.findById(CHANNEL_ID)).thenReturn(Mono.just(channel));
+        when(secrets.resolve(channel)).thenReturn(Mono.just(CREDENTIALS));
     }
 
     private static MediaGenerationGateway.Reference reference(String taskId) {

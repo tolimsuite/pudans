@@ -77,6 +77,7 @@ export type ComposerSubmission = {
     audioEnabled: boolean;
     audioSettings: ComposerAudioSettingsValue;
     files: File[];
+    frameRole?: "first" | "last";
     mediaMode: ComposerMediaMode;
     modelId: string;
     multiCamera: boolean;

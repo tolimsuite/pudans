@@ -45,6 +45,14 @@ final class DashScopeCatalog {
                     "video",
                     "video-generation"),
             model(
+                    "happywan-prime",
+                    "HappyWan Prime 极速版",
+                    "HappyWan Prime 极速版视频生成，支持文生视频、参考生成、首尾帧、视频编辑、动作模仿与视频续写。",
+                    AiModelType.VIDEO,
+                    "text,image,video,audio",
+                    "video",
+                    "video-generation,video-edit,video-extend"),
+            model(
                     "qwen-image-2.0-pro",
                     "千问图像编辑 2.0 Pro",
                     "千问图像 2.0 Pro，支持文生图和多图图像编辑。",
@@ -153,7 +161,7 @@ final class DashScopeCatalog {
         catalog.put("source", SOURCE);
         catalog.put("description", description);
         var schema = switch (type) {
-            case VIDEO -> videoSchema();
+            case VIDEO -> videoSchema(modelId);
             case IMAGE -> imageSchema(modelId, imageEdit);
             case AUDIO -> audioSchema(modelId);
             default -> Map.<String, Object>of();
@@ -173,12 +181,21 @@ final class DashScopeCatalog {
     }
 
     // 视频默认值按官方文档声明，智能时长通过 allowed 单独放行。
-    private static Map<String, Object> videoSchema() {
+    private static Map<String, Object> videoSchema(String modelId) {
+        if (modelId != null && modelId.toLowerCase(Locale.ROOT).startsWith("happywan")) {
+            return happywanVideoSchema();
+        }
+        return wan3VideoSchema();
+    }
+
+    // 万相 3.0 保持三种已验证模式与 30 秒时长上限。
+    private static Map<String, Object> wan3VideoSchema() {
         var parameters = new LinkedHashMap<String, Object>();
         parameters.put("resolution", enumParameter(VIDEO_RESOLUTIONS, "1080P"));
         parameters.put("duration", rangeParameter(2, 30, 5, List.of(-1)));
         parameters.put("ratio", enumParameter(VIDEO_RATIOS, "adaptive"));
         parameters.put("audio", booleanParameter(true));
+        parameters.put("frameRole", stringParameter(false));
         var defaults = new LinkedHashMap<String, Object>();
         defaults.put("resolution", "1080P");
         defaults.put("duration", 5);
@@ -189,6 +206,29 @@ final class DashScopeCatalog {
         video.put("defaults", Map.copyOf(defaults));
         video.put("parameters", Map.copyOf(parameters));
         video.put("limits", Map.of("referenceCount", Map.of("min", 1, "max", 10)));
+        return Map.of("mediaTypes", Map.of("video", Map.copyOf(video)));
+    }
+
+    // HappyWan Prime 支持六种前端模式和 45 秒时长。
+    private static Map<String, Object> happywanVideoSchema() {
+        var parameters = new LinkedHashMap<String, Object>();
+        parameters.put("resolution", enumParameter(VIDEO_RESOLUTIONS, "1080P"));
+        parameters.put("duration", rangeParameter(2, 45, 5));
+        parameters.put("ratio", enumParameter(VIDEO_RATIOS, "adaptive"));
+        parameters.put("audio", booleanParameter(true));
+        parameters.put("frameRole", stringParameter(false));
+        var defaults = new LinkedHashMap<String, Object>();
+        defaults.put("resolution", "1080P");
+        defaults.put("duration", 5);
+        defaults.put("ratio", "adaptive");
+        defaults.put("audio", true);
+        var video = new LinkedHashMap<String, Object>();
+        video.put(
+                "supportedModes",
+                List.of("text", "reference", "frame", "edit", "motion", "continue"));
+        video.put("defaults", Map.copyOf(defaults));
+        video.put("parameters", Map.copyOf(parameters));
+        video.put("limits", Map.of("referenceCount", Map.of("min", 1, "max", 70)));
         return Map.of("mediaTypes", Map.of("video", Map.copyOf(video)));
     }
 

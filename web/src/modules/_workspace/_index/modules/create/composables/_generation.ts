@@ -91,6 +91,7 @@ export type CreationSettingValues = {
         voiceId?: string;
         volume: number;
     };
+    frameRole?: "first" | "last";
     mediaMode: "audio" | "image" | "video";
     multiCamera: boolean;
     operation: string;
@@ -313,6 +314,7 @@ export function creationSettings(input: CreationSettingValues): Record<string, u
     }
     if (input.operation === "frame") {
         put("ratio", "adaptive");
+        put("frameRole", input.frameRole === "last" ? "last" : undefined);
     } else if (input.settings.ratio) {
         put("ratio", creationRatio(input.operation, input.settings.ratio, input.provider));
     }
