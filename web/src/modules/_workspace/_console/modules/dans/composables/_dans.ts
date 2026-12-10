@@ -89,6 +89,23 @@ export type AiCapability = {
     source?: string;
     updatedAt?: string;
 };
+
+export type AiCapabilityModel = {
+    capability?: string;
+    displayName?: string;
+    id: string;
+    logicalName?: string;
+    provider?: string;
+    status?: string;
+    updatedAt?: string;
+    upstreamModelKey?: string;
+};
+
+export type AiOfficialModel = {
+    capability?: string;
+    provider?: string;
+    upstreamModelKeys?: string[];
+};
 export type AiCatalogModel = {
     capabilities?: string[];
     contextWindow?: number;
@@ -283,6 +300,8 @@ export type GenerationTask = {
     resultAssetIds?: string[];
     startedAt?: string;
     status?: string;
+    workspaceId?: string;
+    workspaceName?: string;
 };
 
 export type GenerationTaskAttempt = {
@@ -304,7 +323,9 @@ export type GenerationTaskStatus = {
     attempts?: GenerationTaskAttempt[];
     inputAssetIds?: string[];
     parentAssetId?: string;
+    parentAssetName?: string;
     parentTaskId?: string;
+    parentTaskPrompt?: string;
     runId?: string;
     sessionId?: string;
     settings?: Record<string, unknown>;
@@ -737,6 +758,16 @@ export async function listAiTools(): Promise<AiToolDescriptor[]> {
 
 export async function listAiCapabilities(): Promise<AiCapability[]> {
     return getCollection<AiCapability>("/capabilities");
+}
+
+// 能力下钻只返回官方矩阵内的可用模型，与卡片计数同源。
+export async function listAiCapabilityModels(key: string): Promise<AiCapabilityModel[]> {
+    return getCollection<AiCapabilityModel>(`/capabilities/${encodeURIComponent(key)}/models`);
+}
+
+// 官方模型矩阵是前台白名单的唯一事实源，不带可用性过滤。
+export async function listOfficialModelMatrix(): Promise<AiOfficialModel[]> {
+    return getCollection<AiOfficialModel>("/capabilities/-/official-matrix");
 }
 
 // 用户模型目录只返回有启用渠道的模型，普通账号可直接读取。
