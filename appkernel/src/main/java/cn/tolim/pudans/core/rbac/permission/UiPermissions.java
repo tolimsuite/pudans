@@ -1,6 +1,7 @@
 package cn.tolim.pudans.core.rbac.permission;
 
 import cn.tolim.pudans.contract.rbac.Role;
+import cn.tolim.pudans.core.rbac.BuiltinEntities;
 import cn.tolim.pudans.core.rbac.Roles;
 import cn.tolim.pudans.core.rbac.RoleUiPermissions;
 import cn.tolim.pudans.core.rbac.UserRoles;
@@ -45,12 +46,13 @@ public class UiPermissions {
                 .flatMap(permissions -> permissionDirectory.hasCapability(permissions, capability));
     }
 
-    // 仅超级角色视为管理员，无角色用户按普通用户处理。
+    // 超级角色与系统管理员角色都视为管理员，无角色用户按普通用户处理。
     public Mono<Boolean> isAdministrator(String username) {
         return userRoles
                 .list(username)
                 .collectList()
-                .map(roleNames -> AuthorityUtils.containsSuperRole(Set.copyOf(roleNames)));
+                .map(roleNames -> AuthorityUtils.containsSuperRole(Set.copyOf(roleNames))
+                        || roleNames.contains(BuiltinEntities.SYSTEM_ADMIN_ROLE));
     }
 
     // 控制台访问规则：超级角色始终可访问，否则所有已分配角色都必须带有禁用注解。
