@@ -10,6 +10,8 @@ public record GenerationTaskStatusView(
         UUID runId,
         UUID parentTaskId,
         UUID parentAssetId,
+        String parentTaskPrompt,
+        String parentAssetName,
         Map<String, Object> settings,
         List<String> inputAssetIds,
         List<GenerationTaskAttemptView> attempts) {}

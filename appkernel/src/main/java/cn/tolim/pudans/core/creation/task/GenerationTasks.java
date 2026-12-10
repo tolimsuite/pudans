@@ -22,6 +22,7 @@ import cn.tolim.pudans.core.creation.provider.GenerationModelProfile;
 import cn.tolim.pudans.core.creation.provider.GenerationParameterSchema;
 import cn.tolim.pudans.core.creation.provider.MediaGenerationGateway;
 import cn.tolim.pudans.core.creation.provider.MediaGenerationGateways;
+import cn.tolim.pudans.core.rbac.permission.PermissionDirectory;
 import cn.tolim.pudans.core.storage.FileRecords;
 import cn.tolim.pudans.core.storage.StorageFileQuery;
 import cn.tolim.pudans.core.user.Accounts;
@@ -45,6 +46,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
@@ -148,6 +150,8 @@ public class GenerationTasks {
     private final AgentSessionRepository agentSessions;
 
     private final AgentRunRepository agentRuns;
+
+    private final PermissionDirectory permissions;
 
     private Clock clock = Clock.systemUTC();
 
@@ -460,12 +464,38 @@ public class GenerationTasks {
     }
 
     private Mono<GenerationTaskStatusView> statusView(GenerationTask task) {
-        return store.listAttempts(task.id())
-                .map(GenerationTasks::attemptView)
-                .collectList()
-                .flatMap(attempts -> summaries(List.of(task))
-                        .map(items -> items.getFirst())
-                        .map(summary -> view(task, summary, attempts)));
+        return Mono.zip(
+                        store.listAttempts(task.id())
+                                .map(GenerationTasks::attemptView)
+                                .collectList(),
+                        summaries(List.of(task)),
+                        parentTaskPrompt(task.parentTaskId()),
+                        parentAssetName(task.parentAssetId()))
+                .map(tuple -> view(
+                        task,
+                        tuple.getT2().getFirst(),
+                        tuple.getT1(),
+                        tuple.getT3(),
+                        tuple.getT4()));
+    }
+
+    // 父任务与父资产补展示名，详情不再只显示 UUID。
+    private Mono<Optional<String>> parentTaskPrompt(UUID parentTaskId) {
+        if (parentTaskId == null) {
+            return Mono.just(Optional.empty());
+        }
+        return store.findById(parentTaskId)
+                .map(parent -> Optional.ofNullable(parent.prompt()))
+                .defaultIfEmpty(Optional.empty());
+    }
+
+    private Mono<Optional<String>> parentAssetName(UUID parentAssetId) {
+        if (parentAssetId == null) {
+            return Mono.just(Optional.empty());
+        }
+        return assets.findById(parentAssetId)
+                .map(asset -> Optional.ofNullable(asset.name()))
+                .defaultIfEmpty(Optional.empty());
     }
 
     // 取消先写 Redis 标记并尝试供应商取消，数据库状态是最终事实。
@@ -1476,18 +1506,35 @@ public class GenerationTasks {
                 identity.ownerId() + '\0' + identity.workspaceId() + '\0' + idempotencyKey);
     }
 
-    // 列表和详情统一补齐用户与模型展示名，查询失败不阻断任务读取。
+    // 列表和详情统一补齐用户、模型与工作区展示名，查询失败不阻断任务读取。
     private Mono<List<GenerationTaskSummary>> summaries(List<GenerationTask> tasks) {
         if (tasks.isEmpty()) {
             return Mono.just(List.of());
         }
-        return Mono.zip(ownerNames(tasks), modelNames(tasks))
+        return Mono.zip(ownerNames(tasks), modelNames(tasks), workspaceNames(tasks))
                 .map(names -> tasks.stream()
                         .map(task -> summary(
                                 task,
                                 names.getT1().get(task.ownerId()),
-                                names.getT2().get(new ModelKey(task.modelId(), task.mediaType()))))
+                                names.getT2().get(new ModelKey(task.modelId(), task.mediaType())),
+                                names.getT3().get(task.workspaceId())))
                         .toList());
+    }
+
+    // 工作区名称只来自权限目录，目录不可用时保留标识由前端回退。
+    private Mono<Map<String, String>> workspaceNames(List<GenerationTask> tasks) {
+        var workspaceIds = tasks.stream()
+                .map(GenerationTask::workspaceId)
+                .distinct()
+                .toList();
+        return permissions
+                .catalog()
+                .map(catalog -> catalog.workspaces().stream()
+                        .filter(workspace -> workspaceIds.contains(workspace.id()))
+                        .collect(Collectors.toMap(
+                                PermissionDirectory.Workspace::id,
+                                PermissionDirectory.Workspace::name)))
+                .onErrorResume(error -> Mono.just(Map.of()));
     }
 
     // 用户显示名按归属标识去重查询，缺失时保留空值由前端回退标识。
@@ -1530,15 +1577,17 @@ public class GenerationTasks {
     }
 
     static GenerationTaskSummary summary(GenerationTask task) {
-        return summary(task, null, null);
+        return summary(task, null, null, null);
     }
 
     private static GenerationTaskSummary summary(
-            GenerationTask task, String ownerName, String modelName) {
+            GenerationTask task, String ownerName, String modelName, String workspaceName) {
         return new GenerationTaskSummary(
                 task.id(),
                 task.ownerId(),
                 ownerName,
+                task.workspaceId(),
+                workspaceName,
                 task.sessionId(),
                 task.mediaType().getCode(),
                 task.operation().getCode(),
@@ -1577,13 +1626,17 @@ public class GenerationTasks {
     private static GenerationTaskStatusView view(
             GenerationTask task,
             GenerationTaskSummary summary,
-            List<GenerationTaskAttemptView> attempts) {
+            List<GenerationTaskAttemptView> attempts,
+            Optional<String> parentTaskPrompt,
+            Optional<String> parentAssetName) {
         return new GenerationTaskStatusView(
                 summary,
                 task.sessionId(),
                 task.runId(),
                 task.parentTaskId(),
                 task.parentAssetId(),
+                parentTaskPrompt.orElse(null),
+                parentAssetName.orElse(null),
                 task.settings(),
                 task.inputAssetIds(),
                 attempts);

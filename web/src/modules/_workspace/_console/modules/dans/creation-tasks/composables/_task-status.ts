@@ -61,6 +61,22 @@ const TASK_ERROR_LABELS: Record<string, string> = {
     "storage-endpoint-forbidden": "存储地址不可用",
 };
 
+// 媒体类型与操作码统一转中文，未知值回退原文供排查。
+const MEDIA_TYPE_LABELS: Record<string, string> = {
+    audio: "音频",
+    image: "图片",
+    video: "视频",
+};
+
+const TASK_OPERATION_LABELS: Record<string, string> = {
+    continue: "视频续写",
+    edit: "视频编辑",
+    frame: "首尾帧",
+    motion: "动作迁移",
+    reference: "参考生视频",
+    speech: "语音合成",
+};
+
 // 保证列表和详情使用一致的中文状态文案。
 export function generationTaskStatusLabel(status?: string | null): string {
     return status ? (TASK_STATUS_LABELS[status] ?? status) : "未知";
@@ -69,6 +85,22 @@ export function generationTaskStatusLabel(status?: string | null): string {
 // 列表和详情共用同一份错误码中文文案。
 export function generationTaskErrorLabel(code?: string | null): string {
     return code ? (TASK_ERROR_LABELS[code] ?? code) : "";
+}
+
+export function generationTaskMediaTypeLabel(mediaType?: string | null): string {
+    return mediaType ? (MEDIA_TYPE_LABELS[mediaType] ?? mediaType) : "未知";
+}
+
+// 文生操作依赖媒体类型才能给出业务口径的生成方式。
+export function generationTaskOperationLabel(operation?: string | null, mediaType?: string | null): string {
+    if (!operation) {
+        return "未知";
+    }
+    if (operation === "text") {
+        return mediaType === "video" ? "文生视频" : "文生图";
+    }
+
+    return TASK_OPERATION_LABELS[operation] ?? operation;
 }
 
 // 让任务状态在列表和详情中保持相同的颜色语义。

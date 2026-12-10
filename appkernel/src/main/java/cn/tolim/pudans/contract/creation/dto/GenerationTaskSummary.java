@@ -9,6 +9,8 @@ public record GenerationTaskSummary(
         UUID id,
         String ownerId,
         String ownerName,
+        String workspaceId,
+        String workspaceName,
         UUID sessionId,
         String mediaType,
         String operation,
