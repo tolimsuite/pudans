@@ -131,8 +131,10 @@ springBoot {
     }
 }
 
+def runnableJarName = "pudans-${version}.jar"
+
 bootJar {
-    archiveBaseName = 'pudans'
+    archiveFileName = runnableJarName
     mainClass = 'cn.tolim.pudans.Application'
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     manifest {
@@ -141,16 +143,15 @@ bootJar {
     }
 }
 
-def bootJarTask = tasks.named('bootJar')
 def distributionDirectory = rootProject.layout.buildDirectory.dir('appkernel')
+def moduleJar = layout.buildDirectory.file("libs/${runnableJarName}")
+def distributionJar = distributionDirectory.map { it.file(runnableJarName) }
 
 def verifyJarVersion = tasks.register('verifyJarVersion') {
     group = 'verification'
     description = 'Fail packaging when the versioned runnable JAR already exists in either output directory.'
     doLast {
-        def jarFile = bootJarTask.get().archiveFile.get().asFile
-        def distributionJar = distributionDirectory.get().file(jarFile.name).asFile
-        def existingFiles = [jarFile, distributionJar].findAll { it.exists() }
+        def existingFiles = [moduleJar.get().asFile, distributionJar.get().asFile].findAll { it.exists() }
         if (!existingFiles.isEmpty()) {
             def paths = existingFiles.collect { it.absolutePath }.join(', ')
             throw new GradleException(
