@@ -377,6 +377,8 @@ class GenerationTaskEndpointTest {
                 null,
                 null,
                 null,
+                null,
+                null,
                 task.settings(),
                 task.inputAssetIds(),
                 List.of(attempt));
@@ -428,6 +430,8 @@ class GenerationTaskEndpointTest {
         var task = task(GenerationTask.Status.SUCCEEDED);
         var view = new GenerationTaskStatusView(
                 summary(task.status()),
+                null,
+                null,
                 null,
                 null,
                 null,
@@ -676,6 +680,8 @@ class GenerationTaskEndpointTest {
         return new GenerationTaskSummary(
                 task.id(),
                 task.ownerId(),
+                null,
+                task.workspaceId(),
                 null,
                 task.sessionId(),
                 task.mediaType().getCode(),

@@ -16,6 +16,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import cn.tolim.pudans.contract.creation.Asset;
 import cn.tolim.pudans.contract.creation.GenerationTask;
 import cn.tolim.pudans.contract.creation.VoiceProfile;
 import cn.tolim.pudans.contract.creation.dto.GenerationTaskResultView;
@@ -32,6 +33,7 @@ import cn.tolim.pudans.core.creation.provider.GenerationModelCatalog;
 import cn.tolim.pudans.core.creation.provider.GenerationModelProfile;
 import cn.tolim.pudans.core.creation.provider.MediaGenerationGateway;
 import cn.tolim.pudans.core.creation.provider.MediaGenerationGateways;
+import cn.tolim.pudans.core.rbac.permission.PermissionDirectory;
 import cn.tolim.pudans.core.storage.FileRecords;
 import cn.tolim.pudans.core.user.Accounts;
 import cn.tolim.pudans.extension.contract.ListResult;
@@ -137,6 +139,9 @@ class GenerationTasksTest {
     @Mock
     AgentRunRepository agentRuns;
 
+    @Mock
+    PermissionDirectory permissions;
+
     private GenerationTasks tasks;
 
     @BeforeEach
@@ -157,10 +162,16 @@ class GenerationTasksTest {
                 accounts,
                 audit,
                 agentSessions,
-                agentRuns);
+                agentRuns,
+                permissions);
         tasks.setClock(Clock.fixed(NOW, ZoneOffset.UTC));
         lenient().when(capabilities.isEnabled(anyString())).thenReturn(Mono.just(true));
         lenient().when(accounts.getUser(anyString())).thenReturn(Mono.empty());
+        lenient()
+                .when(permissions.catalog())
+                .thenReturn(Mono.just(new PermissionDirectory.PermissionCatalog(
+                        List.of(workspace("workspace-a", "工作区 A"), workspace("workspace-b", "工作区 B")),
+                        Map.of())));
     }
 
     @Test
@@ -2353,6 +2364,8 @@ class GenerationTasksTest {
         assertThat(result.items().getFirst().ownerName()).isEqualTo("鲍勃");
         assertThat(result.items().getFirst().modelId()).isEqualTo(MODEL_ID);
         assertThat(result.items().getFirst().modelName()).isEqualTo("Seedream 4.0");
+        assertThat(result.items().getFirst().workspaceId()).isEqualTo("workspace-b");
+        assertThat(result.items().getFirst().workspaceName()).isEqualTo("工作区 B");
     }
 
     @Test
@@ -2376,6 +2389,59 @@ class GenerationTasksTest {
                     assertThat(view.task().ownerName()).isEqualTo("鲍勃");
                     assertThat(view.task().modelName()).isEqualTo("Seedream 4.0");
                     assertThat(view.attempts()).hasSize(1);
+                })
+                .verifyComplete();
+    }
+
+    @Test
+    void returnsParentTaskAndAssetNamesInTheStatusView() {
+        var parentTaskId = UUID.randomUUID();
+        var parentAssetId = UUID.randomUUID();
+        var running = new GenerationTask(
+                UUID.randomUUID(),
+                "bob",
+                "workspace-b",
+                null,
+                null,
+                parentTaskId,
+                parentAssetId,
+                GenerationTask.MediaType.IMAGE,
+                GenerationTask.Operation.TEXT,
+                MODEL_ID,
+                "prompt",
+                Map.of(),
+                List.of(),
+                GenerationTask.Status.PROVIDER_RUNNING,
+                true,
+                "provider-task-1",
+                List.of(),
+                null,
+                null,
+                null,
+                "idempotency",
+                NOW,
+                NOW,
+                null);
+        when(store.findById(running.id())).thenReturn(Mono.just(running));
+        when(store.findById(parentTaskId))
+                .thenReturn(Mono.just(task(
+                        parentTaskId,
+                        "bob",
+                        "workspace-b",
+                        GenerationTask.Status.SUCCEEDED,
+                        true,
+                        "provider-task-0")));
+        when(assets.findById(parentAssetId)).thenReturn(Mono.just(parentAsset(parentAssetId)));
+        when(store.listAttempts(running.id())).thenReturn(Flux.empty());
+        stubTaskNames("bob", "鲍勃", "Seedream 4.0");
+
+        StepVerifier.create(tasks.statusAny(running.id()))
+                .assertNext(view -> {
+                    assertThat(view.parentTaskId()).isEqualTo(parentTaskId);
+                    assertThat(view.parentTaskPrompt()).isEqualTo("prompt");
+                    assertThat(view.parentAssetId()).isEqualTo(parentAssetId);
+                    assertThat(view.parentAssetName()).isEqualTo("父资产");
+                    assertThat(view.task().workspaceName()).isEqualTo("工作区 B");
                 })
                 .verifyComplete();
     }
@@ -3783,6 +3849,36 @@ class GenerationTasksTest {
         when(accounts.getUser(ownerId)).thenReturn(Mono.just(taskUser(ownerName)));
         when(catalogs.getIfAvailable()).thenReturn(catalog);
         when(catalog.resolve(eq(MODEL_ID), any())).thenReturn(Mono.just(namedProfile(modelName)));
+    }
+
+    private static Asset parentAsset(UUID id) {
+        return new Asset(
+                id,
+                "bob",
+                "workspace-b",
+                "image",
+                "generation",
+                null,
+                null,
+                null,
+                "父资产",
+                null,
+                null,
+                Map.of(),
+                null,
+                null,
+                null,
+                null,
+                null,
+                List.of(),
+                Map.of(),
+                "active",
+                NOW,
+                NOW);
+    }
+
+    private static PermissionDirectory.Workspace workspace(String id, String name) {
+        return new PermissionDirectory.Workspace(id, id, name, "", null, 0, List.of());
     }
 
     private static User taskUser(String displayName) {

@@ -63,6 +63,8 @@ class GenerateMediaToolTest {
                 UUID.randomUUID(),
                 "alice",
                 null,
+                "workspace-a",
+                null,
                 sessionId,
                 "image",
                 "text",
