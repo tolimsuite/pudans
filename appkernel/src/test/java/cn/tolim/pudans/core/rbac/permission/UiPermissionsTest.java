@@ -18,6 +18,7 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 import cn.tolim.pudans.contract.rbac.Role;
+import cn.tolim.pudans.core.rbac.BuiltinEntities;
 import cn.tolim.pudans.core.rbac.Roles;
 import cn.tolim.pudans.core.rbac.UserRoles;
 import cn.tolim.pudans.extension.contract.Metadata;
@@ -69,6 +70,13 @@ class UiPermissionsTest {
         when(userRoles.list("root")).thenReturn(Flux.just(AuthorityUtils.SUPER_ROLE_NAME));
 
         StepVerifier.create(service.isAdministrator("root")).expectNext(true).verifyComplete();
+    }
+
+    @Test
+    void systemAdminRoleIsAdministrator() {
+        when(userRoles.list("sysadmin")).thenReturn(Flux.just(BuiltinEntities.SYSTEM_ADMIN_ROLE));
+
+        StepVerifier.create(service.isAdministrator("sysadmin")).expectNext(true).verifyComplete();
     }
 
     @Test
