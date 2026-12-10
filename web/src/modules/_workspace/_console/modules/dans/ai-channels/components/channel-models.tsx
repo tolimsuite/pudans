@@ -32,7 +32,6 @@ import type {
     AiProviderDescriptor,
     AiProviderModelDescriptor,
 } from "../../composables/_dans";
-import { modelVisibleForProvider } from "../../composables/_model-allowlist";
 import {
     MODEL_TABS,
     MODEL_TYPE_LABELS,
@@ -40,6 +39,7 @@ import {
     modelAdaptationStatus,
     modelTypeOf,
 } from "../../composables/_model-meta";
+import { useOfficialModels } from "../../composables/_official-models";
 
 type ChannelModelRow = {
     catalog?: AiProviderModelDescriptor;
@@ -105,10 +105,14 @@ function normalized(value?: string): string {
     return value?.trim().toLowerCase() ?? "";
 }
 
-function visibleForProvider(provider: string, row: ChannelModelRow): boolean {
+function visibleForProvider(
+    provider: string,
+    row: ChannelModelRow,
+    isOfficial: (provider?: string, modelKey?: string) => boolean,
+): boolean {
     const modelKey = row.route?.upstreamModelKey ?? row.catalog?.modelId ?? row.model?.logicalName?.split("/").pop();
 
-    return modelVisibleForProvider(provider, modelKey);
+    return isOfficial(provider, modelKey);
 }
 
 function matchesCatalog(model: AiModel, catalog: AiProviderModelDescriptor): boolean {
@@ -198,6 +202,7 @@ export function ChannelModels({
     routes,
 }: ChannelModelsProps) {
     const prompt = useMessagePrompt();
+    const { isOfficial } = useOfficialModels();
     const [tab, setTab] = useState<ModelTab>("all");
     const [search, setSearch] = useState("");
     const [refreshing, setRefreshing] = useState(false);
@@ -261,8 +266,8 @@ export function ChannelModels({
         return [...routeRows, ...catalogRows];
     }, [descriptor.provider, modelById, models, providerCatalogModels, routes]);
     const providerRows = useMemo(
-        () => rows.filter((row) => visibleForProvider(descriptor.provider, row)),
-        [descriptor.provider, rows],
+        () => rows.filter((row) => visibleForProvider(descriptor.provider, row, isOfficial)),
+        [descriptor.provider, isOfficial, rows],
     );
     const unavailableRows = useMemo(
         () => providerRows.filter((row) => !modelActive(row) || !catalogToggleable(row)),

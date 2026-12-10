@@ -6,7 +6,9 @@ import static cn.tolim.pudans.infra.r2dbc.ai.AiSqlSupport.instant;
 import static cn.tolim.pudans.infra.r2dbc.ai.AiSqlSupport.utc;
 
 import cn.tolim.pudans.contract.ai.AiModel;
+import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.r2dbc.core.DatabaseClient;
@@ -17,6 +19,16 @@ import reactor.core.publisher.Mono;
 @Repository
 @RequiredArgsConstructor
 public class AiModelRepository {
+
+    public record AvailableModel(
+            UUID id,
+            String logicalName,
+            String displayName,
+            String status,
+            Map<String, Object> capabilities,
+            String provider,
+            String upstreamModelKey,
+            Instant updatedAt) {}
 
     private static final String COLUMNS = """
             SELECT id, logical_name, display_name, description,
@@ -84,6 +96,37 @@ public class AiModelRepository {
                 .bind("id", id)
                 .map((row, metadata) -> map(row))
                 .one();
+    }
+
+    // 能力目录按能力键读取可用模型及其启用路由的供应商与上游键。
+    public Flux<AvailableModel> findAvailableByCapability(String capability) {
+        return databaseClient
+                .sql("""
+                        SELECT DISTINCT ON (model.id)
+                               model.id, model.logical_name, model.display_name, model.status,
+                               model.capabilities_jsonb::text AS capabilities,
+                               model.updated_at, channel.provider, route.upstream_model_key
+                          FROM ai_models model
+                          JOIN ai_channel_models route ON route.model_id = model.id
+                          JOIN ai_channels channel ON channel.id = route.channel_id
+                         WHERE model.status = 'active'
+                           AND route.enabled = TRUE
+                           AND channel.status = 'active'
+                           AND model.capabilities_jsonb ? :capability
+                         ORDER BY model.id, route.priority ASC NULLS LAST,
+                                  route.weight DESC NULLS LAST, route.id
+                        """)
+                .bind("capability", capability)
+                .map((row, metadata) -> new AvailableModel(
+                        row.get("id", UUID.class),
+                        row.get("logical_name", String.class),
+                        row.get("display_name", String.class),
+                        row.get("status", String.class),
+                        AiJsonCodec.readObject(row.get("capabilities", String.class)),
+                        row.get("provider", String.class),
+                        row.get("upstream_model_key", String.class),
+                        instant(row.get("updated_at", OffsetDateTime.class))))
+                .all();
     }
 
     public Mono<Boolean> existsAvailable(UUID id) {

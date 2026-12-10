@@ -1,5 +1,4 @@
 import type { AiChannel, AiChannelModel, AiDefaultModel, AiModel, AiProviderModelDescriptor } from "./_dans";
-import { modelVisibleForProvider } from "./_model-allowlist";
 import { modelAdaptationStatus, modelDescription, modelLabel, modelProvider, modelTypeOf } from "./_model-meta";
 
 export type ModelMatrixRow = {
@@ -34,6 +33,7 @@ export type ModelMatrixMetrics = {
 type ModelMatrixInput = {
     catalogModels: AiProviderModelDescriptor[];
     channels: AiChannel[];
+    isOfficial: (provider?: string, modelKey?: string) => boolean;
     models: AiModel[];
     routes: AiChannelModel[];
 };
@@ -76,7 +76,7 @@ function normalizedProvider(provider: string): string {
     return provider.trim().toLowerCase();
 }
 
-function providerLabel(provider: string): string {
+export function providerLabel(provider: string): string {
     const normalized = normalizedProvider(provider);
     if (!normalized) {
         return "未知服务商";
@@ -199,7 +199,13 @@ function routeSummary(
     return { availableRouteCount, routeProviders: [...providers] };
 }
 
-export function buildModelMatrixRows({ catalogModels, channels, models, routes }: ModelMatrixInput): ModelMatrixRow[] {
+export function buildModelMatrixRows({
+    catalogModels,
+    channels,
+    isOfficial,
+    models,
+    routes,
+}: ModelMatrixInput): ModelMatrixRow[] {
     const index = routeIndex(routes, channels);
     const persistedByKey = new Map<string, AiModel>();
     const catalogKeys = new Set(catalogModels.map((model) => modelKey(model.provider, model.modelId)));
@@ -214,7 +220,7 @@ export function buildModelMatrixRows({ catalogModels, channels, models, routes }
     }
 
     const rows: ModelMatrixRow[] = catalogModels
-        .filter((model) => modelVisibleForProvider(model.provider, model.modelId))
+        .filter((model) => isOfficial(model.provider, model.modelId))
         .map((model) => {
             const key = modelKey(model.provider, model.modelId);
             const persistedModel = persistedByKey.get(key);
@@ -251,7 +257,7 @@ export function buildModelMatrixRows({ catalogModels, channels, models, routes }
     for (const model of models) {
         const provider = modelProvider(model);
         const modelId = catalogModelId(model);
-        if (!modelVisibleForProvider(provider, modelId)) {
+        if (!isOfficial(provider, modelId)) {
             continue;
         }
         const key = modelKey(provider, modelId);

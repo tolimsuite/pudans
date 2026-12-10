@@ -28,8 +28,8 @@ import {
     listAiTools,
     updateAiPriceRule,
 } from "../../composables/_dans";
-import { modelVisibleForLogicalName } from "../../composables/_model-allowlist";
 import { modelLabel, modelProvider } from "../../composables/_model-meta";
+import { useOfficialModels } from "../../composables/_official-models";
 
 type PriceRuleDialogProps = {
     onClose: () => void;
@@ -84,6 +84,7 @@ const PRICING_HINTS: Record<string, string> = {
 
 export function PriceRuleDialog({ onClose, onSaved, rule }: PriceRuleDialogProps) {
     const prompt = useMessagePrompt();
+    const { isOfficialLogicalName } = useOfficialModels();
     const [form] = Form.useForm();
     const [pending, setPending] = useState(false);
     const [peakWindows, setPeakWindows] = useState<AiPeakWindow[]>(rule?.peakWindows ?? []);
@@ -115,7 +116,7 @@ export function PriceRuleDialog({ onClose, onSaved, rule }: PriceRuleDialogProps
         () =>
             (modelsQuery.data ?? [])
                 .slice()
-                .filter((model) => modelVisibleForLogicalName(model.logicalName))
+                .filter((model) => isOfficialLogicalName(model.logicalName))
                 .sort((left, right) => modelLabel(left).localeCompare(modelLabel(right), "zh-CN"))
                 .map((model) => ({
                     label: (
@@ -126,7 +127,7 @@ export function PriceRuleDialog({ onClose, onSaved, rule }: PriceRuleDialogProps
                     ),
                     value: model.id,
                 })),
-        [modelsQuery.data],
+        [isOfficialLogicalName, modelsQuery.data],
     );
     const toolOptions = useMemo(
         () =>

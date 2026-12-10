@@ -10,11 +10,11 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import cn.tolim.pudans.contract.ai.AiCapabilityState;
-import cn.tolim.pudans.contract.ai.AiModel;
 import cn.tolim.pudans.contract.ai.dto.AiCapabilityStatusRequest;
 import cn.tolim.pudans.contract.ai.dto.AiToolDescriptor;
 import cn.tolim.pudans.infra.exception.ApiException;
 import cn.tolim.pudans.infra.r2dbc.ai.AiModelRepository;
+import cn.tolim.pudans.infra.r2dbc.ai.AiModelRepository.AvailableModel;
 import cn.tolim.pudans.infra.r2dbc.ai.catalog.AiCapabilityStateRepository;
 import java.time.Clock;
 import java.time.Instant;
@@ -49,31 +49,24 @@ class AiCapabilitiesTest {
 
     @BeforeEach
     void setUp() {
-        capabilities = new AiCapabilities(models, states, registryProvider);
+        capabilities = new AiCapabilities(models, states, registryProvider, new AiOfficialModelDirectory());
         capabilities.setClock(Clock.fixed(NOW, ZoneOffset.UTC));
-        lenient().when(models.findAvailable()).thenReturn(Flux.empty());
+        lenient().when(models.findAvailableByCapability(any())).thenReturn(Flux.empty());
         lenient().when(states.findAll()).thenReturn(Flux.empty());
         lenient().when(states.findByKey(any())).thenReturn(Mono.empty());
         lenient().when(registryProvider.getIfAvailable()).thenReturn(null);
     }
 
     @Test
-    void listsModelAndToolCapabilitiesWithCountsAndPersistedState() {
-        var model = new AiModel(
-                UUID.randomUUID(),
-                "provider/model",
-                "Model",
-                null,
-                Map.of("chat", Map.of(), "image", Map.of()),
-                null,
-                null,
-                Map.of(),
-                "active",
-                NOW,
-                NOW);
-        when(models.findAvailable()).thenReturn(Flux.just(model));
+    void listsOnlyOfficialModelsWithCountsAndPersistedState() {
+        when(models.findAvailableByCapability("chat"))
+                .thenReturn(Flux.just(available("minimax/MiniMax-M3.1-Flash", "minimax", "MiniMax-M3.1-Flash", "chat")));
+        when(models.findAvailableByCapability("video"))
+                .thenReturn(Flux.just(
+                        available("minimax/MiniMax-H3", "minimax", "MiniMax-H3", "video"),
+                        available("dashscope/wan3.0-video", "dashscope", "wan3.0-video", "video")));
         when(states.findAll())
-                .thenReturn(Flux.just(new AiCapabilityState("image", false, NOW.plusSeconds(30))));
+                .thenReturn(Flux.just(new AiCapabilityState("video", false, NOW.plusSeconds(30))));
         var registry = new AiCapabilityRegistry() {
             @Override
             public Flux<AiToolDescriptor> tools() {
@@ -86,11 +79,54 @@ class AiCapabilitiesTest {
 
         assertThat(listed).isNotNull();
         assertThat(listed).extracting(item -> item.key())
-                .containsExactly("chat", "image", "generate_media");
+                .containsExactly("chat", "video", "generate_media");
         assertThat(listed.get(1).enabled()).isFalse();
         assertThat(listed.get(1).updatedAt()).isEqualTo(NOW.plusSeconds(30));
         assertThat(listed.getFirst().modelCount()).isEqualTo(1);
+        assertThat(listed.get(1).modelCount()).isEqualTo(2);
         assertThat(listed.getLast().source()).isEqualTo("tool");
+    }
+
+    @Test
+    void dropsModelsOutsideTheOfficialMatrix() {
+        when(models.findAvailableByCapability("video"))
+                .thenReturn(Flux.just(
+                        available("dashscope/wan2.7-image", "dashscope", "wan2.7-image", "video"),
+                        available("minimax/MiniMax-H3", "minimax", "MiniMax-H3", "video")));
+
+        var listed = capabilities.list().collectList().block();
+
+        assertThat(listed).isNotNull();
+        assertThat(listed).extracting(item -> item.key()).containsExactly("video");
+        assertThat(listed.getFirst().modelCount()).isEqualTo(1);
+    }
+
+    @Test
+    void listsTheOfficialModelsOfOneCapability() {
+        when(models.findAvailableByCapability("video"))
+                .thenReturn(Flux.just(available("minimax/MiniMax-H3", "minimax", "MiniMax-H3", "video")));
+
+        var items = capabilities.models("video").collectList().block();
+
+        assertThat(items).isNotNull();
+        assertThat(items).hasSize(1);
+        assertThat(items.getFirst().logicalName()).isEqualTo("minimax/MiniMax-H3");
+        assertThat(items.getFirst().provider()).isEqualTo("minimax");
+        assertThat(items.getFirst().upstreamModelKey()).isEqualTo("MiniMax-H3");
+        assertThat(items.getFirst().capability()).isEqualTo("video");
+    }
+
+    @Test
+    void rejectsAnUnknownCapabilityForTheModelList() {
+        StepVerifier.create(capabilities.models("missing"))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(404);
+                            assertThat(api.getCode()).isEqualTo("ai-capability-not-found");
+                        }))
+                .verify();
+
+        verify(models, never()).findAvailableByCapability(any());
     }
 
     @Test
@@ -115,19 +151,8 @@ class AiCapabilitiesTest {
 
     @Test
     void updatesAnExistingCapabilityWithItsPersistedResult() {
-        var model = new AiModel(
-                UUID.randomUUID(),
-                "provider/video",
-                "Video",
-                null,
-                Map.of("video", Map.of()),
-                null,
-                null,
-                Map.of(),
-                "active",
-                NOW,
-                NOW);
-        when(models.findAvailable()).thenReturn(Flux.just(model));
+        when(models.findAvailableByCapability("video"))
+                .thenReturn(Flux.just(available("minimax/MiniMax-H3", "minimax", "MiniMax-H3", "video")));
         when(states.upsert("video", false, NOW))
                 .thenReturn(Mono.just(new AiCapabilityState("video", false, NOW)));
 
@@ -163,5 +188,18 @@ class AiCapabilitiesTest {
                 .verify();
 
         verifyNoInteractions(models, states);
+    }
+
+    private static AvailableModel available(
+            String logicalName, String provider, String upstreamModelKey, String capability) {
+        return new AvailableModel(
+                UUID.randomUUID(),
+                logicalName,
+                logicalName,
+                "active",
+                Map.of(capability, Map.of()),
+                provider,
+                upstreamModelKey,
+                NOW);
     }
 }

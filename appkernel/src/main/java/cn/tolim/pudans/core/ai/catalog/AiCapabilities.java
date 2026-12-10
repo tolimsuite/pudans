@@ -1,14 +1,15 @@
 package cn.tolim.pudans.core.ai.catalog;
 
 import cn.tolim.pudans.contract.ai.AiCapabilityState;
-import cn.tolim.pudans.contract.ai.AiModel;
 import cn.tolim.pudans.contract.ai.dto.AiCapabilityDescriptor;
+import cn.tolim.pudans.contract.ai.dto.AiCapabilityModelItem;
 import cn.tolim.pudans.contract.ai.dto.AiCapabilityStatusRequest;
 import cn.tolim.pudans.contract.ai.dto.AiProviderCapabilityCode;
 import cn.tolim.pudans.contract.ai.dto.AiToolDescriptor;
 import cn.tolim.pudans.core.ai.AiSupport;
 import cn.tolim.pudans.infra.exception.ApiException;
 import cn.tolim.pudans.infra.r2dbc.ai.AiModelRepository;
+import cn.tolim.pudans.infra.r2dbc.ai.AiModelRepository.AvailableModel;
 import cn.tolim.pudans.infra.r2dbc.ai.catalog.AiCapabilityStateRepository;
 import java.time.Clock;
 import java.time.Instant;
@@ -19,7 +20,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
@@ -47,6 +47,8 @@ public class AiCapabilities {
 
     private final ObjectProvider<AiCapabilityRegistry> capabilityRegistry;
 
+    private final AiOfficialModelDirectory officialModels;
+
     private Clock clock = Clock.systemUTC();
 
     // 管理端完整列出当前模型和运行时工具能够提供的全部能力。
@@ -73,6 +75,26 @@ public class AiCapabilities {
                 .findByKey(capabilityKey.trim().toLowerCase(Locale.ROOT))
                 .map(AiCapabilityState::enabled)
                 .defaultIfEmpty(true);
+    }
+
+    // 下钻列表与能力计数共用同一份矩阵和同一条查询。
+    public Flux<AiCapabilityModelItem> models(String capabilityKey) {
+        var key = normalizedKey(capabilityKey);
+        if (!officialModels.capabilities().contains(key)) {
+            return Flux.error(new ApiException(
+                    HttpStatus.NOT_FOUND,
+                    "ai-capability-not-found",
+                    "能力不存在或当前没有可用模型。"));
+        }
+        return officialModels(key).map(model -> new AiCapabilityModelItem(
+                model.id(),
+                model.logicalName(),
+                model.displayName(),
+                key,
+                model.provider(),
+                model.upstreamModelKey(),
+                model.status(),
+                model.updatedAt()));
     }
 
     // 只允许调整当前真实存在的能力，防止写入无主开关。
@@ -113,15 +135,27 @@ public class AiCapabilities {
         });
     }
 
-    // 目录来自可用模型和运行时工具，状态表只覆盖启停结果。
+    // 目录来自官方矩阵内的可用模型和运行时工具，状态表只覆盖启停结果。
     private Mono<List<AiCapabilityDescriptor>> descriptors() {
         return Mono.zip(
-                        models.findAvailable()
-                                .filter(AiSupport::catalogAvailable)
-                                .collectList(),
+                        officialModels().collectList(),
                         states.findAll().collectList(),
                         registeredTools().collectList())
                 .map(tuple -> build(tuple.getT1(), tuple.getT2(), tuple.getT3()));
+    }
+
+    private Flux<Map.Entry<String, List<AvailableModel>>> officialModels() {
+        return Flux.fromIterable(officialModels.capabilities())
+                .flatMap(capability -> officialModels(capability)
+                        .collectList()
+                        .map(models -> Map.entry(capability, models)));
+    }
+
+    private Flux<AvailableModel> officialModels(String capability) {
+        return models.findAvailableByCapability(capability)
+                .filter(model -> AiSupport.catalogAvailable(model.capabilities()))
+                .filter(model -> officialModels.official(
+                        capability, model.provider(), model.upstreamModelKey()));
     }
 
     private Flux<AiToolDescriptor> registeredTools() {
@@ -133,29 +167,21 @@ public class AiCapabilities {
     }
 
     private static List<AiCapabilityDescriptor> build(
-            List<AiModel> models,
+            List<Map.Entry<String, List<AvailableModel>>> officialModels,
             List<AiCapabilityState> states,
             List<AiToolDescriptor> tools) {
         var stateByKey = new LinkedHashMap<String, AiCapabilityState>();
         for (var state : states) {
             stateByKey.put(state.capabilityKey(), state);
         }
-        var counts = new TreeMap<String, Integer>();
-        for (var model : models) {
-            if (model.capabilities() == null) {
+        var result = new ArrayList<AiCapabilityDescriptor>();
+        for (var entry : officialModels) {
+            var count = entry.getValue().size();
+            if (count == 0) {
                 continue;
             }
-            for (var key : model.capabilities().keySet()) {
-                if (StringUtils.hasText(key)) {
-                    counts.merge(key.trim().toLowerCase(Locale.ROOT), 1, Integer::sum);
-                }
-            }
-        }
-        var result = new ArrayList<AiCapabilityDescriptor>();
-        for (var entry : counts.entrySet()) {
             var key = entry.getKey();
             var state = stateByKey.get(key);
-            var count = entry.getValue();
             result.add(new AiCapabilityDescriptor(
                     key,
                     CAPABILITY_LABELS.getOrDefault(key, key),

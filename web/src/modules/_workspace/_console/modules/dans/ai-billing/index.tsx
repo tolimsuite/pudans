@@ -24,7 +24,7 @@ import {
     listAiQuotaAssignments,
     listAiQuotaPlans,
 } from "../composables/_dans";
-import { priceRuleVisibleForAllowlist } from "../composables/_model-allowlist";
+import { useOfficialModels } from "../composables/_official-models";
 import { PriceRuleDialog } from "./components/price-rule-dialog";
 import { PriceRules } from "./components/price-rules";
 import { QuotaAssignmentDialog } from "./components/quota-assignment-dialog";
@@ -52,6 +52,7 @@ export function AiBillingView() {
     const prompt = useMessagePrompt();
     const queryClient = useQueryClient();
     const sessionQuery = useConsoleSession();
+    const { isOfficialLogicalName } = useOfficialModels();
     const { allowed: canManage } = usePermission(
         { permissions: sessionQuery.data?.uiPermissions },
         "ai-billing:manage",
@@ -63,8 +64,11 @@ export function AiBillingView() {
         queryKey: ["dans", "ai", "quota-assignments"],
     });
     const prices = useMemo<AiPriceRule[]>(
-        () => (pricesQuery.data ?? []).filter((rule) => priceRuleVisibleForAllowlist(rule.targetType, rule.targetKey)),
-        [pricesQuery.data],
+        () =>
+            (pricesQuery.data ?? []).filter(
+                (rule) => rule.targetType !== "model" || isOfficialLogicalName(rule.targetKey),
+            ),
+        [isOfficialLogicalName, pricesQuery.data],
     );
     const plans = useMemo<AiQuotaPlan[]>(() => plansQuery.data ?? [], [plansQuery.data]);
     const assignments = useMemo<AiQuotaAssignment[]>(() => assignmentsQuery.data ?? [], [assignmentsQuery.data]);

@@ -15,7 +15,20 @@ import {
     ToolsIcon,
     VideoIcon,
 } from "tdesign-icons-react";
-import { Alert, Button, Card, Empty, Input, MessagePlugin, Select, Skeleton, Switch, Tag } from "tdesign-react";
+import {
+    Alert,
+    Button,
+    Card,
+    Empty,
+    Input,
+    Link,
+    MessagePlugin,
+    Select,
+    Skeleton,
+    Switch,
+    Tag,
+    Tooltip,
+} from "tdesign-react";
 
 import { confirmGlobalDialog } from "@/components/ui";
 
@@ -27,6 +40,7 @@ import type { AiCapability } from "../../composables/_dans";
 import { updateAiCapabilityStatus } from "../../composables/_dans";
 import { AI_CAPABILITIES_KEY } from "../../composables/_query-keys";
 import { CATALOG_STATUS_OPTIONS } from "../composables/_catalog";
+import { CapabilityModelsDialog } from "./capability-models-dialog";
 
 const CAPABILITY_ICONS: Record<string, typeof ChatIcon> = {
     audio: AudioIcon,
@@ -50,6 +64,7 @@ export function CapabilityGrid({ canManage, capabilities, error, loading, onRetr
     const [keyword, setKeyword] = useState("");
     const [status, setStatus] = useState("all");
     const [pendingKey, setPendingKey] = useState<string>();
+    const [drilldown, setDrilldown] = useState<AiCapability>();
     const normalizedKeyword = keyword.trim().toLowerCase();
     const hasFilters = Boolean(keyword) || status !== "all";
     const filteredCapabilities = useMemo(
@@ -199,11 +214,15 @@ export function CapabilityGrid({ canManage, capabilities, error, loading, onRetr
                         canManage={canManage}
                         key={capability.key}
                         loading={pendingKey === capability.key}
+                        onShowModels={() => setDrilldown(capability)}
                         onToggle={(enabled) => toggleCapability(capability, enabled)}
                         switching={Boolean(pendingKey)}
                     />
                 ))}
             </div>
+            {drilldown ? (
+                <CapabilityModelsDialog capability={drilldown} onClose={() => setDrilldown(undefined)} />
+            ) : null}
         </div>
     );
 }
@@ -212,12 +231,14 @@ function CapabilityCard({
     canManage,
     capability,
     loading,
+    onShowModels,
     onToggle,
     switching,
 }: {
     canManage: boolean;
     capability: AiCapability;
     loading: boolean;
+    onShowModels: () => void;
     onToggle: (enabled: boolean) => void;
     switching: boolean;
 }) {
@@ -295,7 +316,11 @@ function CapabilityCard({
                         {sourceLabel}
                     </Tag>
                     {capability.source === "model" ? (
-                        <Tag variant="outline">{formatCount(capability.modelCount ?? 0)} 个可用模型</Tag>
+                        <Tooltip content="点击查看具体模型列表" placement="top">
+                            <Link onClick={onShowModels} theme="primary" underline>
+                                {formatCount(capability.modelCount ?? 0)} 个可用模型
+                            </Link>
+                        </Tooltip>
                     ) : null}
                 </div>
 

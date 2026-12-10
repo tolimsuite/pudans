@@ -12,6 +12,10 @@ export const AI_PROVIDER_MODELS_KEY = ["dans", "ai", "provider-models"] as const
 
 export const AI_CAPABILITIES_KEY = ["dans", "ai", "capabilities"] as const;
 
+export const aiCapabilityModelsKey = (key: string) => ["dans", "ai", "capability-models", key] as const;
+
+export const AI_OFFICIAL_MODELS_KEY = ["dans", "ai", "official-models"] as const;
+
 export const AI_CATALOG_MODELS_KEY = ["dans", "ai", "catalog-models"] as const;
 
 export const AI_CATALOG_ENTRIES_KEY = ["dans", "ai", "catalog-entries"] as const;
