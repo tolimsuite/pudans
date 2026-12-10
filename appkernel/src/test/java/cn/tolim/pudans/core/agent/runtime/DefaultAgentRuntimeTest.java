@@ -382,6 +382,91 @@ class DefaultAgentRuntimeTest {
     }
 
     @Test
+    void includesTheProjectContextInTheSystemPrompt() throws Exception {
+        var context = contextWithProject("当前会话绑定了项目「火星计划」。项目描述：围绕火星基地的系列短片。");
+        givenBackend(context);
+        var model = new CapturingModel();
+        when(modelFactory.create(any(), any(), any(), any())).thenReturn(model);
+        var completed = new CountDownLatch(1);
+        when(events.publish(any(), any(), anyString(), any())).thenAnswer(invocation -> {
+            var type = invocation.getArgument(2, String.class);
+            return Mono.fromRunnable(() -> {
+                if (AgentRunEvents.RUN_COMPLETED.equals(type)) {
+                    completed.countDown();
+                }
+            });
+        });
+
+        runtime.start(context).block();
+
+        assertThat(completed.await(5, TimeUnit.SECONDS)).isTrue();
+        var request = model.request.get();
+        assertThat(request).isNotNull();
+        assertThat(request.messages().getFirst()).isInstanceOf(SystemMessage.class);
+        assertThat(((SystemMessage) request.messages().getFirst()).text())
+                .contains("火星计划")
+                .contains("围绕火星基地的系列短片");
+    }
+
+    @Test
+    void trimsHistoryToTheModelTokenBudget() throws Exception {
+        var context = context();
+        givenBackend(context);
+        var longText = "历".repeat(10_000);
+        var newest = AgentMessageEntity.assistantMessage(
+                context.sessionId(),
+                UUID.randomUUID(),
+                Map.of("type", "text", "text", longText),
+                List.of(),
+                Map.of(),
+                OffsetDateTime.now().minusSeconds(10));
+        var second = AgentMessageEntity.userMessage(
+                context.sessionId(),
+                UUID.randomUUID(),
+                Map.of("type", "text", "text", longText),
+                List.of(),
+                OffsetDateTime.now().minusSeconds(20));
+        var third = AgentMessageEntity.assistantMessage(
+                context.sessionId(),
+                UUID.randomUUID(),
+                Map.of("type", "text", "text", longText),
+                List.of(),
+                Map.of(),
+                OffsetDateTime.now().minusSeconds(30));
+        var oldest = AgentMessageEntity.userMessage(
+                context.sessionId(),
+                UUID.randomUUID(),
+                Map.of("type", "text", "text", longText),
+                List.of(),
+                OffsetDateTime.now().minusSeconds(40));
+        when(messages.findBySessionIdOrderByCreatedAtDesc(any(), any()))
+                .thenReturn(Flux.just(newest, second, third, oldest));
+        var model = new CapturingModel();
+        when(modelFactory.create(any(), any(), any(), any())).thenReturn(model);
+        var completed = new CountDownLatch(1);
+        when(events.publish(any(), any(), anyString(), any())).thenAnswer(invocation -> {
+            var type = invocation.getArgument(2, String.class);
+            return Mono.fromRunnable(() -> {
+                if (AgentRunEvents.RUN_COMPLETED.equals(type)) {
+                    completed.countDown();
+                }
+            });
+        });
+
+        runtime.start(context).block();
+
+        assertThat(completed.await(5, TimeUnit.SECONDS)).isTrue();
+        var request = model.request.get();
+        assertThat(request).isNotNull();
+        // 上下文窗口 32000 → 历史预算 16000 token；单条约 5000 token，只保留最新 3 条。
+        assertThat(request.messages()).hasSize(5);
+        assertThat(request.messages().get(1)).isInstanceOf(AiMessage.class);
+        assertThat(((AiMessage) request.messages().get(1)).text()).isEqualTo(longText);
+        assertThat(request.messages().get(4)).isInstanceOf(UserMessage.class);
+        assertThat(((UserMessage) request.messages().get(4)).singleText()).isEqualTo("hello");
+    }
+
+    @Test
     void recordsUsageForACompletedRun() throws Exception {
         var context = context();
         givenBackend(context);
@@ -783,7 +868,25 @@ class DefaultAgentRuntimeTest {
                 Set.of("agent-user"),
                 "hello",
                 null,
-                null);
+                null,
+                "");
+    }
+
+    private static AgentRunContext contextWithProject(String projectContext) {
+        return new AgentRunContext(
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                "alice",
+                "workspace-a",
+                UUID.randomUUID(),
+                null,
+                null,
+                List.of(),
+                Set.of("agent-user"),
+                "hello",
+                null,
+                null,
+                projectContext);
     }
 
     private static final class CompletedModel implements StreamingChatModel {
