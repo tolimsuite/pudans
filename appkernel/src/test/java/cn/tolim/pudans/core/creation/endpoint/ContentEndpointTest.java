@@ -26,6 +26,7 @@ import cn.tolim.pudans.contract.creation.dto.WorkInteractionResult;
 import cn.tolim.pudans.contract.creation.dto.WorkPage;
 import cn.tolim.pudans.contract.creation.dto.WorkPlay;
 import cn.tolim.pudans.contract.creation.dto.WorkPublishRequest;
+import cn.tolim.pudans.contract.creation.dto.WorkRenameRequest;
 import cn.tolim.pudans.contract.creation.dto.WorkReportRequest;
 import cn.tolim.pudans.contract.creation.dto.WorkReportResult;
 import cn.tolim.pudans.core.creation.archive.AssetCatalog;
@@ -123,7 +124,10 @@ class ContentEndpointTest {
                 null,
                 null,
                 null,
-                NOW);
+                NOW,
+                "alice",
+                0L,
+                0L);
         when(works.exploreFeed("image", "latest", "cursor-1", 10))
                 .thenReturn(Mono.just(new ExploreFeed(List.of(item), null, 10, null, NOW)));
 
@@ -143,7 +147,7 @@ class ContentEndpointTest {
                 .jsonPath("$.items[0].assetId")
                 .isEqualTo(assetId.toString())
                 .jsonPath("$.items[0].ownerId")
-                .doesNotExist()
+                .isEqualTo("alice")
                 .jsonPath("$.items[0].workspaceId")
                 .doesNotExist()
                 .jsonPath("$.items[0].prompt")
@@ -211,7 +215,10 @@ class ContentEndpointTest {
                 null,
                 null,
                 null,
-                NOW);
+                NOW,
+                "alice",
+                0L,
+                0L);
         when(identity.resolve(any())).thenReturn(Mono.just(ALICE));
         when(works.ownedFeed(ALICE, "audio", "latest", "cursor-1", 10))
                 .thenReturn(Mono.just(new ExploreFeed(List.of(item), null, 10, null, NOW)));
@@ -235,7 +242,7 @@ class ContentEndpointTest {
                 .jsonPath("$.items[0].workId")
                 .isEqualTo(workId.toString())
                 .jsonPath("$.items[0].ownerId")
-                .doesNotExist()
+                .isEqualTo("alice")
                 .jsonPath("$.items[0].workspaceId")
                 .doesNotExist()
                 .jsonPath("$.items[0].prompt")
@@ -531,6 +538,32 @@ class ContentEndpointTest {
                 eq("Work"),
                 eq(work.id().toString()),
                 anyMap());
+    }
+
+    @Test
+    void renamesOwnWork() {
+        var work = work(UUID.randomUUID());
+        when(identity.resolve(any())).thenReturn(Mono.just(ALICE));
+        when(works.renameOwned(ALICE, work.id(), "新标题")).thenReturn(Mono.just(work));
+
+        client.put()
+                .uri("/works/{id}/-/title", work.id())
+                .bodyValue(new WorkRenameRequest("新标题"))
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .jsonPath("$.id")
+                .isEqualTo(work.id().toString());
+    }
+
+    @Test
+    void deletesOwnWork() {
+        var work = work(UUID.randomUUID());
+        when(identity.resolve(any())).thenReturn(Mono.just(ALICE));
+        when(works.deleteOwned(ALICE, work.id())).thenReturn(Mono.empty());
+
+        client.delete().uri("/works/{id}/-/self", work.id()).exchange().expectStatus().isNoContent();
     }
 
     @Test

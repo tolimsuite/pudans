@@ -154,6 +154,7 @@ public class AssetRepository {
                 w.id AS work_id, w.title AS work_title,
                 w.status AS work_status, w.visibility AS work_visibility,
                 w.published_at AS work_published_at, w.unpublished_at AS work_unpublished_at,
+                w.view_count AS work_view_count, w.like_count AS work_like_count,
                 cover.storage_file_id AS thumbnail_storage_file_id
             FROM assets a
             LEFT JOIN generation_tasks t
@@ -182,7 +183,8 @@ public class AssetRepository {
                     LEFT JOIN LATERAL (
                         SELECT candidate.id, candidate.title, candidate.cover_asset_id,
                                candidate.status, candidate.visibility,
-                               candidate.published_at, candidate.unpublished_at
+                               candidate.published_at, candidate.unpublished_at,
+                               candidate.view_count, candidate.like_count
                         FROM works candidate
                         WHERE (candidate.primary_asset_id = a.id
                             OR candidate.cover_asset_id = a.id)
@@ -235,7 +237,8 @@ public class AssetRepository {
                     LEFT JOIN LATERAL (
                         SELECT candidate.id, candidate.title, candidate.cover_asset_id,
                                candidate.status, candidate.visibility,
-                               candidate.published_at, candidate.unpublished_at
+                               candidate.published_at, candidate.unpublished_at,
+                               candidate.view_count, candidate.like_count
                         FROM works candidate
                         WHERE (candidate.primary_asset_id = a.id
                             OR candidate.cover_asset_id = a.id)
@@ -314,6 +317,8 @@ public class AssetRepository {
             String workVisibility,
             Instant workPublishedAt,
             Instant workUnpublishedAt,
+            Long workViewCount,
+            Long workLikeCount,
             String thumbnailStorageFileId,
             String prompt,
             Map<String, Object> settings,
@@ -646,6 +651,8 @@ public class AssetRepository {
                 row.get("work_visibility", String.class),
                 CreationRows.instant(row, "work_published_at"),
                 CreationRows.instant(row, "work_unpublished_at"),
+                CreationRows.longValue(row, "work_view_count"),
+                CreationRows.longValue(row, "work_like_count"),
                 row.get("thumbnail_storage_file_id", String.class),
                 row.get("prompt", String.class),
                 CreationRows.objectMap(row.get("settings_json", String.class)),

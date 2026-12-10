@@ -18,7 +18,6 @@ import cn.tolim.pudans.contract.creation.Work;
 import cn.tolim.pudans.contract.user.User;
 import cn.tolim.pudans.contract.creation.dto.ExploreItem;
 import cn.tolim.pudans.contract.creation.dto.WorkReportRequest;
-import cn.tolim.pudans.contract.creation.dto.WorkRemixRequest;
 import cn.tolim.pudans.contract.creation.dto.WorkPublishRequest;
 import cn.tolim.pudans.core.creation.archive.Assets;
 import cn.tolim.pudans.core.creation.task.GenerationTasks;
@@ -192,6 +191,8 @@ class WorksTest {
                 CreationValues.VISIBILITY_PUBLIC,
                 NOW.minusSeconds(60),
                 null,
+                0L,
+                0L,
                 "thumb-remix",
                 NOW,
                 "task prompt",
@@ -220,6 +221,47 @@ class WorksTest {
     }
 
     @Test
+    void exploreFeedExposesWorkCounters() {
+        var assetId = UUID.randomUUID();
+        var workId = UUID.randomUUID();
+        var row = exploreRow(
+                assetId,
+                "alice",
+                ALICE.workspaceId(),
+                "video",
+                "generated asset",
+                "succeeded",
+                "file-counters",
+                workId,
+                "published work",
+                CreationValues.CONTENT_STATUS_PUBLISHED,
+                CreationValues.VISIBILITY_PUBLIC,
+                NOW.minusSeconds(60),
+                null,
+                12L,
+                3L,
+                null,
+                NOW,
+                "task prompt",
+                Map.of(),
+                null,
+                null);
+        when(assets.explore(isNull(), isNull(), eq(21))).thenReturn(Mono.just(List.of(row)));
+        when(accounts.getUser("alice")).thenReturn(Mono.just(user("Alice")));
+        when(storageTransfer.downloadUrl("file-counters", null))
+                .thenReturn(Mono.just(downloadUrl("https://storage.example/file-counters")));
+
+        StepVerifier.create(service.exploreFeed(null, null, null, null))
+                .assertNext(feed -> {
+                    var item = feed.items().getFirst();
+                    assertThat(item.ownerId()).isEqualTo("alice");
+                    assertThat(item.viewCount()).isEqualTo(12L);
+                    assertThat(item.likeCount()).isEqualTo(3L);
+                })
+                .verifyComplete();
+    }
+
+    @Test
     void exploreFeedParsesNumericStringDurationFromTaskSettings() {
         var assetId = UUID.randomUUID();
         var workId = UUID.randomUUID();
@@ -237,6 +279,8 @@ class WorksTest {
                 CreationValues.VISIBILITY_PUBLIC,
                 NOW.minusSeconds(60),
                 null,
+                0L,
+                0L,
                 null,
                 NOW,
                 "task prompt",
@@ -271,6 +315,8 @@ class WorksTest {
                 CreationValues.VISIBILITY_PUBLIC,
                 NOW.minusSeconds(30),
                 null,
+                0L,
+                0L,
                 null,
                 NOW,
                 "   ",
@@ -1110,8 +1156,11 @@ class WorksTest {
                         "model",
                         "aspectRatio",
                         "resolution",
-                        "createdAt")
-                .doesNotContain("ownerId", "workspaceId", "settings", "metadata", "storageFileId");
+                        "createdAt",
+                        "ownerId",
+                        "viewCount",
+                        "likeCount")
+                .doesNotContain("workspaceId", "settings", "metadata", "storageFileId");
     }
 
     @Test
@@ -1626,7 +1675,7 @@ class WorksTest {
                 .verifyComplete();
 
         verify(interactions, never()).addLike(any(), any(), any(), any());
-        verify(interactions, never()).removeLike(any(), any(), any(), any());
+        verify(interactions, never()).removeLike(any(), any(), any());
     }
 
     @Test
@@ -1654,7 +1703,7 @@ class WorksTest {
                 workId, "bob", "workspace-b", "published", "public", NOW, 0, 2)));
         when(interactions.exists(workId, "alice", CreationValues.INTERACTION_FAVORITE))
                 .thenReturn(Mono.just(true));
-        when(interactions.removeFavorite(eq(workId), eq("alice"), eq("workspace-a"), eq(NOW)))
+        when(interactions.removeFavorite(eq(workId), eq("alice"), eq(NOW)))
                 .thenReturn(Mono.just(new InteractionRepository.InteractionCount(false, 1)));
 
         StepVerifier.create(service.favorite(ALICE, workId, null))
@@ -1793,40 +1842,6 @@ class WorksTest {
                     assertThat(result.status()).isEqualTo("recorded");
                     assertThat(result.recordedAt()).isEqualTo(NOW);
                 })
-                .verifyComplete();
-    }
-
-    @Test
-    void remixCreatesAPrivateDraftAndIncrementsTheSourceChain() {
-        var sourceId = UUID.randomUUID();
-        var source = work(sourceId, "bob", "workspace-b", "published", "public", NOW, 0, 5);
-        when(works.findById(sourceId)).thenReturn(Mono.just(source));
-        when(works.insert(any())).thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
-        when(interactions.incrementRemix(sourceId)).thenReturn(Mono.just(1L));
-
-        StepVerifier.create(service.remix(ALICE, sourceId, new WorkRemixRequest(null, null)))
-                .assertNext(result -> {
-                    assertThat(result.work().ownerId()).isEqualTo("alice");
-                    assertThat(result.work().workspaceId()).isEqualTo("workspace-a");
-                    assertThat(result.work().remixedFromWorkId()).isEqualTo(sourceId);
-                    assertThat(result.work().status()).isEqualTo(CreationValues.CONTENT_STATUS_DRAFT);
-                    assertThat(result.work().visibility()).isEqualTo(CreationValues.VISIBILITY_PRIVATE);
-                    assertThat(result.sourceRemixCount()).isEqualTo(1);
-                })
-                .verifyComplete();
-    }
-
-    @Test
-    void remixTruncatesAnExplicitTitleToTheStoredMaximum() {
-        var sourceId = UUID.randomUUID();
-        when(works.findById(sourceId)).thenReturn(Mono.just(
-                work(sourceId, "bob", "workspace-b", "published", "public", NOW, 0, 0)));
-        when(works.insert(any())).thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
-        when(interactions.incrementRemix(sourceId)).thenReturn(Mono.just(1L));
-        var title = "x".repeat(600);
-
-        StepVerifier.create(service.remix(ALICE, sourceId, new WorkRemixRequest(title, null)))
-                .assertNext(result -> assertThat(result.work().title()).hasSize(512))
                 .verifyComplete();
     }
 
@@ -2242,6 +2257,8 @@ class WorksTest {
                 workVisibility,
                 workPublishedAt,
                 workUnpublishedAt,
+                0L,
+                0L,
                 thumbnailStorageFileId,
                 createdAt,
                 null,
@@ -2264,6 +2281,8 @@ class WorksTest {
             String workVisibility,
             Instant workPublishedAt,
             Instant workUnpublishedAt,
+            long workViewCount,
+            long workLikeCount,
             String thumbnailStorageFileId,
             Instant createdAt,
             String prompt,
@@ -2288,6 +2307,8 @@ class WorksTest {
                 workVisibility,
                 workPublishedAt,
                 workUnpublishedAt,
+                workViewCount,
+                workLikeCount,
                 thumbnailStorageFileId,
                 prompt,
                 settings,

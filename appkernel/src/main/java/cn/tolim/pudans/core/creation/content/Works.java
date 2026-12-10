@@ -12,8 +12,6 @@ import cn.tolim.pudans.contract.creation.dto.WorkPage;
 import cn.tolim.pudans.contract.creation.dto.WorkPlay;
 import cn.tolim.pudans.contract.creation.dto.WorkPublishRequest;
 import cn.tolim.pudans.contract.creation.dto.WorkRelated;
-import cn.tolim.pudans.contract.creation.dto.WorkRemixRequest;
-import cn.tolim.pudans.contract.creation.dto.WorkRemixResult;
 import cn.tolim.pudans.contract.creation.dto.WorkReportRequest;
 import cn.tolim.pudans.contract.creation.dto.WorkReportResult;
 import cn.tolim.pudans.contract.creation.dto.WorkShareResult;
@@ -347,48 +345,6 @@ public class Works {
                 .map(reportId -> new WorkReportResult(reportId, "recorded", recordedAt));
     }
 
-    // 再创作复制源作品的媒体引用，但重置为当前用户私有草稿。
-    public Mono<WorkRemixResult> remix(
-            RequestIdentity identity, UUID workId, WorkRemixRequest request) {
-        return requireVisible(identity, workId).flatMap(source -> {
-            var now = now();
-            var title = request != null && StringUtils.hasText(request.title())
-                    ? truncate(request.title().trim())
-                    : truncate(source.title() + " · Remix");
-            var description = request == null || request.description() == null
-                    ? source.description()
-                    : request.description();
-            var remix = new Work(
-                    UUID.randomUUID(),
-                    identity.ownerId(),
-                    identity.workspaceId(),
-                    title,
-                    description,
-                    source.categoryKey(),
-                    source.coverAssetId(),
-                    source.primaryAssetId(),
-                    source.templateId(),
-                    source.activityId(),
-                    source.id(),
-                    source.tags(),
-                    source.metadata(),
-                    CreationValues.CONTENT_STATUS_DRAFT,
-                    CreationValues.VISIBILITY_PRIVATE,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    null,
-                    now,
-                    now);
-            return works.insert(remix).flatMap(created -> interactions
-                    .incrementRemix(source.id())
-                    .switchIfEmpty(Mono.just(source.remixCount() + 1))
-                    .map(count -> new WorkRemixResult(created, count)));
-        });
-    }
-
     // 从成功生成结果直接发布为公开作品，重复请求按主资产幂等。
     public Mono<Work> selfPublish(RequestIdentity identity, WorkPublishRequest request) {
         if (request == null) {
@@ -564,6 +520,31 @@ public class Works {
         return findById(workId).flatMap(this::unpublishPublished);
     }
 
+    // 自助重命名只允许作者本人操作，标题不能为空。
+    public Mono<Work> renameOwned(RequestIdentity identity, UUID workId, String requestedTitle) {
+        var title = requestedTitle == null ? null : requestedTitle.trim();
+        if (!StringUtils.hasText(title)) {
+            return Mono.error(new ApiException(
+                    HttpStatus.BAD_REQUEST, "work-title-required", "作品标题不能为空。"));
+        }
+        return works
+                .findById(workId)
+                .filter(work -> isOwned(work, identity))
+                .switchIfEmpty(Mono.error(notFound()))
+                .flatMap(work -> works
+                        .updateTitle(workId, truncate(title), now())
+                        .switchIfEmpty(Mono.error(notFound())));
+    }
+
+    // 自助删除只允许作者本人操作，沿用软删保留互动与统计。
+    public Mono<Void> deleteOwned(RequestIdentity identity, UUID workId) {
+        return works
+                .findById(workId)
+                .filter(work -> isOwned(work, identity))
+                .switchIfEmpty(Mono.error(notFound()))
+                .flatMap(work -> softDelete(workId));
+    }
+
     // 自助下架只允许操作本人空间内的已发布作品。
     public Mono<Work> unpublishOwned(RequestIdentity identity, UUID workId) {
         return works
@@ -694,7 +675,14 @@ public class Works {
                         model,
                         aspectRatio,
                         resolution,
-                        row.createdAt()));
+                        row.createdAt(),
+                        row.ownerId(),
+                        exposeWork ? zeroIfNull(row.workViewCount()) : 0L,
+                        exposeWork ? zeroIfNull(row.workLikeCount()) : 0L));
+    }
+
+    private static long zeroIfNull(Long value) {
+        return value == null ? 0L : value;
     }
 
     // 单个文件签名失败不影响整页，降级为空地址。
@@ -862,11 +850,9 @@ public class Works {
     private Mono<InteractionRepository.InteractionCount> remove(
             UUID workId, RequestIdentity identity, String interaction) {
         if (CreationValues.INTERACTION_LIKE.equals(interaction)) {
-            return interactions.removeLike(
-                    workId, identity.ownerId(), identity.workspaceId(), now());
+            return interactions.removeLike(workId, identity.ownerId(), now());
         }
-        return interactions.removeFavorite(
-                workId, identity.ownerId(), identity.workspaceId(), now());
+        return interactions.removeFavorite(workId, identity.ownerId(), now());
     }
 
     private static ApiException notFound() {
