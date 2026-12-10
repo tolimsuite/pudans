@@ -13265,6 +13265,27 @@
         ]
       }
     },
+    "/apis/api.pudans.tolim.cn/v1alpha1/works/{name}/-/unpublish": {
+      "post": {
+        "description": "Unpublish a published work owned by the current identity.",
+        "operationId": "unpublishOwnWork",
+        "responses": {
+          "default": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/Work"
+                }
+              }
+            },
+            "description": "default response"
+          }
+        },
+        "tags": [
+          "CreationContentV1alpha1"
+        ]
+      }
+    },
     "/apis/api.pudans.tolim.cn/v1alpha1/works/{name}/-/favorite": {
       "post": {
         "description": "Set or toggle an idempotent work favorite.",

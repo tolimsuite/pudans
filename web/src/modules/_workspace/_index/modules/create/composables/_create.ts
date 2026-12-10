@@ -12,6 +12,8 @@ export const CREATE_CATEGORY_QUERY_KEY = ["index", "creation", "categories"] as 
 
 export const CREATE_PUBLIC_WORKS_QUERY_KEY = ["index", "creation", "public-works"] as const;
 
+export const CREATE_MY_PUBLISHED_WORKS_QUERY_KEY = ["index", "creation", "my-published-works"] as const;
+
 export const CREATE_RESULT_ASSETS_QUERY_KEY = ["index", "assets", "creation-results"] as const;
 
 export const CREATE_MEDIA_FILTERS = [

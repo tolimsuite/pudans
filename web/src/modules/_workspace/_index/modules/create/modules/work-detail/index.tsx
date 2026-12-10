@@ -10,6 +10,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
     AiImageIcon,
     ChevronLeftIcon,
+    CloseCircleIcon,
     DownloadIcon,
     ErrorCircleIcon,
     FlagIcon,
@@ -20,6 +21,7 @@ import {
 } from "tdesign-icons-react";
 import { Loading, Tag } from "tdesign-react";
 
+import { confirmGlobalDialog } from "@/components/ui";
 import { shareLink } from "@/composables/share";
 import { useCopyToClipboard } from "@/hooks/ui/use-copy-to-clipboard";
 import { useMessagePrompt } from "@/hooks/ui/use-message-prompt";
@@ -41,9 +43,11 @@ import {
     setWorkFavorite,
     setWorkLike,
     shareWork,
+    unpublishWork,
 } from "@/modules/_workspace/_index/composables/_work";
 import { ExploreKindIcon } from "@/modules/_workspace/_index/modules/explore/components/explore-kind-icon";
 import {
+    EXPLORE_FEED_QUERY_KEY,
     type ExploreItem,
     exploreKindLabel,
     exploreStatusLabel,
@@ -56,6 +60,7 @@ import {
 } from "@/modules/_workspace/_index/modules/explore/modules/explore-player/composables/_explore-player";
 import { INDEX_PAGE_KEYS, indexPageHref, indexWorkHref } from "@/routes/(_workspace)/(_index)/paths";
 
+import { CREATE_PUBLIC_WORKS_QUERY_KEY, CREATE_RESULT_ASSETS_QUERY_KEY } from "../../composables/_create";
 import { ReportWorkDialog } from "./components/report-work-dialog";
 import { hasAiGenerationEvidence, resolveWorkPrompt, workVisibilityLabel } from "./composables/_work-detail";
 import styles from "./styles/work-detail-view.module.css";
@@ -216,6 +221,19 @@ export function WorkDetailView({ name }: WorkDetailViewProps) {
             prompt.success("已关注创作者。");
         },
     });
+    const unpublishMutation = useMutation({
+        mutationFn: () => unpublishWork(name),
+        onError: (error) => prompt.error({ content: consoleErrorMessage(error, "下架失败，请稍后重试。") }),
+        onSuccess: (updatedWork) => {
+            queryClient.setQueryData<WorkDetail>(WORK_VIEW_QUERY_KEY(name), (current) =>
+                current ? { ...current, work: updatedWork } : current,
+            );
+            prompt.success("作品已下架。");
+            void queryClient.invalidateQueries({ queryKey: CREATE_PUBLIC_WORKS_QUERY_KEY });
+            void queryClient.invalidateQueries({ queryKey: CREATE_RESULT_ASSETS_QUERY_KEY });
+            void queryClient.invalidateQueries({ queryKey: EXPLORE_FEED_QUERY_KEY });
+        },
+    });
 
     const liked = detail?.liked ?? false;
     const likeCount = detail?.likeCount ?? work?.likeCount ?? 0;
@@ -302,6 +320,15 @@ export function WorkDetailView({ name }: WorkDetailViewProps) {
             prompt.error({ content: consoleErrorMessage(error, "做同款失败，请稍后重试。") });
         }
     };
+    const requestUnpublish = () => {
+        confirmGlobalDialog({
+            title: "下架作品",
+            content: "下架后作品会从探索页移除，生成结果和作品记录仍会保留，可再次发布。",
+            confirmText: "下架",
+            danger: true,
+            onConfirm: () => unpublishMutation.mutate(),
+        });
+    };
 
     if (viewQuery.isPending) {
         return (
@@ -376,17 +403,31 @@ export function WorkDetailView({ name }: WorkDetailViewProps) {
                         <span className={styles.topBarKicker}>作品</span>
                         <span className={styles.topBarName}>{title}</span>
                     </span>
-                    {downloadUrl ? (
-                        <a
-                            aria-label="下载作品文件"
-                            className={`${styles.reactionButton} ${styles.reactionLink}`}
-                            download={title}
-                            href={downloadUrl}
-                        >
-                            <DownloadIcon size={17} />
-                            <span className={styles.downloadText}>下载</span>
-                        </a>
-                    ) : null}
+                    <div className={styles.topBarActions}>
+                        {ownWork && work.status === "published" ? (
+                            <button
+                                aria-label="下架作品"
+                                className={styles.reactionButton}
+                                disabled={unpublishMutation.isPending}
+                                onClick={requestUnpublish}
+                                type="button"
+                            >
+                                <CloseCircleIcon size={17} />
+                                <span>{unpublishMutation.isPending ? "下架中…" : "下架"}</span>
+                            </button>
+                        ) : null}
+                        {downloadUrl ? (
+                            <a
+                                aria-label="下载作品文件"
+                                className={`${styles.reactionButton} ${styles.reactionLink}`}
+                                download={title}
+                                href={downloadUrl}
+                            >
+                                <DownloadIcon size={17} />
+                                <span className={styles.downloadText}>下载</span>
+                            </a>
+                        ) : null}
+                    </div>
                 </header>
 
                 <div className={styles.layout}>

@@ -511,6 +511,29 @@ class ContentEndpointTest {
     }
 
     @Test
+    void unpublishesOwnWorkAndRecordsAnAudit() {
+        var work = work(UUID.randomUUID());
+        when(identity.resolve(any())).thenReturn(Mono.just(ALICE));
+        when(works.unpublishOwned(ALICE, work.id())).thenReturn(Mono.just(work));
+
+        client.post()
+                .uri("/works/{id}/-/unpublish", work.id())
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .jsonPath("$.id")
+                .isEqualTo(work.id().toString());
+
+        verify(audits).record(
+                any(),
+                eq("UNPUBLISH_OWN_WORK"),
+                eq("Work"),
+                eq(work.id().toString()),
+                anyMap());
+    }
+
+    @Test
     void publishesATemplateForAdministrativeReview() {
         var template = template(UUID.randomUUID());
         when(templates.publish(template.id())).thenReturn(Mono.just(template));

@@ -152,6 +152,11 @@ public class ContentEndpoint implements CustomEndpoint {
                                 .responseCode("201")
                                 .description("Published work")
                                 .implementation(Work.class)))
+                .POST("/works/{name}/-/unpublish", this::unpublishOwnWork, builder -> builder
+                        .operationId("unpublishOwnWork")
+                        .description("Unpublish a published work owned by the current identity.")
+                        .tag(TAG)
+                        .response(responseBuilder().implementation(Work.class)))
                 .GET("/works/{name}/view", this::viewWork, builder -> builder.operationId("viewWork")
                         .description("View a public published work or a work owned by the current identity.")
                         .tag(TAG)
@@ -481,6 +486,16 @@ public class ContentEndpoint implements CustomEndpoint {
                                                 work.categoryKey()))
                                 .thenReturn(work))))
                 .flatMap(work -> ServerResponse.status(HttpStatus.CREATED).bodyValue(work));
+    }
+
+    // 个人作品下架只按当前身份校验归属。
+    private Mono<ServerResponse> unpublishOwnWork(ServerRequest request) {
+        var workId = uuidPath(request, "work-not-found", "作品不存在。");
+        return identity.resolve(request).flatMap(owner -> auditedReview(
+                request,
+                works.unpublishOwned(owner, workId),
+                "UNPUBLISH_OWN_WORK",
+                "Work"));
     }
 
     // 下架保留审核状态，等待再次上架。

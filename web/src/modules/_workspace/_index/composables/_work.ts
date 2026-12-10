@@ -46,6 +46,14 @@ export type WorkDetail = {
     creatorFollowed: boolean;
 };
 
+export type WorkPage = {
+    emptyState?: string | null;
+    generatedAt?: string | null;
+    items?: WorkRecord[];
+    limit?: number;
+    nextCursor?: string | null;
+};
+
 export type WorkPlay = {
     workId: string;
     storageFileId: string;
@@ -90,6 +98,14 @@ export async function getWorkView(name: string): Promise<WorkDetail> {
     return response.data;
 }
 
+export async function listMyPublishedWorks(limit = 100): Promise<WorkPage> {
+    const response = await axiosInstance.get<WorkPage>(`${API_ROOT}/works/-/mine`, {
+        params: { limit },
+    });
+
+    return response.data;
+}
+
 export async function getWorkPlay(name: string): Promise<WorkPlay> {
     const response = await axiosInstance.get<WorkPlay>(`${API_ROOT}/works/${encodeURIComponent(name)}/play`);
 
@@ -113,6 +129,16 @@ export async function setWorkFavorite(name: string, active: boolean): Promise<Wo
 export async function shareWork(name: string): Promise<WorkShareResult> {
     const response = await axiosInstance.post<WorkShareResult>(
         `${API_ROOT}/works/${encodeURIComponent(name)}/-/share`,
+        undefined,
+        { headers: csrfHeaders() },
+    );
+
+    return response.data;
+}
+
+export async function unpublishWork(name: string): Promise<WorkRecord> {
+    const response = await axiosInstance.post<WorkRecord>(
+        `${API_ROOT}/works/${encodeURIComponent(name)}/-/unpublish`,
         undefined,
         { headers: csrfHeaders() },
     );

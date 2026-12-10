@@ -1559,6 +1559,58 @@ class WorksTest {
     }
 
     @Test
+    void unpublishOwnedAllowsTheOwnerToRemoveAPublishedWork() {
+        var workId = UUID.randomUUID();
+        var published = work(workId, "alice", "workspace-a", "published", "public", NOW, 0, 0);
+        var approved = work(workId, "alice", "workspace-a", "approved", "private", null, 0, 0);
+        when(works.findById(workId)).thenReturn(Mono.just(published));
+        when(works.updateStatus(
+                        workId,
+                        CreationValues.CONTENT_STATUS_APPROVED,
+                        CreationValues.VISIBILITY_PRIVATE,
+                        null,
+                        NOW))
+                .thenReturn(Mono.just(approved));
+
+        StepVerifier.create(service.unpublishOwned(ALICE, workId))
+                .assertNext(result -> {
+                    assertThat(result.status()).isEqualTo(CreationValues.CONTENT_STATUS_APPROVED);
+                    assertThat(result.visibility()).isEqualTo(CreationValues.VISIBILITY_PRIVATE);
+                })
+                .verifyComplete();
+    }
+
+    @Test
+    void unpublishOwnedHidesAnotherUsersPublishedWork() {
+        var workId = UUID.randomUUID();
+        when(works.findById(workId)).thenReturn(Mono.just(work(
+                workId, "bob", "workspace-b", "published", "public", NOW, 0, 0)));
+
+        StepVerifier.create(service.unpublishOwned(ALICE, workId))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(404);
+                            assertThat(api.getCode()).isEqualTo("work-not-found");
+                        }))
+                .verify();
+    }
+
+    @Test
+    void unpublishOwnedRejectsAnOwnedWorkThatIsNotPublished() {
+        var workId = UUID.randomUUID();
+        when(works.findById(workId)).thenReturn(Mono.just(work(
+                workId, "alice", "workspace-a", "draft", "private", null, 0, 0)));
+
+        StepVerifier.create(service.unpublishOwned(ALICE, workId))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(409);
+                            assertThat(api.getCode()).isEqualTo("work-not-published");
+                        }))
+                .verify();
+    }
+
+    @Test
     void explicitLikeIsIdempotentWhenTheInteractionAlreadyExists() {
         var workId = UUID.randomUUID();
         when(works.findById(workId)).thenReturn(Mono.just(work(

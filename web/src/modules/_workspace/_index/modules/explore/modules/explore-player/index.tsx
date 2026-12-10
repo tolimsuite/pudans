@@ -18,6 +18,7 @@ import {
 } from "tdesign-icons-react";
 import { Loading, Tag } from "tdesign-react";
 
+import { confirmGlobalDialog } from "@/components/ui";
 import { useMessagePrompt } from "@/hooks/ui/use-message-prompt";
 import { consoleErrorMessage } from "@/modules/_workspace/_console/composables/_errors";
 import { formatCount, formatDateTime } from "@/modules/_workspace/_console/composables/_format";
@@ -25,6 +26,7 @@ import { useConsoleSession } from "@/modules/_workspace/_console/composables/_se
 import { UserAvatar } from "@/modules/_workspace/_console/modules/identity/users/components/user-avatar";
 import {
     DOWNLOAD_URL_STALE_TIME,
+    type WorkDetail,
     type WorkRecord,
     followCreator,
     getRelatedWorks,
@@ -36,11 +38,18 @@ import {
     setWorkFavorite,
     setWorkLike,
     shareWork,
+    unpublishWork,
 } from "@/modules/_workspace/_index/composables/_work";
 import { INDEX_PAGE_KEYS, indexExploreWorkHref, indexPageHref } from "@/routes/(_workspace)/(_index)/paths";
 
 import { ExploreKindIcon } from "../../components/explore-kind-icon";
-import { type ExploreItem, exploreKindLabel, exploreStatusLabel, exploreStatusTheme } from "../../composables/_explore";
+import {
+    EXPLORE_FEED_QUERY_KEY,
+    type ExploreItem,
+    exploreKindLabel,
+    exploreStatusLabel,
+    exploreStatusTheme,
+} from "../../composables/_explore";
 import {
     collectCachedExploreItems,
     findCachedExploreItem,
@@ -156,6 +165,17 @@ export function ExplorePlayerView({ name }: ExplorePlayerViewProps) {
             prompt.success("已关注创作者。");
         },
     });
+    const unpublishMutation = useMutation({
+        mutationFn: () => unpublishWork(name),
+        onError: (error) => prompt.error({ content: consoleErrorMessage(error, "下架失败，请稍后重试。") }),
+        onSuccess: (updatedWork) => {
+            queryClient.setQueryData<WorkDetail>(["index", "explore", "work-view", name], (current) =>
+                current ? { ...current, work: updatedWork } : current,
+            );
+            prompt.success("作品已下架。");
+            void queryClient.invalidateQueries({ queryKey: EXPLORE_FEED_QUERY_KEY });
+        },
+    });
 
     const liked = likeState?.name === name ? likeState.active : (detail?.liked ?? false);
     const likeCount = likeState?.name === name ? likeState.count : (detail?.likeCount ?? 0);
@@ -202,6 +222,15 @@ export function ExplorePlayerView({ name }: ExplorePlayerViewProps) {
         } catch (error) {
             prompt.error({ content: consoleErrorMessage(error, "做同款失败，请稍后重试。") });
         }
+    };
+    const requestUnpublish = () => {
+        confirmGlobalDialog({
+            title: "下架作品",
+            content: "下架后作品会从探索页移除，生成结果和作品记录仍会保留，可再次发布。",
+            confirmText: "下架",
+            danger: true,
+            onConfirm: () => unpublishMutation.mutate(),
+        });
     };
 
     if (viewQuery.isPending) {
@@ -277,6 +306,17 @@ export function ExplorePlayerView({ name }: ExplorePlayerViewProps) {
                     <span className={styles.topBarName}>{title}</span>
                 </span>
                 <div className={styles.topBarActions}>
+                    {ownWork && work.status === "published" ? (
+                        <button
+                            aria-label="下架作品"
+                            className={styles.followButton}
+                            disabled={unpublishMutation.isPending}
+                            onClick={requestUnpublish}
+                            type="button"
+                        >
+                            {unpublishMutation.isPending ? "下架中…" : "下架"}
+                        </button>
+                    ) : null}
                     {downloadUrl ? (
                         <a
                             aria-label="下载作品文件"
