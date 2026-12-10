@@ -40,7 +40,7 @@ type AiToolCatalogInput = {
     creationCatalog: AiCreationCatalog | undefined;
 };
 
-const TEXT_MODEL_PROVIDERS = new Set(["deepseek", "minimax"]);
+const TEXT_MODEL_PROVIDERS = new Set(["deepseek", "minimax", "tokenhub"]);
 
 // 工具入口固定为五个，模型只从真实目录按操作隔离后填充。
 export function buildAiTools(input: AiToolCatalogInput): AiToolDefinition[] {
@@ -51,7 +51,7 @@ export function buildAiTools(input: AiToolCatalogInput): AiToolDefinition[] {
     return [
         {
             capabilityKey: "chat",
-            description: "调用工作区内的 DeepSeek 或 MiniMax 模型生成文本，结果保存到新建会话。",
+            description: "调用工作区内的 DeepSeek、MiniMax 或 TokenHub 模型生成文本，结果保存到新建会话。",
             enabled: capabilityEnabled(input.capabilities, "chat"),
             key: "generate_text",
             label: "文本生成",
@@ -105,7 +105,7 @@ export function buildAiTools(input: AiToolCatalogInput): AiToolDefinition[] {
     ];
 }
 
-// 文本工具只保留 DeepSeek 与 MiniMax 渠道模型，避免跨模态混选。
+// 文本工具只保留 DeepSeek、MiniMax 与 TokenHub 渠道模型，避免跨模态混选。
 function textToolModels(catalog: AiChatCatalog | undefined): AiToolModel[] {
     return chatModelChoices(catalog).flatMap((choice) => {
         const provider = choice.provider.trim().toLowerCase();

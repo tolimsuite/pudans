@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import cn.tolim.pudans.core.ai.provider.dashscope.DashScopeProvider;
 import cn.tolim.pudans.core.ai.provider.deepseek.DeepSeekProvider;
 import cn.tolim.pudans.core.ai.provider.minimax.MiniMaxProvider;
+import cn.tolim.pudans.core.ai.provider.tokenhub.TokenHubProvider;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -35,7 +36,8 @@ class AiProvidersTest {
                 List.of(
                         new DeepSeekProvider(http),
                         new MiniMaxProvider(http),
-                        new DashScopeProvider(http)),
+                        new DashScopeProvider(http),
+                        new TokenHubProvider(http)),
                 http);
 
         var models = providers.documentedModels();

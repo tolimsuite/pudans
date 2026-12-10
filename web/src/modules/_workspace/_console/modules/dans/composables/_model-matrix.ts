@@ -41,6 +41,7 @@ const PROVIDER_LABELS: Record<string, string> = {
     dashscope: "DashScope",
     deepseek: "DeepSeek",
     minimax: "MiniMax",
+    tokenhub: "腾讯云 TokenHub",
 };
 
 const MODALITY_LABELS: Record<string, string> = {
@@ -56,7 +57,7 @@ const MODALITY_LABELS: Record<string, string> = {
 
 const TYPE_ORDER = ["chat", "video", "image", "audio", "embedding", "rerank", "3d", "unknown"];
 
-const PROVIDER_ORDER = ["deepseek", "minimax", "dashscope"];
+const PROVIDER_ORDER = ["deepseek", "minimax", "dashscope", "tokenhub"];
 
 export const MODEL_MATRIX_MODALITY_OPTIONS = [
     { label: "全部模态", value: "all" },
