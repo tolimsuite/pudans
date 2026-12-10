@@ -76,11 +76,6 @@ export type WorkShareResult = {
     shareCount: number;
 };
 
-export type WorkRemixResult = {
-    work: WorkRecord;
-    sourceRemixCount: number;
-};
-
 export type CreatorFollowResult = {
     following: boolean;
     followerCount: number;
@@ -146,19 +141,27 @@ export async function unpublishWork(name: string): Promise<WorkRecord> {
     return response.data;
 }
 
-export async function remixWork(name: string): Promise<WorkRemixResult> {
-    const response = await axiosInstance.post<WorkRemixResult>(
-        `${API_ROOT}/works/${encodeURIComponent(name)}/-/remix`,
-        {},
-        {
-            headers: {
-                "Idempotency-Key": crypto.randomUUID(),
-                ...csrfHeaders(),
-            },
-        },
+// 管理端下架走内容审核接口，不校验作者归属。
+export async function takedownWork(name: string): Promise<void> {
+    await axiosInstance.post(`${API_ROOT}/works/${encodeURIComponent(name)}/unpublish`, undefined, {
+        headers: csrfHeaders(),
+    });
+}
+
+export async function renameWork(name: string, title: string): Promise<WorkRecord> {
+    const response = await axiosInstance.put<WorkRecord>(
+        `${API_ROOT}/works/${encodeURIComponent(name)}/-/title`,
+        { title },
+        { headers: csrfHeaders() },
     );
 
     return response.data;
+}
+
+export async function deleteOwnWork(name: string): Promise<void> {
+    await axiosInstance.delete(`${API_ROOT}/works/${encodeURIComponent(name)}/-/self`, {
+        headers: csrfHeaders(),
+    });
 }
 
 export async function followCreator(creatorId: string): Promise<CreatorFollowResult> {

@@ -38,7 +38,6 @@ import {
     getWorkPlay,
     getWorkView,
     isWorkPlayNotReady,
-    remixWork,
     resolveWorkKind,
     setWorkFavorite,
     setWorkLike,
@@ -53,6 +52,7 @@ import {
     exploreStatusLabel,
     exploreStatusTheme,
 } from "@/modules/_workspace/_index/modules/explore/composables/_explore";
+import { useWorkRemix } from "@/modules/_workspace/_index/modules/explore/composables/_remix";
 import {
     collectCachedExploreItems,
     findCachedExploreItem,
@@ -87,6 +87,7 @@ export function WorkDetailView({ name }: WorkDetailViewProps) {
     const router = useRouter();
     const queryClient = useQueryClient();
     const prompt = useMessagePrompt();
+    const remix = useWorkRemix();
     const sessionQuery = useConsoleSession();
     const { copy } = useCopyToClipboard();
     const [reportOpen, setReportOpen] = useState(false);
@@ -208,9 +209,6 @@ export function WorkDetailView({ name }: WorkDetailViewProps) {
             );
         },
     });
-    const remixMutation = useMutation({
-        mutationFn: () => remixWork(name),
-    });
     const followMutation = useMutation({
         mutationFn: (creatorId: string) => followCreator(creatorId),
         onError: (error) => prompt.error({ content: consoleErrorMessage(error, "关注失败，请稍后重试。") }),
@@ -301,24 +299,23 @@ export function WorkDetailView({ name }: WorkDetailViewProps) {
         }
     };
 
-    const handleRemix = async () => {
-        try {
-            const result = await remixMutation.mutateAsync();
-
-            queryClient.setQueryData<WorkDetail>(WORK_VIEW_QUERY_KEY(name), (current) =>
-                current ? { ...current, remixCount: result.sourceRemixCount } : current,
-            );
-            prompt.success(`已创建草稿「${result.work.title?.trim() || "未命名作品"}」。`);
-
-            if (!result.work.id) {
-                prompt.warning("草稿已创建，但未取得作品编号，请从作品中查看。");
-                return;
-            }
-
-            router.push(indexWorkHref(result.work.id));
-        } catch (error) {
-            prompt.error({ content: consoleErrorMessage(error, "做同款失败，请稍后重试。") });
+    const handleRemix = () => {
+        // 做同款只把参数回显到创作页输入框，不再创建草稿作品。
+        if (!promptText || (kind !== "image" && kind !== "video")) {
+            prompt.warning("该作品暂无可复用的生成参数。");
+            return;
         }
+
+        const metadataModelId = work?.metadata?.modelId;
+
+        remix({
+            ...(feedItem ?? {}),
+            assetId: feedItem?.assetId ?? work?.primaryAssetId ?? name,
+            kind,
+            modelId: feedItem?.modelId ?? (typeof metadataModelId === "string" ? metadataModelId : null),
+            prompt: promptText,
+            workId: feedItem?.workId ?? work?.id ?? null,
+        });
     };
     const requestUnpublish = () => {
         confirmGlobalDialog({
@@ -563,8 +560,13 @@ export function WorkDetailView({ name }: WorkDetailViewProps) {
                             <button
                                 aria-label="做同款"
                                 className={styles.reactionButton}
-                                disabled={remixMutation.isPending}
-                                onClick={() => void handleRemix()}
+                                disabled={!promptText || (kind !== "image" && kind !== "video")}
+                                onClick={handleRemix}
+                                title={
+                                    promptText && (kind === "image" || kind === "video")
+                                        ? undefined
+                                        : "该作品暂无可复用的生成参数。"
+                                }
                                 type="button"
                             >
                                 <RefreshIcon size={18} />

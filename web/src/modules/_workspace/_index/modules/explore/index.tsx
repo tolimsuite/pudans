@@ -2,25 +2,18 @@
 
 import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
 
-import { useRouter } from "next/navigation";
-
-import { type InfiniteData, useInfiniteQuery } from "@tanstack/react-query";
+import { type InfiniteData, useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { BrowseGalleryIcon, RefreshIcon, SearchErrorIcon } from "tdesign-icons-react";
 import { Button, Loading } from "tdesign-react";
 
+import { confirmGlobalDialog } from "@/components/ui";
+import { useMessagePrompt } from "@/hooks/ui/use-message-prompt";
+import { useEffectiveUserRole } from "@/hooks/utils/use-effective-user-role";
 import { consoleErrorMessage } from "@/modules/_workspace/_console/composables/_errors";
 import { formatCount } from "@/modules/_workspace/_console/composables/_format";
-import { INDEX_PAGE_KEYS, indexPageHref } from "@/routes/(_workspace)/(_index)/paths";
+import { useConsoleSession } from "@/modules/_workspace/_console/composables/_session";
+import { setWorkLike, takedownWork } from "@/modules/_workspace/_index/composables/_work";
 
-import {
-    AI_CHAT_TOOL_LABELS,
-    type AiChatComposerFeatureParams,
-} from "../../components/ai-chat-composer/chat-input-types";
-import {
-    DEFAULT_DANS_PREFILL_NOTICE,
-    type DansComposerPrefill,
-    saveDansComposerPrefill,
-} from "../../composables/_dans-prefill";
 import { ExploreCard } from "./components/explore-card";
 import { ExploreDetailModal } from "./components/explore-detail-modal";
 import {
@@ -31,6 +24,7 @@ import {
     type ExploreMediaType,
     listExploreFeed,
 } from "./composables/_explore";
+import { useWorkRemix } from "./composables/_remix";
 import styles from "./styles/explore-view.module.css";
 
 const SKELETON_CARDS = 6;
@@ -81,7 +75,6 @@ function ExploreSkeletonGrid() {
 
 export function ExploreView() {
     // 媒体类型进入查询键，每个筛选维度拥有独立分页，切换 Tab 不会串数据。
-    const router = useRouter();
     const [activeMediaType, setActiveMediaType] = useState<ExploreMediaType>("ALL");
     const [selectedItem, setSelectedItem] = useState<ExploreItem | null>(null);
     const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -131,47 +124,47 @@ export function ExploreView() {
 
         window.requestAnimationFrame(() => trigger?.focus());
     }, []);
-    const remixDetail = useCallback(() => {
-        const item = selectedItem;
-        const mediaMode = item?.kind === "video" ? "video" : item?.kind === "image" ? "image" : null;
-        const prompt = item?.prompt?.trim();
-
-        if (!item || !mediaMode || !prompt) {
+    const prompt = useMessagePrompt();
+    const queryClient = useQueryClient();
+    const sessionQuery = useConsoleSession();
+    const remix = useWorkRemix();
+    const { ready, userRole } = useEffectiveUserRole();
+    const isAdmin = ready && userRole === "admin";
+    const [likeStates, setLikeStates] = useState<Record<string, { active: boolean; count: number }>>({});
+    const likeMutation = useMutation({
+        mutationFn: (input: { active: boolean; workId: string }) => setWorkLike(input.workId, input.active),
+        onError: (error) => prompt.error({ content: consoleErrorMessage(error, "点赞失败，请稍后重试。") }),
+        onSuccess: (result, variables) => {
+            setLikeStates((current) => ({
+                ...current,
+                [variables.workId]: { active: result.active, count: result.count },
+            }));
+        },
+    });
+    const takedownMutation = useMutation({
+        mutationFn: (workId: string) => takedownWork(workId),
+        onError: (error) => prompt.error({ content: consoleErrorMessage(error, "下架失败，请稍后重试。") }),
+        onSuccess: () => {
+            prompt.success("作品已下架。");
+            closeDetail();
+            void queryClient.invalidateQueries({ queryKey: EXPLORE_FEED_QUERY_KEY });
+        },
+    });
+    const selectedWorkId = selectedItem?.workId ?? undefined;
+    const requestTakedown = () => {
+        if (!selectedWorkId) {
             return;
         }
 
-        const duration =
-            mediaMode === "video" && item.durationMs && item.durationMs > 0
-                ? Math.max(1, Math.round(item.durationMs / 1000))
-                : undefined;
-        const resolution = item.resolution?.trim();
-        const ratio = item.aspectRatio?.trim();
-        const params: AiChatComposerFeatureParams = {
-            background: "auto",
-            ...(duration ? { duration: String(duration) } : {}),
-            model: item.model?.trim() || undefined,
-            modelId: item.modelId?.trim() || undefined,
-            quantity: 1,
-            ...(ratio && ratio !== "—" ? { ratio } : {}),
-            ...(resolution && resolution !== "—" ? { resolution } : {}),
-        };
-        const prefill: DansComposerPrefill = {
-            capsule: {
-                id: `asset-remix-${mediaMode}`,
-                kind: mediaMode,
-                label: AI_CHAT_TOOL_LABELS[mediaMode],
-            },
-            id: `asset-remix-${item.assetId}`,
-            notice: DEFAULT_DANS_PREFILL_NOTICE,
-            params,
-            prompt,
-        };
-
-        saveDansComposerPrefill(prefill);
-        setSelectedItem(null);
-        triggerRef.current = null;
-        router.push(indexPageHref(INDEX_PAGE_KEYS.dans));
-    }, [router, selectedItem]);
+        confirmGlobalDialog({
+            title: "下架/违规处理",
+            content: "下架后作品会从探索页移除，作品记录与生成结果仍会保留。",
+            confirmText: "下架",
+            danger: true,
+            onConfirm: () => takedownMutation.mutate(selectedWorkId),
+        });
+    };
+    const selectedLike = selectedWorkId ? likeStates[selectedWorkId] : undefined;
 
     return (
         <section aria-labelledby="explore-page-title" className={styles.page}>
@@ -266,14 +259,18 @@ export function ExploreView() {
                                 </div>
                             ) : null}
                             <div aria-live="polite" className={styles.workGrid}>
-                                {items.map((item, index) => (
-                                    <ExploreCard
-                                        item={item}
-                                        key={item.assetId}
-                                        onOpen={openDetail}
-                                        priority={index < 3}
-                                    />
-                                ))}
+                                {items.map((item, index) => {
+                                    const likeState = item.workId ? likeStates[item.workId] : undefined;
+
+                                    return (
+                                        <ExploreCard
+                                            item={likeState ? { ...item, likeCount: likeState.count } : item}
+                                            key={item.assetId}
+                                            onOpen={openDetail}
+                                            priority={index < 3}
+                                        />
+                                    );
+                                })}
                             </div>
                             {feedQuery.hasNextPage ? (
                                 <div className={styles.loadMore}>
@@ -295,7 +292,23 @@ export function ExploreView() {
             </div>
 
             {selectedItem ? (
-                <ExploreDetailModal item={selectedItem} onClose={closeDetail} onRemix={remixDetail} />
+                <ExploreDetailModal
+                    context="explore"
+                    isAdmin={isAdmin}
+                    isOwner={Boolean(selectedItem.ownerId && selectedItem.ownerId === sessionQuery.data?.username)}
+                    item={selectedItem}
+                    liked={selectedLike?.active ?? false}
+                    likeCount={selectedLike?.count}
+                    liking={likeMutation.isPending}
+                    onClose={closeDetail}
+                    onLike={
+                        selectedWorkId
+                            ? () => likeMutation.mutate({ active: !selectedLike?.active, workId: selectedWorkId })
+                            : undefined
+                    }
+                    onRemix={() => remix(selectedItem)}
+                    onTakedown={isAdmin && selectedWorkId ? requestTakedown : undefined}
+                />
             ) : null}
         </section>
     );

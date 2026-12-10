@@ -19,6 +19,7 @@ import {
 import { Loading, Tag } from "tdesign-react";
 
 import { confirmGlobalDialog } from "@/components/ui";
+import { useCopyToClipboard } from "@/hooks/ui/use-copy-to-clipboard";
 import { useMessagePrompt } from "@/hooks/ui/use-message-prompt";
 import { consoleErrorMessage } from "@/modules/_workspace/_console/composables/_errors";
 import { formatCount, formatDateTime } from "@/modules/_workspace/_console/composables/_format";
@@ -33,7 +34,6 @@ import {
     getWorkPlay,
     getWorkView,
     isWorkPlayNotReady,
-    remixWork,
     resolveWorkKind,
     setWorkFavorite,
     setWorkLike,
@@ -50,6 +50,7 @@ import {
     exploreStatusLabel,
     exploreStatusTheme,
 } from "../../composables/_explore";
+import { useWorkRemix } from "../../composables/_remix";
 import {
     collectCachedExploreItems,
     findCachedExploreItem,
@@ -92,11 +93,12 @@ export function ExplorePlayerView({ name }: ExplorePlayerViewProps) {
     const router = useRouter();
     const queryClient = useQueryClient();
     const prompt = useMessagePrompt();
+    const { copy } = useCopyToClipboard();
     const sessionQuery = useConsoleSession();
+    const remix = useWorkRemix();
     const [likeState, setLikeState] = useState<InteractionState>();
     const [favoriteState, setFavoriteState] = useState<InteractionState>();
     const [shareState, setShareState] = useState<CountState>();
-    const [remixState, setRemixState] = useState<CountState>();
     const [followState, setFollowState] = useState<{ name: string; following: boolean }>();
 
     useExploreOverlayBodyLock();
@@ -154,9 +156,6 @@ export function ExplorePlayerView({ name }: ExplorePlayerViewProps) {
     const shareMutation = useMutation({
         mutationFn: () => shareWork(name),
     });
-    const remixMutation = useMutation({
-        mutationFn: () => remixWork(name),
-    });
     const followMutation = useMutation({
         mutationFn: (creatorId: string) => followCreator(creatorId),
         onError: (error) => prompt.error({ content: consoleErrorMessage(error, "关注失败，请稍后重试。") }),
@@ -182,7 +181,7 @@ export function ExplorePlayerView({ name }: ExplorePlayerViewProps) {
     const favorited = favoriteState?.name === name ? favoriteState.active : (detail?.favorited ?? false);
     const favoriteCount = favoriteState?.name === name ? favoriteState.count : (detail?.favoriteCount ?? 0);
     const shareCount = shareState?.name === name ? shareState.count : (detail?.shareCount ?? 0);
-    const remixCount = remixState?.name === name ? remixState.count : (detail?.remixCount ?? 0);
+    const remixCount = detail?.remixCount ?? 0;
     const following = followState?.name === name ? followState.following : (detail?.creatorFollowed ?? false);
     const ownWork = Boolean(sessionQuery.data?.username && work?.ownerId === sessionQuery.data.username);
     const kind = work ? resolveWorkKind(work, feedItem?.kind ?? undefined, playQuery.data?.downloadUrl) : undefined;
@@ -195,9 +194,7 @@ export function ExplorePlayerView({ name }: ExplorePlayerViewProps) {
 
     const handleShare = async () => {
         // 先复制链接再累计次数，复制失败不消耗分享额度。
-        try {
-            await navigator.clipboard.writeText(window.location.href);
-        } catch {
+        if (!(await copy(window.location.href))) {
             prompt.error("复制分享链接失败，请手动复制浏览器地址。");
             return;
         }
@@ -212,16 +209,14 @@ export function ExplorePlayerView({ name }: ExplorePlayerViewProps) {
         }
     };
 
-    const handleRemix = async () => {
-        // 做同款成功会新建草稿，失败保留当前页面状态。
-        try {
-            const result = await remixMutation.mutateAsync();
-
-            setRemixState({ count: result.sourceRemixCount, name });
-            prompt.success(`已创建草稿「${result.work.title?.trim() || "未命名作品"}」。`);
-        } catch (error) {
-            prompt.error({ content: consoleErrorMessage(error, "做同款失败，请稍后重试。") });
+    const handleRemix = () => {
+        // 做同款只把参数回显到创作页输入框，不再创建草稿作品。
+        if (!feedItem) {
+            prompt.warning("该作品暂无可复用的生成参数。");
+            return;
         }
+
+        remix(feedItem);
     };
     const requestUnpublish = () => {
         confirmGlobalDialog({
@@ -451,8 +446,9 @@ export function ExplorePlayerView({ name }: ExplorePlayerViewProps) {
                         <button
                             aria-label="做同款"
                             className={styles.actionButton}
-                            disabled={remixMutation.isPending}
-                            onClick={() => void handleRemix()}
+                            disabled={!feedItem}
+                            onClick={handleRemix}
+                            title={feedItem ? undefined : "该作品暂无可复用的生成参数。"}
                             type="button"
                         >
                             <RefreshIcon size={18} />

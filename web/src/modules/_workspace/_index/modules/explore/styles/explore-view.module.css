@@ -573,55 +573,6 @@
     backdrop-filter: blur(6px);
 }
 
-.cardOverlayActions {
-    position: absolute;
-    z-index: 3;
-    right: 10px;
-    bottom: 10px;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    opacity: 0;
-    pointer-events: none;
-    transform: translateY(4px);
-    transition:
-        opacity 160ms ease,
-        transform 160ms ease;
-}
-
-.workCard:hover .cardOverlayActions,
-.workCard:focus-within .cardOverlayActions {
-    opacity: 1;
-    pointer-events: auto;
-    transform: translateY(0);
-}
-
-.cardOverlayActions :global(.t-button).cardOverlayAction {
-    height: 30px;
-    padding: 0 11px;
-    border: 1px solid rgb(255 255 255 / 26%);
-    border-radius: 999px;
-    color: #fff;
-    background: rgb(12 16 24 / 62%);
-    font-size: 12px;
-    line-height: 28px;
-    backdrop-filter: blur(12px);
-    transition:
-        background-color 160ms ease,
-        border-color 160ms ease;
-}
-
-.cardOverlayActions :global(.t-button).cardOverlayAction:hover {
-    border-color: rgb(255 255 255 / 42%);
-    color: #fff;
-    background: rgb(12 16 24 / 84%);
-}
-
-.cardOverlayActions :global(.t-button).cardOverlayAction:focus-visible {
-    outline: 2px solid #fff;
-    outline-offset: 2px;
-}
-
 .cardBody {
     display: flex;
     min-width: 0;
@@ -765,7 +716,10 @@
     position: relative;
     z-index: 3;
     display: flex;
+    flex-wrap: wrap;
+    align-items: center;
     justify-content: flex-end;
+    gap: 8px;
     padding-top: 2px;
 }
 
@@ -784,14 +738,6 @@
     .coverShimmer {
         animation: none;
         opacity: 0;
-    }
-}
-
-@media (hover: none) {
-    .cardOverlayActions {
-        opacity: 1;
-        pointer-events: auto;
-        transform: none;
     }
 }
 

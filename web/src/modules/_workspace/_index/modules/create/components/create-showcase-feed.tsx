@@ -1,8 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
-
-import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
@@ -17,25 +15,31 @@ import type {
     ComposerMediaMode,
     ComposerModelOption,
 } from "@/modules/_workspace/_index/components/floating-chat-composer/composer-types";
-import { unpublishWork } from "@/modules/_workspace/_index/composables/_work";
+import {
+    type WorkRecord,
+    deleteOwnWork,
+    renameWork,
+    unpublishWork,
+} from "@/modules/_workspace/_index/composables/_work";
 import type { WorkspaceAsset } from "@/modules/_workspace/_index/composables/_workspace-assets";
 import { useWorkspaceAssetUrl } from "@/modules/_workspace/_index/modules/assets/composables/_asset-url";
+import {
+    deleteWorkspaceAsset,
+    renameWorkspaceAsset,
+} from "@/modules/_workspace/_index/modules/assets/composables/_library-data";
 import {
     ExploreCard,
     type ExploreCardStatus,
 } from "@/modules/_workspace/_index/modules/explore/components/explore-card";
 import { ExploreDetailModal } from "@/modules/_workspace/_index/modules/explore/components/explore-detail-modal";
+import { WorkRenameDialog } from "@/modules/_workspace/_index/modules/explore/components/work-rename-dialog";
 import {
     EXPLORE_FEED_QUERY_KEY,
     type ExploreItem,
     exploreItemTitle,
 } from "@/modules/_workspace/_index/modules/explore/composables/_explore";
-import {
-    INDEX_PAGE_KEYS,
-    indexExploreWorkHref,
-    indexGenerationHref,
-    indexPageHref,
-} from "@/routes/(_workspace)/(_index)/paths";
+import { useWorkRemix } from "@/modules/_workspace/_index/modules/explore/composables/_remix";
+import { indexExploreWorkHref, indexGenerationHref } from "@/routes/(_workspace)/(_index)/paths";
 
 import {
     CREATE_MY_PUBLISHED_WORKS_QUERY_KEY,
@@ -79,11 +83,72 @@ type CreateShowcaseFeedProps = {
     mediaType: CreateMediaFilter;
     modelsByMediaMode: ComposerModelsByMediaMode;
     myPublishedWorkIds: ReadonlySet<string>;
+    myPublishedWorks?: readonly WorkRecord[];
     resultAssets?: readonly WorkspaceAsset[];
     tasks?: readonly WorkTask[];
 };
 
 const TASK_TITLE_MAX_LENGTH = 22;
+
+const DISMISSED_TASKS_KEY = "pudans.index.create.dismissed-failed-tasks";
+
+const EMPTY_DISMISSED_TASKS: readonly string[] = [];
+
+const dismissedTaskListeners = new Set<() => void>();
+
+let dismissedTaskSnapshot: readonly string[] | null = null;
+
+// 失败任务只做本地隐藏，任务记录与资产保持原样。
+function readDismissedTasks(): readonly string[] {
+    try {
+        const raw = window.localStorage.getItem(DISMISSED_TASKS_KEY);
+        const parsed: unknown = raw ? JSON.parse(raw) : [];
+
+        return Array.isArray(parsed) ? parsed.filter((value): value is string => typeof value === "string") : [];
+    } catch {
+        return EMPTY_DISMISSED_TASKS;
+    }
+}
+
+function getDismissedTaskSnapshot(): readonly string[] {
+    dismissedTaskSnapshot ??= readDismissedTasks();
+
+    return dismissedTaskSnapshot;
+}
+
+function getServerDismissedTaskSnapshot(): readonly string[] {
+    return EMPTY_DISMISSED_TASKS;
+}
+
+function subscribeDismissedTasks(listener: () => void): () => void {
+    dismissedTaskListeners.add(listener);
+
+    return () => {
+        dismissedTaskListeners.delete(listener);
+    };
+}
+
+function addDismissedTask(taskId: string): void {
+    const current = getDismissedTaskSnapshot();
+
+    if (current.includes(taskId)) {
+        return;
+    }
+
+    dismissedTaskSnapshot = [...current, taskId];
+    try {
+        window.localStorage.setItem(DISMISSED_TASKS_KEY, JSON.stringify(dismissedTaskSnapshot));
+    } catch {
+        // 存储不可用时仅本次会话生效。
+    }
+    dismissedTaskListeners.forEach((listener) => listener());
+}
+
+// 其他标签页写入移除记录后，本页也同步隐藏卡片。
+function refreshDismissedTasks(): void {
+    dismissedTaskSnapshot = readDismissedTasks();
+    dismissedTaskListeners.forEach((listener) => listener());
+}
 
 function mediaKind(task: WorkTask): "audio" | "image" | "video" {
     return task.mediaType === "audio" || task.mediaType === "video" ? task.mediaType : "image";
@@ -157,15 +222,12 @@ function taskModelLabel(task: WorkTask, modelsByMediaMode: ComposerModelsByMedia
 type TaskResultCardProps = {
     asset: WorkspaceAsset;
     item: ExploreItem;
-    onGoAssets: () => void;
     onOpen: (item: ExploreItem, trigger: HTMLButtonElement) => void;
-    onShare: () => void;
     priority: boolean;
-    sharing: boolean;
 };
 
 // 每个结果卡片单独读取签名地址，避免在列表循环中调用 Hook。
-function TaskResultCard({ asset, item, onGoAssets, onOpen, onShare, priority, sharing }: TaskResultCardProps) {
+function TaskResultCard({ asset, item, onOpen, priority }: TaskResultCardProps) {
     const urlQuery = useWorkspaceAssetUrl(asset.storageFileId);
     const playbackUrl = urlQuery.data?.trim() || undefined;
     const resolvedItem: ExploreItem = {
@@ -174,17 +236,7 @@ function TaskResultCard({ asset, item, onGoAssets, onOpen, onShare, priority, sh
         thumbnailUrl: item.kind === "image" ? playbackUrl : undefined,
     };
 
-    return (
-        <ExploreCard
-            item={resolvedItem}
-            onGoAssets={onGoAssets}
-            onOpen={onOpen}
-            onShare={onShare}
-            priority={priority}
-            sharing={sharing}
-            status="completed"
-        />
-    );
+    return <ExploreCard item={resolvedItem} onOpen={onOpen} priority={priority} status="completed" />;
 }
 
 export function CreateShowcaseFeed({
@@ -192,20 +244,50 @@ export function CreateShowcaseFeed({
     mediaType,
     modelsByMediaMode,
     myPublishedWorkIds,
+    myPublishedWorks = [],
     resultAssets = [],
     tasks = [],
 }: CreateShowcaseFeedProps) {
     // 作品与生成任务共用卡片网格，任务只展示真实状态和重试入口
-    const router = useRouter();
     const { copy } = useCopyToClipboard();
     const [selectedDetail, setSelectedDetail] = useState<{ card: WorkCard; item: ExploreItem } | null>(null);
     const [retryPatches, setRetryPatches] = useState<Record<string, RetryPatch>>({});
+    const [renaming, setRenaming] = useState<{ assetId?: string; title: string; workId?: string } | null>(null);
+    const dismissedTaskIds = useSyncExternalStore(
+        subscribeDismissedTasks,
+        getDismissedTaskSnapshot,
+        getServerDismissedTaskSnapshot,
+    );
+    const dismissedTaskIdSet = useMemo(() => new Set(dismissedTaskIds), [dismissedTaskIds]);
+    useEffect(() => {
+        const handleStorage = (event: StorageEvent) => {
+            if (event.key === DISMISSED_TASKS_KEY || event.key === null) {
+                refreshDismissedTasks();
+            }
+        };
+
+        window.addEventListener("storage", handleStorage);
+
+        return () => {
+            window.removeEventListener("storage", handleStorage);
+        };
+    }, []);
     const [sharingKey, setSharingKey] = useState<string | null>(null);
-    const [publishedAssetIds, setPublishedAssetIds] = useState<Set<string>>(new Set());
     const triggerRef = useRef<HTMLButtonElement | null>(null);
     const prompt = useMessagePrompt();
     const sessionQuery = useConsoleSession();
     const queryClient = useQueryClient();
+    const remix = useWorkRemix();
+    // 发布后的作品可能只以结果资产出现在卡片上，按主资产反查才能拿到作品标识。
+    const workIdByAssetId = useMemo(
+        () =>
+            new Map(
+                myPublishedWorks.flatMap((work) =>
+                    work.id && work.primaryAssetId ? [[work.primaryAssetId, work.id] as const] : [],
+                ),
+            ),
+        [myPublishedWorks],
+    );
     const currentAuthorName =
         sessionQuery.data?.username?.trim() || sessionQuery.data?.displayName?.trim() || "当前用户";
     const currentAuthorAvatar = sessionQuery.data?.avatar?.trim() || undefined;
@@ -235,10 +317,64 @@ export function CreateShowcaseFeed({
     const publishMutation = useMutation({
         mutationFn: selfPublishGeneratedWork,
         onError: (error) => prompt.error(consoleErrorMessage(error)),
-        onSuccess: (_work, variables) => {
-            setPublishedAssetIds((current) => new Set(current).add(variables.resultAssetId));
+        onSuccess: () => {
             prompt.success("已发布到探索页。");
             void queryClient.invalidateQueries({ queryKey: CREATE_PUBLIC_WORKS_QUERY_KEY });
+            void queryClient.invalidateQueries({ queryKey: CREATE_MY_PUBLISHED_WORKS_QUERY_KEY });
+            void queryClient.invalidateQueries({ queryKey: CREATE_RESULT_ASSETS_QUERY_KEY });
+            void queryClient.invalidateQueries({ queryKey: EXPLORE_FEED_QUERY_KEY });
+        },
+    });
+    // 弹窗持有的是点击时的快照，重命名后需要就地更新标题。
+    const applySelectedTitle = (nextTitle?: string | null) => {
+        const title = nextTitle?.trim();
+
+        if (title) {
+            setSelectedDetail((current) => (current ? { ...current, item: { ...current.item, title } } : current));
+        }
+    };
+    const renameAssetMutation = useMutation({
+        mutationFn: (input: { assetId: string; name: string }) => renameWorkspaceAsset(input.assetId, input.name),
+        onError: (error) => prompt.error(consoleErrorMessage(error, "重命名失败，请稍后重试。")),
+        onSuccess: (updated) => {
+            prompt.success("资产已重命名。");
+            setRenaming(null);
+            applySelectedTitle(updated.name);
+            void queryClient.invalidateQueries({ queryKey: CREATE_RESULT_ASSETS_QUERY_KEY });
+            void queryClient.invalidateQueries({ queryKey: CREATE_PUBLIC_WORKS_QUERY_KEY });
+        },
+    });
+    const deleteAssetMutation = useMutation({
+        mutationFn: (assetId: string) => deleteWorkspaceAsset(assetId),
+        onError: (error) => prompt.error(consoleErrorMessage(error, "删除失败，请稍后重试。")),
+        onSuccess: () => {
+            prompt.success("资产已删除。");
+            setSelectedDetail(null);
+            void queryClient.invalidateQueries({ queryKey: CREATE_RESULT_ASSETS_QUERY_KEY });
+            void queryClient.invalidateQueries({ queryKey: CREATE_PUBLIC_WORKS_QUERY_KEY });
+            void queryClient.invalidateQueries({ queryKey: EXPLORE_FEED_QUERY_KEY });
+        },
+    });
+    const renameMutation = useMutation({
+        mutationFn: (input: { title: string; workId: string }) => renameWork(input.workId, input.title),
+        onError: (error) => prompt.error(consoleErrorMessage(error, "重命名失败，请稍后重试。")),
+        onSuccess: (updated) => {
+            prompt.success("作品已重命名。");
+            setRenaming(null);
+            applySelectedTitle(updated.title);
+            void queryClient.invalidateQueries({ queryKey: CREATE_PUBLIC_WORKS_QUERY_KEY });
+            void queryClient.invalidateQueries({ queryKey: CREATE_MY_PUBLISHED_WORKS_QUERY_KEY });
+            void queryClient.invalidateQueries({ queryKey: EXPLORE_FEED_QUERY_KEY });
+        },
+    });
+    const deleteMutation = useMutation({
+        mutationFn: (workId: string) => deleteOwnWork(workId),
+        onError: (error) => prompt.error(consoleErrorMessage(error, "删除失败，请稍后重试。")),
+        onSuccess: () => {
+            prompt.success("作品已删除。");
+            setSelectedDetail(null);
+            void queryClient.invalidateQueries({ queryKey: CREATE_PUBLIC_WORKS_QUERY_KEY });
+            void queryClient.invalidateQueries({ queryKey: CREATE_MY_PUBLISHED_WORKS_QUERY_KEY });
             void queryClient.invalidateQueries({ queryKey: CREATE_RESULT_ASSETS_QUERY_KEY });
             void queryClient.invalidateQueries({ queryKey: EXPLORE_FEED_QUERY_KEY });
         },
@@ -246,18 +382,8 @@ export function CreateShowcaseFeed({
     const unpublishMutation = useMutation({
         mutationFn: (input: { assetId?: string; workId: string }) => unpublishWork(input.workId),
         onError: (error) => prompt.error(consoleErrorMessage(error)),
-        onSuccess: (_work, input) => {
-            const assetId = input.assetId;
-
-            if (assetId) {
-                setPublishedAssetIds((current) => {
-                    const next = new Set(current);
-
-                    next.delete(assetId);
-                    return next;
-                });
-            }
-            prompt.success("作品已下架。");
+        onSuccess: () => {
+            prompt.success("作品已取消发布。");
             setSelectedDetail(null);
             void queryClient.invalidateQueries({ queryKey: CREATE_PUBLIC_WORKS_QUERY_KEY });
             void queryClient.invalidateQueries({ queryKey: CREATE_MY_PUBLISHED_WORKS_QUERY_KEY });
@@ -309,11 +435,12 @@ export function CreateShowcaseFeed({
         () =>
             tasks.filter(
                 (task): task is WorkTask & { id: string } =>
-                    Boolean(task.id) &&
+                    typeof task.id === "string" &&
                     task.status !== "succeeded" &&
+                    !dismissedTaskIdSet.has(task.id) &&
                     (mediaType === "ALL" || task.mediaType?.toLowerCase() === mediaType.toLowerCase()),
             ),
-        [mediaType, tasks],
+        [dismissedTaskIdSet, mediaType, tasks],
     );
     const succeededTasks = useMemo<Array<WorkTask & { id: string }>>(
         () =>
@@ -360,6 +487,7 @@ export function CreateShowcaseFeed({
                 seenAssetIds.add(asset.id);
                 const kind = mediaKind(task);
                 const prompt = task.prompt?.trim() || asset.prompt?.trim() || undefined;
+                const assetName = asset.name?.trim();
 
                 cards.push({
                     item: {
@@ -373,9 +501,10 @@ export function CreateShowcaseFeed({
                         kind: asset.kind ?? kind,
                         model: taskModelLabel(task, modelsByMediaMode),
                         modelId: task.modelId,
+                        ownerId: sessionQuery.data?.username,
                         prompt,
                         status: "completed",
-                        title: taskTitle(prompt, taskFallbackTitle(kind)),
+                        title: assetName || taskTitle(prompt, taskFallbackTitle(kind)),
                         width: asset.width,
                     },
                     key: `task-result-${asset.id}`,
@@ -393,6 +522,7 @@ export function CreateShowcaseFeed({
         currentAuthorAvatar,
         currentAuthorName,
         modelsByMediaMode,
+        sessionQuery.data?.username,
         succeededTasks,
         visibleItems,
     ]);
@@ -455,25 +585,29 @@ export function CreateShowcaseFeed({
 
         window.requestAnimationFrame(() => trigger?.focus());
     }, []);
-    const goAssets = () => router.push(indexPageHref(INDEX_PAGE_KEYS.assets));
     const shareCard = async (card: WorkCard) => {
         if (sharingKey) {
             return;
         }
 
         setSharingKey(card.key);
+        const shareUrl = cardShareUrl(card);
+
         try {
             const outcome = await shareLink({
                 copy,
                 title: exploreItemTitle(card.item),
-                url: cardShareUrl(card),
+                url: shareUrl,
             });
 
             if (outcome === "cancelled") {
                 return;
             }
             if (outcome === "failed") {
-                prompt.error("复制分享链接失败，请手动复制浏览器地址。");
+                prompt.error({
+                    content: <span className="text-sm break-all select-all">{shareUrl}</span>,
+                    title: "复制失败，请手动复制链接",
+                });
                 return;
             }
 
@@ -500,11 +634,53 @@ export function CreateShowcaseFeed({
             },
         });
     };
+    const ownedWorkId = useCallback(
+        (card: WorkCard) =>
+            card.item.workId ?? (card.resultAsset ? workIdByAssetId.get(card.resultAsset.id) : undefined),
+        [workIdByAssetId],
+    );
+    const publishedWorkId = useCallback(
+        (card: WorkCard) => {
+            const workId = ownedWorkId(card);
+
+            return workId && myPublishedWorkIds.has(workId) ? workId : undefined;
+        },
+        [myPublishedWorkIds, ownedWorkId],
+    );
+    const dismissTask = (taskId: string) => {
+        confirmGlobalDialog({
+            title: "移除失败任务",
+            content: "仅从创作列表隐藏该卡片，任务记录与生成资产不受影响。",
+            confirmText: "移除",
+            onConfirm: () => {
+                addDismissedTask(taskId);
+                prompt.success("已将失败任务从列表移除。");
+            },
+        });
+    };
+    const requestDeleteAsset = (assetId: string) => {
+        confirmGlobalDialog({
+            title: "删除资产",
+            content: "删除后该生成结果会从资产库移除，操作不可恢复。",
+            confirmText: "删除",
+            danger: true,
+            onConfirm: () => deleteAssetMutation.mutate(assetId),
+        });
+    };
+    const requestDelete = (workId: string) => {
+        confirmGlobalDialog({
+            title: "删除作品",
+            content: "删除后作品不可恢复，互动与统计数据会一并归档。",
+            confirmText: "删除",
+            danger: true,
+            onConfirm: () => deleteMutation.mutate(workId),
+        });
+    };
     const requestUnpublish = (workId: string, assetId?: string) => {
         confirmGlobalDialog({
-            title: "下架作品",
+            title: "取消发布",
             content: "下架后作品会从探索页移除，生成结果和作品记录仍会保留，可再次发布。",
-            confirmText: "下架",
+            confirmText: "取消发布",
             danger: true,
             onConfirm: () => unpublishMutation.mutate({ assetId, workId }),
         });
@@ -525,19 +701,20 @@ export function CreateShowcaseFeed({
                                 asset={card.resultAsset}
                                 item={card.item}
                                 key={card.key}
-                                onGoAssets={goAssets}
                                 onOpen={(item, trigger) => openDetail(card, item, trigger)}
-                                onShare={() => void shareCard(card)}
                                 priority={index < 4}
-                                sharing={sharingKey === card.key}
                             />
                         ) : (
                             <ExploreCard
                                 errorMessage={card.errorMessage}
                                 item={card.item}
                                 key={card.key}
-                                onGoAssets={card.status === "completed" ? goAssets : undefined}
                                 onOpen={card.taskId ? undefined : (item, trigger) => openDetail(card, item, trigger)}
+                                onDismiss={
+                                    card.taskId && (card.status === "failed" || card.status === "cancelled")
+                                        ? () => dismissTask(card.taskId as string)
+                                        : undefined
+                                }
                                 onRetry={
                                     card.taskId && (card.status === "failed" || card.status === "cancelled")
                                         ? () => retryMutate(card.taskId as string)
@@ -546,43 +723,77 @@ export function CreateShowcaseFeed({
                                 priority={index < 4}
                                 progress={card.progress}
                                 retrying={Boolean(card.taskId && retryPending && retryVariables === card.taskId)}
-                                onShare={card.status === "completed" ? () => void shareCard(card) : undefined}
-                                onUnpublish={
-                                    card.item.workId && myPublishedWorkIds.has(card.item.workId)
-                                        ? () => requestUnpublish(card.item.workId as string, card.item.assetId)
-                                        : undefined
-                                }
-                                sharing={sharingKey === card.key}
                                 status={card.status}
-                                unpublishing={Boolean(
-                                    card.item.workId &&
-                                    unpublishMutation.isPending &&
-                                    unpublishMutation.variables?.workId === card.item.workId,
-                                )}
                             />
                         ),
                     )}
                 </div>
             </section>
+            {renaming ? (
+                <WorkRenameDialog
+                    initialTitle={renaming.title}
+                    onClose={() => setRenaming(null)}
+                    onSubmit={(title) => {
+                        if (renaming.workId) {
+                            renameMutation.mutate({ title, workId: renaming.workId });
+                            return;
+                        }
+                        if (renaming.assetId) {
+                            renameAssetMutation.mutate({ assetId: renaming.assetId, name: title });
+                        }
+                    }}
+                    pending={renameMutation.isPending || renameAssetMutation.isPending}
+                    dialogTitle={renaming.workId ? "重命名作品" : "重命名资产"}
+                />
+            ) : null}
             {selectedDetail ? (
                 <ExploreDetailModal
+                    context="create"
+                    isOwner={Boolean(
+                        selectedDetail.item.ownerId && selectedDetail.item.ownerId === sessionQuery.data?.username,
+                    )}
                     item={selectedDetail.item}
                     onClose={closeDetail}
+                    onDelete={
+                        ownedWorkId(selectedDetail.card)
+                            ? () => requestDelete(ownedWorkId(selectedDetail.card) as string)
+                            : selectedDetail.card.resultAsset
+                              ? () => requestDeleteAsset(selectedDetail.card.resultAsset?.id as string)
+                              : undefined
+                    }
+                    onRemix={() => remix(selectedDetail.item)}
+                    onRename={
+                        ownedWorkId(selectedDetail.card) || selectedDetail.card.resultAsset
+                            ? () =>
+                                  setRenaming({
+                                      assetId: ownedWorkId(selectedDetail.card)
+                                          ? undefined
+                                          : selectedDetail.card.resultAsset?.id,
+                                      title: exploreItemTitle(selectedDetail.item),
+                                      workId: ownedWorkId(selectedDetail.card),
+                                  })
+                            : undefined
+                    }
                     onPublish={
                         selectedDetail.card.taskId && selectedDetail.card.resultAsset
                             ? () => requestPublish(selectedDetail.card)
                             : undefined
                     }
-                    onUnpublish={
-                        selectedDetail.item.workId && myPublishedWorkIds.has(selectedDetail.item.workId)
-                            ? () => requestUnpublish(selectedDetail.item.workId as string, selectedDetail.item.assetId)
+                    onShare={
+                        selectedDetail.card.status === "completed"
+                            ? () => void shareCard(selectedDetail.card)
                             : undefined
                     }
-                    published={
-                        selectedDetail.card.resultAsset
-                            ? publishedAssetIds.has(selectedDetail.card.resultAsset.id)
-                            : Boolean(selectedDetail.item.workId && myPublishedWorkIds.has(selectedDetail.item.workId))
+                    onUnpublish={
+                        publishedWorkId(selectedDetail.card)
+                            ? () =>
+                                  requestUnpublish(
+                                      publishedWorkId(selectedDetail.card) as string,
+                                      selectedDetail.item.assetId,
+                                  )
+                            : undefined
                     }
+                    published={Boolean(publishedWorkId(selectedDetail.card))}
                     publishing={
                         publishMutation.isPending &&
                         Boolean(selectedDetail.card.resultAsset) &&
