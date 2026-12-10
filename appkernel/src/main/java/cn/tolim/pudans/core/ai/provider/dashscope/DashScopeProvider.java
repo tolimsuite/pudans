@@ -110,6 +110,7 @@ public class DashScopeProvider implements AiProvider {
         var value = modelId.trim().toLowerCase(Locale.ROOT);
         return value.startsWith("qwen")
                 || value.startsWith("wan")
+                || value.startsWith("happywan")
                 || value.startsWith("qvq")
                 || value.startsWith("text-embedding")
                 || value.startsWith("multimodal-embedding")
@@ -216,7 +217,7 @@ public class DashScopeProvider implements AiProvider {
         if (value.contains("rerank")) {
             return AiModelType.RERANK;
         }
-        if (value.startsWith("wan") || value.contains("video")) {
+        if (value.startsWith("wan") || value.startsWith("happywan") || value.contains("video")) {
             return AiModelType.VIDEO;
         }
         if (value.startsWith("qwen-image") || value.contains("image")) {

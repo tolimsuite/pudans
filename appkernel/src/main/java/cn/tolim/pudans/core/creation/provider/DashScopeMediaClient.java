@@ -43,6 +43,7 @@ interface DashScopeMediaClient {
             Integer duration,
             String ratio,
             Boolean audio,
+            String referenceTaskType,
             List<Media> media) {}
 
     record Media(String type, String url) {}

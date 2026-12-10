@@ -46,9 +46,11 @@ const VIDEO_MAX_PROMPT_LENGTH = 5000;
 const AUDIO_MAX_PROMPT_LENGTH = 5000;
 const VIDEO_TEXT_PLACEHOLDER = "上传参考图片并输入文字，让 DANS 生成视频";
 const IMAGE_DEFAULT_PLACEHOLDER = "描述您想让 DANS 创作的图片，例如：一张具有高级感的香水产品海报";
-const REFERENCE_PLACEHOLDER = "上传参考图或视频，使用 DANS 创作或编辑视频，例如：将 @video1 中的人物替换为 @image1";
+const REFERENCE_PLACEHOLDER =
+    "上传参考图片、视频或音频，使用 DANS 创作或编辑视频，例如：将 @video1 中的人物替换为 @image1";
 const FRAME_PLACEHOLDER = "描述您想让 DANS 在首帧和尾帧之间创作的内容";
-const EDIT_VIDEO_PLACEHOLDER = "描述您想让 DANS 如何编辑这段视频。输入 @ 可选择元素、图片或模式。";
+const EDIT_VIDEO_PLACEHOLDER =
+    "描述您想让 DANS 如何编辑这段视频，可附加参考图片或音频。输入 @ 可选择元素、图片或模式。";
 const CONTINUE_PLACEHOLDER = "描述您想让 DANS 如何续写这段视频";
 const MOTION_PLACEHOLDER = "上传角色图片和动作视频，让 DANS 为角色制作动画";
 const AUDIO_PLACEHOLDER = "输入要转换为语音的文字，例如：欢迎使用 DANS 创作";
@@ -592,6 +594,10 @@ export function FloatingChatComposer({
             return [];
         }
 
+        if (isEditVideoMode) {
+            return [...(singleVideo ? [toAttachment(singleVideo)] : []), ...attachments];
+        }
+
         if (isSingleVideoMode) {
             return singleVideo ? [toAttachment(singleVideo)] : [];
         }
@@ -645,6 +651,7 @@ export function FloatingChatComposer({
                 audioEnabled,
                 audioSettings,
                 files,
+                frameRole: isFrameMode && !firstFrame && lastFrame ? "last" : undefined,
                 mediaMode,
                 modelId: selectedModel,
                 multiCamera,
@@ -737,7 +744,11 @@ export function FloatingChatComposer({
         }
 
         if (nextMediaMode === "image" || nextToolMode === "text") {
-            setAttachments((current) => current.filter((attachment) => !attachment.type?.startsWith("video/")));
+            setAttachments((current) =>
+                current.filter(
+                    (attachment) => !attachment.type?.startsWith("video/") && !attachment.type?.startsWith("audio/"),
+                ),
+            );
         }
 
         if (nextMediaMode === "audio") {
@@ -791,7 +802,11 @@ export function FloatingChatComposer({
         }
 
         if (nextToolMode === "text") {
-            setAttachments((current) => current.filter((attachment) => !attachment.type?.startsWith("video/")));
+            setAttachments((current) =>
+                current.filter(
+                    (attachment) => !attachment.type?.startsWith("video/") && !attachment.type?.startsWith("audio/"),
+                ),
+            );
         }
     };
 
@@ -866,9 +881,9 @@ export function FloatingChatComposer({
                 ref={lastFrameInputRef}
                 type="file"
             />
-            {isReferenceMode ? (
+            {isReferenceMode || isEditVideoMode ? (
                 <input
-                    accept="image/*,video/*"
+                    accept={isReferenceMode ? "image/*,video/*,audio/*" : "image/*,audio/*"}
                     hidden
                     multiple
                     onChange={handleFileChange}
@@ -961,6 +976,9 @@ export function FloatingChatComposer({
                                 <ComposerSingleVideoUpload
                                     file={singleVideo}
                                     onSelect={() => singleVideoInputRef.current?.click()}
+                                    onSelectReference={() => referenceInputRef.current?.click()}
+                                    referenceCount={isEditVideoMode ? attachments.length : 0}
+                                    showReference={isEditVideoMode}
                                 />
                             ) : isMotionMode ? (
                                 <ComposerMotionUpload

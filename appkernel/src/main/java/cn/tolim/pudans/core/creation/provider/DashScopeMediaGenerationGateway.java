@@ -53,6 +53,14 @@ public class DashScopeMediaGenerationGateway implements MediaGenerationGateway {
 
     private static final int MAX_REFERENCE_ASSETS = 10;
 
+    private static final int HAPPYWAN_MAX_REFERENCE_ASSETS = 70;
+
+    private static final int HAPPYWAN_MAX_REFERENCE_IMAGES = 50;
+
+    private static final int HAPPYWAN_MAX_REFERENCE_VIDEOS = 10;
+
+    private static final int HAPPYWAN_MAX_REFERENCE_AUDIOS = 10;
+
     private static final Set<String> VIDEO_RESOLUTIONS = Set.of("480P", "720P", "1080P");
 
     private static final Set<String> VIDEO_RATIOS =
@@ -78,6 +86,8 @@ public class DashScopeMediaGenerationGateway implements MediaGenerationGateway {
 
     private static final int VIDEO_MAX_DURATION = 30;
 
+    private static final int HAPPYWAN_MAX_DURATION = 45;
+
     private static final int VIDEO_DEFAULT_DURATION = 5;
 
     private static final int VIDEO_SMART_DURATION = -1;
@@ -89,6 +99,20 @@ public class DashScopeMediaGenerationGateway implements MediaGenerationGateway {
             GenerationTask.Operation.TEXT,
             GenerationTask.Operation.REFERENCE,
             GenerationTask.Operation.FRAME);
+
+    private static final Set<GenerationTask.Operation> HAPPYWAN_VIDEO_OPERATIONS = Set.of(
+            GenerationTask.Operation.TEXT,
+            GenerationTask.Operation.REFERENCE,
+            GenerationTask.Operation.FRAME,
+            GenerationTask.Operation.EDIT,
+            GenerationTask.Operation.MOTION,
+            GenerationTask.Operation.CONTINUE);
+
+    private static final VideoProfile WAN3_VIDEO_PROFILE =
+            new VideoProfile(VIDEO_OPERATIONS, VIDEO_MAX_DURATION, MAX_REFERENCE_ASSETS, false);
+
+    private static final VideoProfile HAPPYWAN_VIDEO_PROFILE = new VideoProfile(
+            HAPPYWAN_VIDEO_OPERATIONS, HAPPYWAN_MAX_DURATION, HAPPYWAN_MAX_REFERENCE_ASSETS, true);
 
     private static final String WAV = "audio/wav";
 
@@ -323,7 +347,8 @@ public class DashScopeMediaGenerationGateway implements MediaGenerationGateway {
 
     // 视频缺省时使用官方默认值，显式非法值直接拒绝。
     private Mono<Submission> submitVideo(Request request) {
-        if (!VIDEO_OPERATIONS.contains(request.operation())) {
+        var profile = videoProfile(request.providerModel());
+        if (!profile.operations().contains(request.operation())) {
             return unsupportedOperation(request);
         }
         var settings = settings(request);
@@ -332,11 +357,11 @@ public class DashScopeMediaGenerationGateway implements MediaGenerationGateway {
             return Mono.error(localFailure(
                     "generation-resolution-unsupported", "当前模型不支持所选视频分辨率。"));
         }
-        var duration = duration(settings.get("duration"));
+        var duration = duration(settings.get("duration"), profile.maxDuration());
         if (duration == null) {
             return Mono.error(localFailure(
                     "generation-duration-invalid",
-                    "视频时长必须在 " + VIDEO_MIN_DURATION + " 到 " + VIDEO_MAX_DURATION
+                    "视频时长必须在 " + VIDEO_MIN_DURATION + " 到 " + profile.maxDuration()
                             + " 秒之间，或使用智能时长。"));
         }
         var ratioValue = videoRatio(settings.get("ratio"));
@@ -350,7 +375,8 @@ public class DashScopeMediaGenerationGateway implements MediaGenerationGateway {
                     "generation-prompt-required", "视频生成提示词不能为空。"));
         }
         var audio = videoAudio(settings.get("audio"));
-        return videoMedia(request).flatMap(media -> resolve(request.channelId())
+        var parameters = videoParameters(profile, request.operation(), ratioValue, duration);
+        return videoMedia(request, profile).flatMap(media -> resolve(request.channelId())
                 .flatMap(channel -> client
                         .submitVideo(new DashScopeMediaClient.VideoRequest(
                                 DashScopeProvider.mediaBaseUrl(channel.channel().getBaseUrl()),
@@ -358,9 +384,10 @@ public class DashScopeMediaGenerationGateway implements MediaGenerationGateway {
                                 request.providerModel(),
                                 prompt,
                                 resolution,
-                                duration,
-                                ratioValue == null ? null : ratioValue.value(),
+                                parameters.duration(),
+                                parameters.ratio(),
                                 audio,
+                                parameters.referenceTaskType(),
                                 media))
                         .onErrorMap(error -> providerSubmissionFailure(
                                 error, "generation-provider-request-failed"))
@@ -385,8 +412,38 @@ public class DashScopeMediaGenerationGateway implements MediaGenerationGateway {
                         })));
     }
 
+    // 按模型选择视频能力矩阵，未知模型保持万相 3.0 的兼容行为。
+    private static VideoProfile videoProfile(String model) {
+        var normalized = model == null ? "" : model.trim().toLowerCase(Locale.ROOT);
+        return normalized.startsWith("happywan") ? HAPPYWAN_VIDEO_PROFILE : WAN3_VIDEO_PROFILE;
+    }
+
+    // HappyWan 的编辑与续写由服务端强制官方要求的比例和时长。
+    private static VideoParameters videoParameters(
+            VideoProfile profile,
+            GenerationTask.Operation operation,
+            Ratio ratio,
+            Integer duration) {
+        var ratioValue = ratio == null ? null : ratio.value();
+        if (!profile.happyWan()) {
+            return new VideoParameters(ratioValue, duration, null);
+        }
+        var referenceTaskType = switch (operation) {
+            case TEXT, FRAME -> "auto";
+            case REFERENCE, MOTION -> "reference";
+            case EDIT -> "edit";
+            case CONTINUE -> "extend";
+            default -> null;
+        };
+        return switch (operation) {
+            case EDIT -> new VideoParameters("adaptive", VIDEO_SMART_DURATION, referenceTaskType);
+            case CONTINUE, MOTION -> new VideoParameters("adaptive", duration, referenceTaskType);
+            default -> new VideoParameters(ratioValue, duration, referenceTaskType);
+        };
+    }
+
     // 视频输入素材按模式映射为万相 media 角色，并严格校验归属。
-    private Mono<List<DashScopeMediaClient.Media>> videoMedia(Request request) {
+    private Mono<List<DashScopeMediaClient.Media>> videoMedia(Request request, VideoProfile profile) {
         var ids = inputAssetIds(request);
         return switch (request.operation()) {
             case TEXT -> ids.isEmpty()
@@ -400,15 +457,54 @@ public class DashScopeMediaGenerationGateway implements MediaGenerationGateway {
                             "generation-frame-inputs-invalid",
                             "首尾帧生成需要提供一到两张输入图片。"));
                 }
-                yield videoMedia(request, ids, true);
+                var lastFrameOnly = ids.size() == 1
+                        && "last".equalsIgnoreCase(text(settings(request).get("frameRole")));
+                yield videoMedia(request, ids, true, lastFrameOnly);
             }
             case REFERENCE -> {
-                if (ids.isEmpty() || ids.size() > MAX_REFERENCE_ASSETS) {
+                if (ids.isEmpty() || ids.size() > profile.maxReferences()) {
                     yield Mono.error(localFailure(
                             "generation-reference-count-invalid",
-                            "参考素材数量必须在 1 到 " + MAX_REFERENCE_ASSETS + " 之间。"));
+                            "参考素材数量必须在 1 到 " + profile.maxReferences() + " 之间。"));
                 }
-                yield videoMedia(request, ids, false);
+                yield videoMedia(request, ids, false)
+                        .flatMap(media -> validateReferenceCounts(media, profile));
+            }
+            case EDIT -> {
+                if (!profile.happyWan()) {
+                    yield unsupportedVideoOperation(request);
+                }
+                if (ids.isEmpty() || ids.size() > profile.maxReferences()) {
+                    yield Mono.error(localFailure(
+                            "generation-reference-count-invalid",
+                            "视频编辑需要提供 1 到 " + profile.maxReferences() + " 个输入素材。"));
+                }
+                yield videoMedia(request, ids, false)
+                        .flatMap(media -> validateReferenceCounts(media, profile))
+                        .flatMap(DashScopeMediaGenerationGateway::requireReferenceVideo);
+            }
+            case CONTINUE -> {
+                if (!profile.happyWan()) {
+                    yield unsupportedVideoOperation(request);
+                }
+                if (ids.size() != 1) {
+                    yield Mono.error(localFailure(
+                            "generation-video-input-invalid", "视频续写需要提供一段输入视频。"));
+                }
+                yield videoMedia(request, ids, false)
+                        .flatMap(DashScopeMediaGenerationGateway::requireOnlyReferenceVideo);
+            }
+            case MOTION -> {
+                if (!profile.happyWan()) {
+                    yield unsupportedVideoOperation(request);
+                }
+                if (ids.size() != 2) {
+                    yield Mono.error(localFailure(
+                            "generation-video-input-invalid",
+                            "动作模仿需要一张角色图片和一段动作视频。"));
+                }
+                yield videoMedia(request, ids, false)
+                        .flatMap(DashScopeMediaGenerationGateway::requireMotionMedia);
             }
             default -> Mono.error(localFailure(
                     "generation-operation-unsupported",
@@ -416,21 +512,98 @@ public class DashScopeMediaGenerationGateway implements MediaGenerationGateway {
         };
     }
 
+    // 模式不在当前模型能力内时，返回与提交入口一致的本地失败。
+    private static Mono<List<DashScopeMediaClient.Media>> unsupportedVideoOperation(Request request) {
+        return Mono.error(localFailure(
+                "generation-operation-unsupported",
+                "当前模型尚未适配该生成模式：" + request.operation().getCode() + "。"));
+    }
+
+    // HappyWan 按素材类型限制参考数量，万相 3.0 继续使用总数量上限。
+    private static Mono<List<DashScopeMediaClient.Media>> validateReferenceCounts(
+            List<DashScopeMediaClient.Media> media, VideoProfile profile) {
+        if (!profile.happyWan()) {
+            return Mono.just(media);
+        }
+        var images = mediaCount(media, "reference_image");
+        var videos = mediaCount(media, "reference_video");
+        var audios = mediaCount(media, "reference_audio");
+        if (images > HAPPYWAN_MAX_REFERENCE_IMAGES) {
+            return Mono.error(localFailure(
+                    "generation-reference-count-invalid",
+                    "参考图片不能超过 " + HAPPYWAN_MAX_REFERENCE_IMAGES + " 张。"));
+        }
+        if (videos > HAPPYWAN_MAX_REFERENCE_VIDEOS) {
+            return Mono.error(localFailure(
+                    "generation-reference-count-invalid",
+                    "参考视频不能超过 " + HAPPYWAN_MAX_REFERENCE_VIDEOS + " 段。"));
+        }
+        if (audios > HAPPYWAN_MAX_REFERENCE_AUDIOS) {
+            return Mono.error(localFailure(
+                    "generation-reference-count-invalid",
+                    "参考音频不能超过 " + HAPPYWAN_MAX_REFERENCE_AUDIOS + " 段。"));
+        }
+        return Mono.just(media);
+    }
+
+    // 视频编辑允许图片、视频和音频组合，但至少需要一段输入视频。
+    private static Mono<List<DashScopeMediaClient.Media>> requireReferenceVideo(
+            List<DashScopeMediaClient.Media> media) {
+        return mediaCount(media, "reference_video") > 0
+                ? Mono.just(media)
+                : Mono.error(localFailure(
+                        "generation-video-input-invalid", "视频编辑需要至少提供一段输入视频。"));
+    }
+
+    // 视频续写官方只接受 reference_video，不能混入其他素材。
+    private static Mono<List<DashScopeMediaClient.Media>> requireOnlyReferenceVideo(
+            List<DashScopeMediaClient.Media> media) {
+        return media.size() == 1 && mediaCount(media, "reference_video") == 1
+                ? Mono.just(media)
+                : Mono.error(localFailure(
+                        "generation-video-input-invalid", "视频续写只支持一段输入视频。"));
+    }
+
+    // 动作模仿使用 reference 任务类型组合一张角色图片和一段动作视频。
+    private static Mono<List<DashScopeMediaClient.Media>> requireMotionMedia(
+            List<DashScopeMediaClient.Media> media) {
+        return media.size() == 2
+                        && mediaCount(media, "reference_image") == 1
+                        && mediaCount(media, "reference_video") == 1
+                ? Mono.just(media)
+                : Mono.error(localFailure(
+                        "generation-video-input-invalid",
+                        "动作模仿需要一张角色图片和一段动作视频。"));
+    }
+
+    // 统计指定角色的媒体数量，避免各校验重复遍历。
+    private static long mediaCount(List<DashScopeMediaClient.Media> media, String type) {
+        return media.stream().filter(item -> type.equals(item.type())).count();
+    }
+
     // 按输入顺序串行解析素材，保持首尾帧与参考素材的语义顺序。
     private Mono<List<DashScopeMediaClient.Media>> videoMedia(
             Request request, List<String> ids, boolean frames) {
+        return videoMedia(request, ids, frames, false);
+    }
+
+    // 单张尾帧由调用方明确标记，不能按首帧位置推断。
+    private Mono<List<DashScopeMediaClient.Media>> videoMedia(
+            Request request, List<String> ids, boolean frames, boolean lastFrameOnly) {
         var identity = new RequestIdentity(request.ownerId(), request.workspaceId());
         return Flux.range(0, ids.size())
-                .concatMap(index -> videoMedia(request, ids.get(index), identity, frames, index))
+                .concatMap(index ->
+                        videoMedia(request, ids.get(index), identity, frames, lastFrameOnly, index))
                 .collectList();
     }
 
-    // 不同操作映射不同 media 角色，首帧与尾帧不能互换。
+    // 不同操作映射不同 media 角色，单张尾帧按 frameRole 保留语义。
     private Mono<DashScopeMediaClient.Media> videoMedia(
             Request request,
             String assetId,
             RequestIdentity identity,
             boolean frames,
+            boolean lastFrameOnly,
             int index) {
         UUID id;
         try {
@@ -451,7 +624,7 @@ public class DashScopeMediaGenerationGateway implements MediaGenerationGateway {
                                     "generation-frame-inputs-invalid",
                                     "首尾帧生成只支持图片输入。"));
                         }
-                        var type = index == 0 ? "first_frame" : "last_frame";
+                        var type = lastFrameOnly ? "last_frame" : index == 0 ? "first_frame" : "last_frame";
                         return imageDataUrl(asset).map(url -> new DashScopeMediaClient.Media(type, url));
                     }
                     return switch (kind) {
@@ -827,8 +1000,8 @@ public class DashScopeMediaGenerationGateway implements MediaGenerationGateway {
         return VIDEO_RESOLUTIONS.contains(normalized) ? normalized : null;
     }
 
-    // 时长接受 2 到 30 秒，-1 表示智能时长。
-    private static Integer duration(Object value) {
+    // 时长接受模型范围内秒数，-1 表示智能时长。
+    private static Integer duration(Object value, int maxSeconds) {
         if (value == null) {
             return VIDEO_DEFAULT_DURATION;
         }
@@ -839,7 +1012,7 @@ public class DashScopeMediaGenerationGateway implements MediaGenerationGateway {
         if (seconds == VIDEO_SMART_DURATION) {
             return (int) seconds;
         }
-        return seconds >= VIDEO_MIN_DURATION && seconds <= VIDEO_MAX_DURATION
+        return seconds >= VIDEO_MIN_DURATION && seconds <= maxSeconds
                 ? (int) seconds
                 : null;
     }
@@ -993,4 +1166,12 @@ public class DashScopeMediaGenerationGateway implements MediaGenerationGateway {
     private record ResolvedChannel(AiChannelEntity channel, String apiKey) {}
 
     private record Ratio(String value, boolean supported) {}
+
+    private record VideoProfile(
+            Set<GenerationTask.Operation> operations,
+            int maxDuration,
+            int maxReferences,
+            boolean happyWan) {}
+
+    private record VideoParameters(String ratio, Integer duration, String referenceTaskType) {}
 }

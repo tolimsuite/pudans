@@ -176,6 +176,7 @@ class SdkDashScopeMediaClient implements DashScopeMediaClient {
                 .duration(request.duration())
                 .ratio(request.ratio())
                 .audio(request.audio())
+                .referenceTaskType(request.referenceTaskType())
                 .build();
         if (request.media() != null && !request.media().isEmpty()) {
             var media = new ArrayList<VideoSynthesisParam.Media>();
@@ -298,6 +299,8 @@ class SdkDashScopeMediaClient implements DashScopeMediaClient {
     @SuperBuilder
     static final class Wan3VideoParam extends VideoSynthesisParam {
 
+        private String referenceTaskType;
+
         @Override
         public JsonObject getInput() {
             var input = new JsonObject();
@@ -339,6 +342,9 @@ class SdkDashScopeMediaClient implements DashScopeMediaClient {
             }
             if (getAudio() != null) {
                 params.put("audio", getAudio());
+            }
+            if (StringUtils.hasText(referenceTaskType)) {
+                params.put("reference_task_type", referenceTaskType);
             }
             if (getExtraInputs() != null) {
                 params.putAll(getExtraInputs());

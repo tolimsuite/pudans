@@ -27,9 +27,9 @@ export function ComposerUpload({
     if (showReference) {
         return (
             <div className={styles.uploadGroup}>
-                <Tooltip content="上传参考图片或视频">
+                <Tooltip content="上传参考图片、视频或音频">
                     <Button
-                        aria-label="上传参考图片或视频"
+                        aria-label="上传参考图片、视频或音频"
                         className={styles.uploadButton}
                         onClick={onSelectReference}
                         shape="square"
