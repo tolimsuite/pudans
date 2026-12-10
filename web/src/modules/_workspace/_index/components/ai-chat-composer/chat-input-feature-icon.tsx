@@ -1,10 +1,11 @@
 "use client";
 
-import { Image, type LucideIcon, Podcast, SquarePlay } from "lucide-react";
+import { FileText, Image, type LucideIcon, Podcast, SquarePlay } from "lucide-react";
 
 import type { AiChatComposerFeatureKind } from "./chat-input-types";
 
 const FEATURE_ICONS: Record<AiChatComposerFeatureKind, LucideIcon> = {
+    document: FileText,
     image: Image,
     podcast: Podcast,
     video: SquarePlay,

@@ -2,7 +2,7 @@
 
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 
-import { Image, Search, SquarePlay } from "lucide-react";
+import { FileText, Image, Search, SquarePlay } from "lucide-react";
 import { Empty, Input } from "tdesign-react";
 
 import styles from "../../styles/ai-chat-composer.module.css";
@@ -15,6 +15,14 @@ type SkillDefinition = AiChatComposerSkill & {
 };
 
 const SKILLS: readonly SkillDefinition[] = [
+    {
+        description: "输入描述生成 Markdown 文档，可直接下载",
+        icon: <FileText size={17} strokeWidth={1.8} />,
+        id: "document",
+        kind: "document",
+        label: "云文档",
+        tone: "cyan",
+    },
     {
         description: "输入描述生成图片，可选比例、尺寸和数量",
         icon: <Image size={17} strokeWidth={1.8} />,
@@ -42,6 +50,11 @@ type ChatInputSkillPanelProps = {
     selectedKinds?: readonly AiChatComposerSkill["kind"][];
 };
 
+// 文档技能依赖对话能力，与生成类技能的能力键不同。
+function capabilityKeyForSkill(kind: AiChatComposerSkill["kind"]): string {
+    return kind === "document" ? "chat" : kind;
+}
+
 function matchesQuery(skill: SkillDefinition, query: string): boolean {
     const normalizedQuery = query.trim().toLocaleLowerCase();
 
@@ -55,7 +68,7 @@ function matchesQuery(skill: SkillDefinition, query: string): boolean {
 export function ChatInputSkillPanel({ enabledCapabilities, onSelect, selectedKinds = [] }: ChatInputSkillPanelProps) {
     const [query, setQuery] = useState("");
     const visibleSkills = useMemo(
-        () => SKILLS.filter((skill) => enabledCapabilities.has(skill.kind) && matchesQuery(skill, query)),
+        () => SKILLS.filter((skill) => enabledCapabilities.has(capabilityKeyForSkill(skill.kind)) && matchesQuery(skill, query)),
         [enabledCapabilities, query],
     );
 

@@ -80,6 +80,7 @@ function voiceErrorMessage(error: string): string {
 
 type AiChatComposerProps = {
     disabled?: boolean;
+    focusRequest?: number;
     initialModelId?: string;
     onProjectChange?: (project: ConversationProject | null) => void;
     onStop?: () => Promise<void> | void;
@@ -95,6 +96,7 @@ type AiChatComposerProps = {
 
 export function AiChatComposer({
     disabled = false,
+    focusRequest,
     initialModelId,
     onProjectChange,
     onStop,
@@ -262,6 +264,14 @@ export function AiChatComposer({
     const focusInput = () => {
         requestAnimationFrame(() => senderRef.current?.focus());
     };
+
+    // 推荐词填充后聚焦输入框，外部通过递增计数触发。
+    useEffect(() => {
+        if (!focusRequest) {
+            return;
+        }
+        focusInput();
+    }, [focusRequest]);
 
     const submit = async (promptValue: string) => {
         const prompt = promptValue.trim();

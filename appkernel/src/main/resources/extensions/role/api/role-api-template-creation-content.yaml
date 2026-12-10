@@ -81,6 +81,7 @@ rules:
       - "creators/-"
       - "voices/create"
       - "voices/archive"
+      - "documents/generate"
     verbs:
       - "create"
   - apiGroups:
