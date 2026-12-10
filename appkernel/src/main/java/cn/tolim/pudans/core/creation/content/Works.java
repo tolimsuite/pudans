@@ -561,17 +561,29 @@ public class Works {
 
     // 下架后保留审核通过状态，等待再次上架。
     public Mono<Work> unpublish(UUID workId) {
-        return findById(workId).flatMap(work -> {
-            if (!CreationValues.CONTENT_STATUS_PUBLISHED.equals(work.status())) {
-                return Mono.error(reviewConflict("work-not-published", "只有已上架作品可以下架。"));
-            }
-            return works.updateStatus(
-                    work.id(),
-                    CreationValues.CONTENT_STATUS_APPROVED,
-                    CreationValues.VISIBILITY_PRIVATE,
-                    null,
-                    now());
-        });
+        return findById(workId).flatMap(this::unpublishPublished);
+    }
+
+    // 自助下架只允许操作本人空间内的已发布作品。
+    public Mono<Work> unpublishOwned(RequestIdentity identity, UUID workId) {
+        return works
+                .findById(workId)
+                .filter(work -> isOwned(work, identity))
+                .switchIfEmpty(Mono.error(notFound()))
+                .flatMap(this::unpublishPublished);
+    }
+
+    // 管理端与自助下架共用同一状态校验与状态流转。
+    private Mono<Work> unpublishPublished(Work work) {
+        if (!CreationValues.CONTENT_STATUS_PUBLISHED.equals(work.status())) {
+            return Mono.error(reviewConflict("work-not-published", "只有已上架作品可以下架。"));
+        }
+        return works.updateStatus(
+                work.id(),
+                CreationValues.CONTENT_STATUS_APPROVED,
+                CreationValues.VISIBILITY_PRIVATE,
+                null,
+                now());
     }
 
     // 已上架作品必须先下架才能归档。

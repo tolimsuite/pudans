@@ -17,6 +17,7 @@ import type {
     ComposerMediaMode,
     ComposerModelOption,
 } from "@/modules/_workspace/_index/components/floating-chat-composer/composer-types";
+import { unpublishWork } from "@/modules/_workspace/_index/composables/_work";
 import type { WorkspaceAsset } from "@/modules/_workspace/_index/composables/_workspace-assets";
 import { useWorkspaceAssetUrl } from "@/modules/_workspace/_index/modules/assets/composables/_asset-url";
 import {
@@ -37,6 +38,7 @@ import {
 } from "@/routes/(_workspace)/(_index)/paths";
 
 import {
+    CREATE_MY_PUBLISHED_WORKS_QUERY_KEY,
     CREATE_PUBLIC_WORKS_QUERY_KEY,
     CREATE_RESULT_ASSETS_QUERY_KEY,
     type CreateMediaFilter,
@@ -76,6 +78,7 @@ type CreateShowcaseFeedProps = {
     items: readonly ExploreItem[];
     mediaType: CreateMediaFilter;
     modelsByMediaMode: ComposerModelsByMediaMode;
+    myPublishedWorkIds: ReadonlySet<string>;
     resultAssets?: readonly WorkspaceAsset[];
     tasks?: readonly WorkTask[];
 };
@@ -188,6 +191,7 @@ export function CreateShowcaseFeed({
     items,
     mediaType,
     modelsByMediaMode,
+    myPublishedWorkIds,
     resultAssets = [],
     tasks = [],
 }: CreateShowcaseFeedProps) {
@@ -235,6 +239,28 @@ export function CreateShowcaseFeed({
             setPublishedAssetIds((current) => new Set(current).add(variables.resultAssetId));
             prompt.success("已发布到探索页。");
             void queryClient.invalidateQueries({ queryKey: CREATE_PUBLIC_WORKS_QUERY_KEY });
+            void queryClient.invalidateQueries({ queryKey: CREATE_RESULT_ASSETS_QUERY_KEY });
+            void queryClient.invalidateQueries({ queryKey: EXPLORE_FEED_QUERY_KEY });
+        },
+    });
+    const unpublishMutation = useMutation({
+        mutationFn: (input: { assetId?: string; workId: string }) => unpublishWork(input.workId),
+        onError: (error) => prompt.error(consoleErrorMessage(error)),
+        onSuccess: (_work, input) => {
+            const assetId = input.assetId;
+
+            if (assetId) {
+                setPublishedAssetIds((current) => {
+                    const next = new Set(current);
+
+                    next.delete(assetId);
+                    return next;
+                });
+            }
+            prompt.success("作品已下架。");
+            setSelectedDetail(null);
+            void queryClient.invalidateQueries({ queryKey: CREATE_PUBLIC_WORKS_QUERY_KEY });
+            void queryClient.invalidateQueries({ queryKey: CREATE_MY_PUBLISHED_WORKS_QUERY_KEY });
             void queryClient.invalidateQueries({ queryKey: CREATE_RESULT_ASSETS_QUERY_KEY });
             void queryClient.invalidateQueries({ queryKey: EXPLORE_FEED_QUERY_KEY });
         },
@@ -474,6 +500,15 @@ export function CreateShowcaseFeed({
             },
         });
     };
+    const requestUnpublish = (workId: string, assetId?: string) => {
+        confirmGlobalDialog({
+            title: "下架作品",
+            content: "下架后作品会从探索页移除，生成结果和作品记录仍会保留，可再次发布。",
+            confirmText: "下架",
+            danger: true,
+            onConfirm: () => unpublishMutation.mutate({ assetId, workId }),
+        });
+    };
 
     return (
         <>
@@ -512,8 +547,18 @@ export function CreateShowcaseFeed({
                                 progress={card.progress}
                                 retrying={Boolean(card.taskId && retryPending && retryVariables === card.taskId)}
                                 onShare={card.status === "completed" ? () => void shareCard(card) : undefined}
+                                onUnpublish={
+                                    card.item.workId && myPublishedWorkIds.has(card.item.workId)
+                                        ? () => requestUnpublish(card.item.workId as string, card.item.assetId)
+                                        : undefined
+                                }
                                 sharing={sharingKey === card.key}
                                 status={card.status}
+                                unpublishing={Boolean(
+                                    card.item.workId &&
+                                    unpublishMutation.isPending &&
+                                    unpublishMutation.variables?.workId === card.item.workId,
+                                )}
                             />
                         ),
                     )}
@@ -528,16 +573,26 @@ export function CreateShowcaseFeed({
                             ? () => requestPublish(selectedDetail.card)
                             : undefined
                     }
+                    onUnpublish={
+                        selectedDetail.item.workId && myPublishedWorkIds.has(selectedDetail.item.workId)
+                            ? () => requestUnpublish(selectedDetail.item.workId as string, selectedDetail.item.assetId)
+                            : undefined
+                    }
                     published={
                         selectedDetail.card.resultAsset
                             ? publishedAssetIds.has(selectedDetail.card.resultAsset.id)
-                            : false
+                            : Boolean(selectedDetail.item.workId && myPublishedWorkIds.has(selectedDetail.item.workId))
                     }
                     publishing={
                         publishMutation.isPending &&
                         Boolean(selectedDetail.card.resultAsset) &&
                         publishMutation.variables?.resultAssetId === selectedDetail.card.resultAsset?.id
                     }
+                    unpublishing={Boolean(
+                        selectedDetail.item.workId &&
+                        unpublishMutation.isPending &&
+                        unpublishMutation.variables?.workId === selectedDetail.item.workId,
+                    )}
                 />
             ) : null}
         </>

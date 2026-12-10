@@ -23,6 +23,13 @@
     padding: 4px 0 16px;
 }
 
+.topBarActions {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 8px;
+}
+
 .backButton {
     display: inline-grid;
     width: 36px;

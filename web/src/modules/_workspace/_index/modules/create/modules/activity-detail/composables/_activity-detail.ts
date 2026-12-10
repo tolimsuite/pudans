@@ -1,7 +1,7 @@
 import { axiosInstance } from "@pudans-dev/api-client";
 
 import { csrfHeaders } from "@/modules/_auth/composables/_auth-login";
-import { type WorkRecord } from "@/modules/_workspace/_index/composables/_work";
+import { type WorkRecord, listMyPublishedWorks } from "@/modules/_workspace/_index/composables/_work";
 
 const API_ROOT = "/apis/api.pudans.tolim.cn/v1alpha1";
 const ACTIVITY_WORK_PAGE_SIZE = 12;
@@ -122,11 +122,7 @@ export async function listMyActivitySubmissions(name: string): Promise<ActivityS
 
 // 候选接口按登录身份返回本人已发布作品，上限 100 条避免弹窗一次拉全量。
 export async function listSubmissionCandidates(): Promise<ActivityWorkPage> {
-    const response = await axiosInstance.get<ActivityWorkPage>(`${API_ROOT}/works/-/mine`, {
-        params: { limit: SUBMISSION_CANDIDATE_LIMIT },
-    });
-
-    return response.data;
+    return listMyPublishedWorks(SUBMISSION_CANDIDATE_LIMIT);
 }
 
 // 重复投稿由后端幂等返回已有记录，前端不额外去重。

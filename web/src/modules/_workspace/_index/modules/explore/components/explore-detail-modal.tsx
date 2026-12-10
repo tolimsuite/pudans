@@ -5,7 +5,7 @@ import { useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 
-import { BrowseIcon, HeartIcon, PlayCircleIcon, SoundIcon, UploadIcon } from "tdesign-icons-react";
+import { BrowseIcon, CloseCircleIcon, HeartIcon, PlayCircleIcon, SoundIcon, UploadIcon } from "tdesign-icons-react";
 import { Button } from "tdesign-react";
 
 import { GlobalDialog } from "@/components/ui";
@@ -30,8 +30,10 @@ type ExploreDetailModalProps = {
     onClose: () => void;
     onPublish?: () => void;
     onRemix?: () => void;
+    onUnpublish?: () => void;
     published?: boolean;
     publishing?: boolean;
+    unpublishing?: boolean;
 };
 
 export function ExploreDetailModal({
@@ -39,8 +41,10 @@ export function ExploreDetailModal({
     onClose,
     onPublish,
     onRemix,
+    onUnpublish,
     published = false,
     publishing = false,
+    unpublishing = false,
 }: ExploreDetailModalProps) {
     const router = useRouter();
     const [audioPlaying, setAudioPlaying] = useState(false);
@@ -239,6 +243,21 @@ export function ExploreDetailModal({
                                     type="button"
                                 >
                                     {published ? "已发布" : publishing ? "发布中…" : "发布到探索"}
+                                </Button>
+                            ) : null}
+                            {onUnpublish ? (
+                                <Button
+                                    data-testid="unpublish-work"
+                                    disabled={unpublishing}
+                                    icon={<CloseCircleIcon size={16} />}
+                                    loading={unpublishing}
+                                    onClick={onUnpublish}
+                                    size="small"
+                                    theme="danger"
+                                    type="button"
+                                    variant="outline"
+                                >
+                                    下架
                                 </Button>
                             ) : null}
                         </div>

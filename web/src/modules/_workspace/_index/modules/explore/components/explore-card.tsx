@@ -48,12 +48,14 @@ type ExploreCardProps = {
     onOpen?: (item: ExploreItem, trigger: HTMLButtonElement) => void;
     onRetry?: () => void;
     onShare?: () => void;
+    onUnpublish?: () => void;
     priority?: boolean;
     progress?: number;
     queuePosition?: number;
     retrying?: boolean;
     sharing?: boolean;
     status?: ExploreCardStatus;
+    unpublishing?: boolean;
 };
 
 const STATUS_THEMES: Record<ExploreCardStatus, "danger" | "default" | "primary" | "success" | "warning"> = {
@@ -95,12 +97,14 @@ export function ExploreCard({
     onOpen,
     onRetry,
     onShare,
+    onUnpublish,
     priority = false,
     progress,
     queuePosition,
     retrying = false,
     sharing = false,
     status,
+    unpublishing = false,
 }: ExploreCardProps) {
     // 卡片以独立按钮承载详情入口，重试操作保持为按钮避免嵌套
     const title = exploreItemTitle(item);
@@ -229,7 +233,7 @@ export function ExploreCard({
                         {modelLabel}
                     </span>
                 ) : null}
-                {resolvedStatus === "completed" && (onGoAssets || onShare) ? (
+                {resolvedStatus === "completed" && (onGoAssets || onShare || onUnpublish) ? (
                     <span className={styles.cardOverlayActions}>
                         {onGoAssets ? (
                             <Button
@@ -262,6 +266,23 @@ export function ExploreCard({
                                 variant="text"
                             >
                                 分享
+                            </Button>
+                        ) : null}
+                        {onUnpublish ? (
+                            <Button
+                                className={styles.cardOverlayAction}
+                                icon={<CloseCircleIcon size={14} />}
+                                loading={unpublishing}
+                                onClick={(event) => {
+                                    event.preventDefault();
+                                    event.stopPropagation();
+                                    onUnpublish();
+                                }}
+                                size="small"
+                                type="button"
+                                variant="text"
+                            >
+                                下架
                             </Button>
                         ) : null}
                     </span>

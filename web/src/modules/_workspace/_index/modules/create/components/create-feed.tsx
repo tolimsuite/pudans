@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import Image from "next/image";
 import { useRouter } from "next/navigation";
@@ -13,6 +13,7 @@ import { GlobalDialog } from "@/components/ui/global-dialog";
 import { CONSOLE_WORKSPACE_KEY } from "@/composables/workspace-navigation";
 import { consoleErrorMessage } from "@/modules/_workspace/_console/composables/_errors";
 import type { Activity, Template } from "@/modules/_workspace/_console/modules/dans/composables/_dans";
+import { listMyPublishedWorks } from "@/modules/_workspace/_index/composables/_work";
 import { listWorkspaceAssets } from "@/modules/_workspace/_index/composables/_workspace-assets";
 import { ExploreKindIcon } from "@/modules/_workspace/_index/modules/explore/components/explore-kind-icon";
 import { type ExploreItem, listExploreFeed } from "@/modules/_workspace/_index/modules/explore/composables/_explore";
@@ -28,6 +29,7 @@ import {
     composerResolutionOptions,
 } from "../../../components/floating-chat-composer/composer-types";
 import {
+    CREATE_MY_PUBLISHED_WORKS_QUERY_KEY,
     CREATE_PUBLIC_WORKS_QUERY_KEY,
     CREATE_RESULT_ASSETS_QUERY_KEY,
     CREATE_SECTIONS,
@@ -85,6 +87,10 @@ function DiscoverFeed({
         queryFn: () => listExploreFeed(mediaType, null, 100),
         queryKey: [...CREATE_PUBLIC_WORKS_QUERY_KEY, mediaType],
     });
+    const myPublishedWorksQuery = useQuery({
+        queryFn: () => listMyPublishedWorks(100),
+        queryKey: CREATE_MY_PUBLISHED_WORKS_QUERY_KEY,
+    });
     const tasksQuery = useCreationTasks(24);
     const hasActiveTasks = (tasksQuery.data ?? []).some((task) => isActiveGenerationTask(task));
     const resultAssetsQuery = useQuery({
@@ -95,6 +101,10 @@ function DiscoverFeed({
     const normalizedMediaType = mediaType.toLowerCase();
     const works = (worksQuery.data?.items ?? []).filter((item): item is ExploreItem & { workId: string } =>
         Boolean(item.workId),
+    );
+    const myPublishedWorkIds = useMemo(
+        () => new Set((myPublishedWorksQuery.data?.items ?? []).flatMap((work) => (work.id ? [work.id] : []))),
+        [myPublishedWorksQuery.data],
     );
     const tasks = (tasksQuery.data ?? []).filter(
         (task) => mediaType === "ALL" || task.mediaType?.toLowerCase() === normalizedMediaType,
@@ -142,6 +152,7 @@ function DiscoverFeed({
                     items={works}
                     mediaType={mediaType}
                     modelsByMediaMode={modelsByMediaMode}
+                    myPublishedWorkIds={myPublishedWorkIds}
                     resultAssets={resultAssetsQuery.data?.items}
                     tasks={tasks}
                 />
