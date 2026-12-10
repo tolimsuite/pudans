@@ -17679,7 +17679,16 @@
             "type": "string",
             "format": "uuid"
           },
+          "modelName": {
+            "type": "string"
+          },
           "operation": {
+            "type": "string"
+          },
+          "ownerId": {
+            "type": "string"
+          },
+          "ownerName": {
             "type": "string"
           },
           "prompt": {

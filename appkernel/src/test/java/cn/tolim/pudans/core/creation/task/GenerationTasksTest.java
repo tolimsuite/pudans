@@ -23,6 +23,7 @@ import cn.tolim.pudans.contract.creation.dto.GenerationTaskStartRequest;
 import cn.tolim.pudans.contract.creation.dto.GenerationTaskSummary;
 import cn.tolim.pudans.contract.storage.StorageFile;
 import cn.tolim.pudans.contract.ai.AiQuotaReservation;
+import cn.tolim.pudans.contract.user.User;
 import cn.tolim.pudans.core.ai.catalog.AiCapabilities;
 import cn.tolim.pudans.core.ai.quota.AiPricing;
 import cn.tolim.pudans.core.ai.quota.AiQuotas;
@@ -32,6 +33,7 @@ import cn.tolim.pudans.core.creation.provider.GenerationModelProfile;
 import cn.tolim.pudans.core.creation.provider.MediaGenerationGateway;
 import cn.tolim.pudans.core.creation.provider.MediaGenerationGateways;
 import cn.tolim.pudans.core.storage.FileRecords;
+import cn.tolim.pudans.core.user.Accounts;
 import cn.tolim.pudans.extension.contract.ListResult;
 import cn.tolim.pudans.extension.contract.Metadata;
 import cn.tolim.pudans.infra.exception.ApiException;
@@ -124,6 +126,9 @@ class GenerationTasksTest {
     Voices voices;
 
     @Mock
+    Accounts accounts;
+
+    @Mock
     GenerationTaskAudit audit;
 
     @Mock
@@ -149,11 +154,13 @@ class GenerationTasksTest {
                 quotas,
                 assets,
                 voices,
+                accounts,
                 audit,
                 agentSessions,
                 agentRuns);
         tasks.setClock(Clock.fixed(NOW, ZoneOffset.UTC));
         lenient().when(capabilities.isEnabled(anyString())).thenReturn(Mono.just(true));
+        lenient().when(accounts.getUser(anyString())).thenReturn(Mono.empty());
     }
 
     @Test
@@ -2335,12 +2342,17 @@ class GenerationTasksTest {
                 false,
                 null);
         when(store.listAll(isNull(), eq(20))).thenReturn(Flux.just(queued));
+        stubTaskNames("bob", "鲍勃", "Seedream 4.0");
 
         var result = tasks.listAll(null, 20).block();
 
         assertThat(result).isNotNull();
         assertThat(result.items()).extracting(GenerationTaskSummary::id)
                 .containsExactly(queued.id());
+        assertThat(result.items().getFirst().ownerId()).isEqualTo("bob");
+        assertThat(result.items().getFirst().ownerName()).isEqualTo("鲍勃");
+        assertThat(result.items().getFirst().modelId()).isEqualTo(MODEL_ID);
+        assertThat(result.items().getFirst().modelName()).isEqualTo("Seedream 4.0");
     }
 
     @Test
@@ -2355,14 +2367,39 @@ class GenerationTasksTest {
         when(store.findById(running.id())).thenReturn(Mono.just(running));
         when(store.listAttempts(running.id()))
                 .thenReturn(Flux.just(attempt(UUID.randomUUID(), GenerationTask.AttemptStatus.RUNNING)));
+        stubTaskNames("bob", "鲍勃", "Seedream 4.0");
 
         StepVerifier.create(tasks.statusAny(running.id()))
                 .assertNext(view -> {
                     assertThat(view.task().id()).isEqualTo(running.id());
                     assertThat(view.task().status()).isEqualTo(GenerationTask.Status.PROVIDER_RUNNING);
+                    assertThat(view.task().ownerName()).isEqualTo("鲍勃");
+                    assertThat(view.task().modelName()).isEqualTo("Seedream 4.0");
                     assertThat(view.attempts()).hasSize(1);
                 })
                 .verifyComplete();
+    }
+
+    @Test
+    void fallsBackToIdentifiersWhenOwnerAndModelNamesAreUnavailable() {
+        var queued = task(
+                UUID.randomUUID(),
+                "bob",
+                "workspace-b",
+                GenerationTask.Status.QUEUED,
+                false,
+                null);
+        when(store.listAll(isNull(), eq(20))).thenReturn(Flux.just(queued));
+        when(catalogs.getIfAvailable()).thenReturn(catalog);
+        when(catalog.resolve(eq(MODEL_ID), any())).thenReturn(Mono.empty());
+
+        var result = tasks.listAll(null, 20).block();
+
+        assertThat(result).isNotNull();
+        assertThat(result.items().getFirst().ownerId()).isEqualTo("bob");
+        assertThat(result.items().getFirst().ownerName()).isNull();
+        assertThat(result.items().getFirst().modelId()).isEqualTo(MODEL_ID);
+        assertThat(result.items().getFirst().modelName()).isNull();
     }
 
     @Test
@@ -3740,6 +3777,34 @@ class GenerationTasksTest {
                 UUID.randomUUID(),
                 Set.of(GenerationTask.MediaType.IMAGE),
                 Set.of(GenerationTask.Operation.TEXT));
+    }
+
+    private void stubTaskNames(String ownerId, String ownerName, String modelName) {
+        when(accounts.getUser(ownerId)).thenReturn(Mono.just(taskUser(ownerName)));
+        when(catalogs.getIfAvailable()).thenReturn(catalog);
+        when(catalog.resolve(eq(MODEL_ID), any())).thenReturn(Mono.just(namedProfile(modelName)));
+    }
+
+    private static User taskUser(String displayName) {
+        var user = new User();
+        user.getSpec().setDisplayName(displayName);
+        return user;
+    }
+
+    private static GenerationModelProfile namedProfile(String displayName) {
+        return new GenerationModelProfile(
+                MODEL_ID,
+                "provider-a",
+                "provider-model-a",
+                UUID.randomUUID(),
+                Set.of(GenerationTask.MediaType.IMAGE),
+                Set.of(GenerationTask.Operation.TEXT),
+                Map.of(),
+                displayName,
+                "adapted",
+                true,
+                "manual",
+                NOW);
     }
 
     private static GenerationModelProfile videoProfile() {

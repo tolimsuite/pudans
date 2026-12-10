@@ -24,6 +24,7 @@ import cn.tolim.pudans.core.creation.provider.MediaGenerationGateway;
 import cn.tolim.pudans.core.creation.provider.MediaGenerationGateways;
 import cn.tolim.pudans.core.storage.FileRecords;
 import cn.tolim.pudans.core.storage.StorageFileQuery;
+import cn.tolim.pudans.core.user.Accounts;
 import cn.tolim.pudans.infra.exception.ApiException;
 import cn.tolim.pudans.infra.r2dbc.agent.AgentRunRepository;
 import cn.tolim.pudans.infra.r2dbc.agent.AgentSessionRepository;
@@ -139,6 +140,8 @@ public class GenerationTasks {
     private final AssetRepository assets;
 
     private final Voices voices;
+
+    private final Accounts accounts;
 
     private final GenerationTaskAudit audit;
 
@@ -420,9 +423,8 @@ public class GenerationTasks {
     }
 
     private Mono<GenerationTaskPage> page(Flux<GenerationTask> tasks, int boundedLimit) {
-        return tasks
-                .map(GenerationTasks::summary)
-                .collectList()
+        return tasks.collectList()
+                .flatMap(this::summaries)
                 .map(items -> {
                     var nextCursor = items.size() < boundedLimit
                             ? null
@@ -461,7 +463,9 @@ public class GenerationTasks {
         return store.listAttempts(task.id())
                 .map(GenerationTasks::attemptView)
                 .collectList()
-                .map(attempts -> view(task, attempts));
+                .flatMap(attempts -> summaries(List.of(task))
+                        .map(items -> items.getFirst())
+                        .map(summary -> view(task, summary, attempts)));
     }
 
     // 取消先写 Redis 标记并尝试供应商取消，数据库状态是最终事实。
@@ -1472,13 +1476,74 @@ public class GenerationTasks {
                 identity.ownerId() + '\0' + identity.workspaceId() + '\0' + idempotencyKey);
     }
 
+    // 列表和详情统一补齐用户与模型展示名，查询失败不阻断任务读取。
+    private Mono<List<GenerationTaskSummary>> summaries(List<GenerationTask> tasks) {
+        if (tasks.isEmpty()) {
+            return Mono.just(List.of());
+        }
+        return Mono.zip(ownerNames(tasks), modelNames(tasks))
+                .map(names -> tasks.stream()
+                        .map(task -> summary(
+                                task,
+                                names.getT1().get(task.ownerId()),
+                                names.getT2().get(new ModelKey(task.modelId(), task.mediaType()))))
+                        .toList());
+    }
+
+    // 用户显示名按归属标识去重查询，缺失时保留空值由前端回退标识。
+    private Mono<Map<String, String>> ownerNames(List<GenerationTask> tasks) {
+        var ownerIds = tasks.stream()
+                .map(GenerationTask::ownerId)
+                .distinct()
+                .toList();
+        return Flux.fromIterable(ownerIds)
+                .flatMap(ownerId -> accounts
+                        .getUser(ownerId)
+                        .flatMap(user -> {
+                            var spec = user.getSpec();
+                            var displayName = spec == null ? null : spec.getDisplayName();
+                            return StringUtils.hasText(displayName)
+                                    ? Mono.just(Map.entry(ownerId, displayName))
+                                    : Mono.empty();
+                        })
+                        .onErrorResume(error -> Mono.empty()))
+                .collectMap(Map.Entry::getKey, Map.Entry::getValue);
+    }
+
+    // 模型展示名按模型和媒体类型去重解析，模型下线时保留模型标识。
+    private Mono<Map<ModelKey, String>> modelNames(List<GenerationTask> tasks) {
+        var catalog = catalogs.getIfAvailable();
+        if (catalog == null) {
+            return Mono.just(Map.of());
+        }
+        var keys = tasks.stream()
+                .map(task -> new ModelKey(task.modelId(), task.mediaType()))
+                .distinct()
+                .toList();
+        return Flux.fromIterable(keys)
+                .flatMap(key -> catalog.resolve(key.modelId(), key.mediaType())
+                        .flatMap(profile -> StringUtils.hasText(profile.displayName())
+                                ? Mono.just(Map.entry(key, profile.displayName()))
+                                : Mono.empty())
+                        .onErrorResume(error -> Mono.empty()))
+                .collectMap(Map.Entry::getKey, Map.Entry::getValue);
+    }
+
     static GenerationTaskSummary summary(GenerationTask task) {
+        return summary(task, null, null);
+    }
+
+    private static GenerationTaskSummary summary(
+            GenerationTask task, String ownerName, String modelName) {
         return new GenerationTaskSummary(
                 task.id(),
+                task.ownerId(),
+                ownerName,
                 task.sessionId(),
                 task.mediaType().getCode(),
                 task.operation().getCode(),
                 task.modelId(),
+                modelName,
                 task.prompt(),
                 task.status(),
                 task.providerRequestSent(),
@@ -1510,9 +1575,11 @@ public class GenerationTasks {
     }
 
     private static GenerationTaskStatusView view(
-            GenerationTask task, List<GenerationTaskAttemptView> attempts) {
+            GenerationTask task,
+            GenerationTaskSummary summary,
+            List<GenerationTaskAttemptView> attempts) {
         return new GenerationTaskStatusView(
-                summary(task),
+                summary,
                 task.sessionId(),
                 task.runId(),
                 task.parentTaskId(),
@@ -1572,6 +1639,8 @@ public class GenerationTasks {
 
     private record ReservedRetry(
             Map<String, Object> settings, AiQuotaReservation reservation) {}
+
+    private record ModelKey(UUID modelId, GenerationTask.MediaType mediaType) {}
 
     private record PreparedQuote(
             GenerationTask.MediaType mediaType,
