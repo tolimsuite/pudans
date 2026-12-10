@@ -16,6 +16,7 @@ import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 import cn.tolim.pudans.contract.storage.StoragePolicy;
 import cn.tolim.pudans.contract.storage.StoragePolicyType;
+import cn.tolim.pudans.core.storage.driver.StorageDriverErrors;
 import cn.tolim.pudans.core.storage.driver.StorageDriverFactoryRegistry;
 import cn.tolim.pudans.core.webhook.OutboundRequestValidator;
 import cn.tolim.pudans.infra.exception.ApiException;
@@ -111,7 +112,7 @@ public class StoragePolicyValidator {
                     "文件大小超过策略上限 " + spec.getMaxSize() + " 字节。");
         }
         if (originalName != null && originalName.length() > MAX_FILE_NAME_LENGTH) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "storage-file-name-too-long", "文件名过长。");
+            throw StorageDriverErrors.fileNameTooLong();
         }
         var extension = normalizeExtension(originalName);
         var fileTypes = normalizedFileTypes(spec);

@@ -1,5 +1,6 @@
 package cn.tolim.pudans.core.storage;
 
+import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -14,6 +15,8 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import cn.tolim.pudans.contract.storage.StoragePolicy;
+import cn.tolim.pudans.contract.storage.StoragePolicyType;
+import cn.tolim.pudans.core.storage.driver.StorageDriverErrors;
 import cn.tolim.pudans.infra.utils.PudansTime;
 
 @Component
@@ -70,6 +73,8 @@ public class StoragePolicyPathGenerator {
 
     private static final int MAX_SEGMENT_LENGTH = 200;
 
+    private static final int MAX_SEGMENT_BYTES = 255;
+
     private static final int MAX_EXTENSION_LENGTH = 32;
 
     // 渲染目录与文件名规则并归一化存储键。
@@ -77,7 +82,20 @@ public class StoragePolicyPathGenerator {
         var spec = policy.getSpec();
         var directory = render(spec.getDirNameRule(), context, true);
         var fileName = render(spec.getFileNameRule(), context, false);
-        return normalizeKey(directory + "/" + fileName);
+        var key = normalizeKey(directory + "/" + fileName);
+        validateKeySegments(policy, key);
+        return key;
+    }
+
+    // 本地文件系统限制单个路径段最多 255 字节，按 UTF-8 计算中文名。
+    private static void validateKeySegments(StoragePolicy policy, String key) {
+        if (policy.getSpec().getType() != StoragePolicyType.LOCAL) {
+            return;
+        }
+        if (Arrays.stream(key.split("/"))
+                .anyMatch(segment -> segment.getBytes(StandardCharsets.UTF_8).length > MAX_SEGMENT_BYTES)) {
+            throw StorageDriverErrors.fileNameTooLong();
+        }
     }
 
     // 校验路径规则并确保包含随机变量。
