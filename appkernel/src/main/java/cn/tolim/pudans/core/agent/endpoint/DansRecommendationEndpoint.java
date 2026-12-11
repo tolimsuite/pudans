@@ -41,7 +41,7 @@ public class DansRecommendationEndpoint implements CustomEndpoint {
 
     private static final String MODE_WORK = "work";
 
-    private static final Map<String, Integer> MODE_LIMITS = Map.of(MODE_CHAT, 4, MODE_WORK, 2);
+    private static final Map<String, Integer> MODE_LIMITS = Map.of(MODE_CHAT, 4, MODE_WORK, 4);
 
     private static final TypeReference<List<DansRecommendationItem>> ITEMS = new TypeReference<>() {};
 

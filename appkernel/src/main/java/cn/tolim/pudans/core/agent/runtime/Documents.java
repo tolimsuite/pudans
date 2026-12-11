@@ -8,6 +8,8 @@ import cn.tolim.pudans.core.creation.archive.Assets;
 import cn.tolim.pudans.core.storage.StorageTransfer;
 import cn.tolim.pudans.core.storage.upload.StorageWriteRequest;
 import cn.tolim.pudans.infra.exception.ApiException;
+import cn.tolim.pudans.infra.r2dbc.agent.AgentMessageEntity;
+import cn.tolim.pudans.infra.r2dbc.agent.AgentRuntimeStore;
 import cn.tolim.pudans.infra.utils.RequestIdentity;
 import dev.langchain4j.data.message.SystemMessage;
 import dev.langchain4j.data.message.UserMessage;
@@ -17,10 +19,15 @@ import dev.langchain4j.model.chat.response.PartialResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.TimeoutException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -67,6 +74,10 @@ public class Documents {
 
     private final Assets assets;
 
+    private final AgentSessions sessions;
+
+    private final AgentRuntimeStore records;
+
     // 用对话模型生成 Markdown 文档并登记为可下载资产。
     public Mono<DocumentGenerateResult> generate(RequestIdentity identity, DocumentGenerateRequest request) {
         var prompt = request == null ? null : request.prompt();
@@ -82,9 +93,41 @@ public class Documents {
                     "文档描述不能超过 " + MAX_PROMPT_CHARS + " 个字符。"));
         }
         var title = documentTitle(request.title(), trimmedPrompt);
-        return routes.resolve(identity.workspaceId(), request.modelId())
-                .flatMap(route -> write(route, trimmedPrompt)
-                        .flatMap(content -> persist(identity, trimmedPrompt, title, content)));
+        var sessionId = request.sessionId();
+        return requireSession(identity, sessionId)
+                .then(Mono.defer(() -> routes.resolve(identity.workspaceId(), request.modelId())
+                        .flatMap(route -> write(route, trimmedPrompt)
+                                .flatMap(content -> persist(identity, trimmedPrompt, title, content)))))
+                .flatMap(result -> record(identity, sessionId, title, result));
+    }
+
+    // 指定会话时必须确认归属，避免把生成结果写入他人会话。
+    private Mono<Void> requireSession(RequestIdentity identity, UUID sessionId) {
+        return sessionId == null ? Mono.empty() : sessions.require(identity, sessionId).then();
+    }
+
+    // 会话内生成结果以带附件的助手消息持久化，刷新后仍可回看与下载。
+    private Mono<DocumentGenerateResult> record(
+            RequestIdentity identity, UUID sessionId, String title, DocumentGenerateResult result) {
+        if (sessionId == null) {
+            return Mono.just(result);
+        }
+        var now = OffsetDateTime.now(ZoneOffset.UTC);
+        var content = new LinkedHashMap<String, Object>();
+        content.put("type", "text");
+        content.put("text", "已生成云文档「" + title + "」。");
+        var message = AgentMessageEntity.assistantMessage(
+                sessionId,
+                null,
+                content,
+                List.of(UUID.fromString(result.assetId())),
+                List.of(),
+                Map.of(),
+                now);
+        return records
+                .insertMessage(message)
+                .then(sessions.touch(identity, sessionId, now.toInstant()))
+                .thenReturn(result);
     }
 
     // 收集流式响应后以最终消息为准，缺失时回退增量拼接内容。
@@ -134,6 +177,11 @@ public class Documents {
     private Mono<DocumentGenerateResult> persist(
             RequestIdentity identity, String prompt, String title, String content) {
         var bytes = content.getBytes(StandardCharsets.UTF_8);
+        var attributes = new LinkedHashMap<String, String>();
+        attributes.put("mediaType", ASSET_KIND);
+        if (StringUtils.hasText(prompt)) {
+            attributes.put("documentPrompt", prompt);
+        }
         var write = new StorageWriteRequest(
                 "",
                 identity.ownerId(),
@@ -142,7 +190,7 @@ public class Documents {
                 fileName(title),
                 CONTENT_TYPE,
                 bytes.length,
-                Map.of("documentPrompt", prompt, "mediaType", ASSET_KIND),
+                Map.copyOf(attributes),
                 Flux.just(new DefaultDataBufferFactory().wrap(bytes)),
                 false);
         return storage

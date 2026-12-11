@@ -177,6 +177,12 @@
     font-weight: 500;
 }
 
+.recommendationSkill {
+    flex: 0 0 auto;
+    color: #2f6bff;
+    font-weight: 600;
+}
+
 .recommendationText {
     overflow: hidden;
     text-overflow: ellipsis;

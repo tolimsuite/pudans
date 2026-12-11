@@ -52,19 +52,36 @@ class DansRecommendationEndpointTest {
     }
 
     @Test
-    void workModeReturnsTwoDistinctItemsFromTheWorkPool() {
+    void workModeReturnsFourDistinctItemsFromTheWorkPool() {
         when(client.fetch(ConfigMap.class, CONFIG_MAP_NAME)).thenReturn(Mono.just(configMap()));
 
         for (var attempt = 0; attempt < 20; attempt++) {
             var view = request("/dans/-/recommendations?mode=work");
 
             assertThat(view.mode()).isEqualTo("work");
-            assertThat(view.items()).hasSize(2);
+            assertThat(view.items()).hasSize(4);
             assertThat(view.items())
                     .extracting(DansRecommendationItem::prompt)
                     .allSatisfy(prompt -> assertThat(prompt).startsWith("work-"))
                     .doesNotHaveDuplicates();
         }
+    }
+
+    @Test
+    void keepsSkillMetadataOnRecommendationItems() {
+        var configMap = configMap();
+        configMap.setData(Map.of(
+                "work",
+                "[{\"prompt\":\"写调研报告\",\"skillId\":\"document\",\"skillLabel\":\"云文档\",\"skillKind\":\"document\"}]"));
+
+        when(client.fetch(ConfigMap.class, CONFIG_MAP_NAME)).thenReturn(Mono.just(configMap));
+
+        var view = request("/dans/-/recommendations?mode=work");
+        var item = view.items().getFirst();
+
+        assertThat(item.skillId()).isEqualTo("document");
+        assertThat(item.skillLabel()).isEqualTo("云文档");
+        assertThat(item.skillKind()).isEqualTo("document");
     }
 
     @Test
