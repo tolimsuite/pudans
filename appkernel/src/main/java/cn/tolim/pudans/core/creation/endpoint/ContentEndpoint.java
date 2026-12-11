@@ -9,7 +9,9 @@ import static org.springdoc.core.fn.builders.schema.Builder.schemaBuilder;
 import cn.tolim.pudans.contract.creation.Template;
 import cn.tolim.pudans.contract.creation.Work;
 import cn.tolim.pudans.contract.creation.dto.ContentCategoryRequest;
+import cn.tolim.pudans.contract.creation.dto.DraftCreateRequest;
 import cn.tolim.pudans.contract.creation.dto.TemplateDraftRequest;
+import cn.tolim.pudans.contract.creation.dto.TemplateOwnerUpdateRequest;
 import cn.tolim.pudans.contract.creation.dto.TemplateReviewRequest;
 import cn.tolim.pudans.contract.creation.dto.TemplateUpdateRequest;
 import cn.tolim.pudans.contract.creation.dto.WorkInteractionRequest;
@@ -344,6 +346,21 @@ public class ContentEndpoint implements CustomEndpoint {
                         .description("Create a private template draft from an owned succeeded generation result.")
                         .tag(TAG)
                         .response(responseBuilder().responseCode("201").description("Template draft")))
+                .POST("/templates", this::createTemplate, builder -> builder
+                        .operationId("createTemplate")
+                        .description("Create a private template draft from real content fields and an owned cover.")
+                        .tag(TAG)
+                        .response(responseBuilder().responseCode("201").description("Template draft")))
+                .POST("/templates/{name}/edit", this::editOwnedTemplate, builder -> builder
+                        .operationId("editOwnedTemplate")
+                        .description("Edit an owned draft or rejected template.")
+                        .tag(TAG)
+                        .response(responseBuilder().implementation(Template.class)))
+                .POST("/templates/{name}/self-archive", this::archiveOwnedTemplate, builder -> builder
+                        .operationId("archiveOwnedTemplate")
+                        .description("Archive a non-published template owned by the current identity.")
+                        .tag(TAG)
+                        .response(responseBuilder().implementation(Template.class)))
                 .POST("/templates/{name}/submit", this::submitTemplate, builder -> builder
                         .operationId("submitTemplate")
                         .description("Submit an owned draft template for review.")
@@ -742,6 +759,53 @@ public class ContentEndpoint implements CustomEndpoint {
                 .flatMap(template -> ServerResponse.status(HttpStatus.CREATED).bodyValue(template));
     }
 
+    // 直接创建模板不依赖生成记录，封面与媒体类型由服务层校验。
+    private Mono<ServerResponse> createTemplate(ServerRequest request) {
+        return identity.resolve(request).flatMap(owner -> request
+                .bodyToMono(DraftCreateRequest.class)
+                .switchIfEmpty(Mono.error(new ServerWebInputException("请求体不能为空。")))
+                .flatMap(body -> templates.create(owner, body)
+                        .flatMap(template -> audits
+                                .record(
+                                        request,
+                                        "CREATE_TEMPLATE",
+                                        "Template",
+                                        template.id().toString(),
+                                        createSnapshot(body, template))
+                                .thenReturn(template))))
+                .flatMap(template -> ServerResponse.status(HttpStatus.CREATED).bodyValue(template));
+    }
+
+    // 作者编辑只触达本人的草稿或驳回模板。
+    private Mono<ServerResponse> editOwnedTemplate(ServerRequest request) {
+        var templateId = uuidPath(request, "template-not-found", "模板不存在。");
+        return identity.resolve(request).flatMap(owner -> request
+                .bodyToMono(TemplateOwnerUpdateRequest.class)
+                .switchIfEmpty(Mono.error(new ServerWebInputException("请求体不能为空。")))
+                .flatMap(body -> templates.editOwned(owner, templateId, body)
+                        .flatMap(template -> audits
+                                .record(
+                                        request,
+                                        "EDIT_TEMPLATE_DRAFT",
+                                        "Template",
+                                        template.id().toString(),
+                                        templateSnapshot(template))
+                                .thenReturn(template))))
+                .flatMap(template -> ServerResponse.ok().bodyValue(template));
+    }
+
+    // 作者归档先解析当前身份，再由服务层校验归属。
+    private Mono<ServerResponse> archiveOwnedTemplate(ServerRequest request) {
+        var templateId = uuidPath(request, "template-not-found", "模板不存在。");
+        return identity
+                .resolve(request)
+                .flatMap(owner -> auditedReview(
+                        request,
+                        templates.archiveOwned(owner, templateId),
+                        "ARCHIVE_TEMPLATE",
+                        "Template"));
+    }
+
     // 提交审核后进入后台队列。
     private Mono<ServerResponse> submitTemplate(ServerRequest request) {
         return identity.resolve(request).flatMap(owner -> auditedReview(
@@ -816,6 +880,18 @@ public class ContentEndpoint implements CustomEndpoint {
             TemplateDraftRequest request, Template template) {
         return generatedSnapshot(
                 request.generationTaskId(), request.resultAssetId(), template.categoryKey());
+    }
+
+    // 直接创建快照只记录媒体类型、封面与分类，不写入提示词。
+    private static Map<String, Object> createSnapshot(
+            DraftCreateRequest request, Template template) {
+        var snapshot = new LinkedHashMap<String, Object>();
+        snapshot.put("mediaType", template.mediaType());
+        snapshot.put("coverAssetId", request.coverAssetId().toString());
+        if (template.categoryKey() != null) {
+            snapshot.put("categoryKey", template.categoryKey());
+        }
+        return Map.copyOf(snapshot);
     }
 
     // 生成结果快照只写入实际存在的来源字段。

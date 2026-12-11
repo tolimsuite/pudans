@@ -96,6 +96,16 @@ class DansAdminRoleTemplateRulesTest {
                 "role-template-edit-creation-content",
                 HttpMethod.PUT,
                 API_PREFIX + "/templates/template-a");
+        assertAllowed(
+                BUTTON_TEMPLATE,
+                "role-template-edit-creation-content",
+                HttpMethod.POST,
+                API_PREFIX + "/templates");
+        assertAllowed(
+                BUTTON_TEMPLATE,
+                "role-template-edit-creation-content",
+                HttpMethod.GET,
+                API_PREFIX + "/assets/-/items");
         assertDenied(
                 BUTTON_TEMPLATE,
                 "role-template-edit-creation-content",

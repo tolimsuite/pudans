@@ -16,7 +16,9 @@ import cn.tolim.pudans.contract.creation.Asset;
 import cn.tolim.pudans.contract.creation.CreationValues;
 import cn.tolim.pudans.contract.creation.GenerationTask;
 import cn.tolim.pudans.contract.creation.Template;
+import cn.tolim.pudans.contract.creation.dto.DraftCreateRequest;
 import cn.tolim.pudans.contract.creation.dto.TemplateDraftRequest;
+import cn.tolim.pudans.contract.creation.dto.TemplateOwnerUpdateRequest;
 import cn.tolim.pudans.contract.creation.dto.TemplateReviewRequest;
 import cn.tolim.pudans.contract.creation.dto.TemplateUpdateRequest;
 import cn.tolim.pudans.core.creation.archive.Assets;
@@ -1134,6 +1136,349 @@ class TemplatesTest {
                         }))
                 .verify();
         verifyNoInteractions(templates);
+    }
+
+    @Test
+    void createsAPrivateDraftTemplateFromRealContentFields() {
+        var coverAssetId = UUID.randomUUID();
+        var request = new DraftCreateRequest(
+                "  Poster template  ",
+                "  description  ",
+                "IMAGE",
+                "  poster prompt  ",
+                Map.of("ratio", "1:1"),
+                Map.of("mediaTypes", Map.of()),
+                coverAssetId,
+                "image-design",
+                List.of(" poster ", "poster", ""));
+        when(categories.validate("image-design")).thenReturn(Mono.empty());
+        when(assets.require(ALICE, coverAssetId))
+                .thenReturn(Mono.just(asset(coverAssetId, null, "image", "cover-file")));
+        when(templates.insert(any())).thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
+
+        StepVerifier.create(service.create(ALICE, request))
+                .assertNext(template -> {
+                    assertThat(template.ownerId()).isEqualTo("alice");
+                    assertThat(template.workspaceId()).isEqualTo("workspace-a");
+                    assertThat(template.title()).isEqualTo("Poster template");
+                    assertThat(template.description()).isEqualTo("description");
+                    assertThat(template.mediaType()).isEqualTo("image");
+                    assertThat(template.categoryKey()).isEqualTo("image-design");
+                    assertThat(template.prompt()).isEqualTo("poster prompt");
+                    assertThat(template.settings()).containsEntry("ratio", "1:1");
+                    assertThat(template.parameterSchema()).isEqualTo(Map.of("mediaTypes", Map.of()));
+                    assertThat(template.coverAssetId()).isEqualTo(coverAssetId);
+                    assertThat(template.tags()).containsExactly("poster");
+                    assertThat(template.metadata()).isEmpty();
+                    assertThat(template.status()).isEqualTo(CreationValues.CONTENT_STATUS_DRAFT);
+                    assertThat(template.visibility()).isEqualTo(CreationValues.VISIBILITY_PRIVATE);
+                    assertThat(template.publishedAt()).isNull();
+                    assertThat(template.createdAt()).isEqualTo(NOW);
+                    assertThat(template.updatedAt()).isEqualTo(NOW);
+                    assertThat(template.name()).startsWith("template-");
+                })
+                .verifyComplete();
+    }
+
+    @Test
+    void rejectsDirectCreationWithoutATitle() {
+        StepVerifier.create(service.create(
+                        ALICE,
+                        new DraftCreateRequest(
+                                " ",
+                                null,
+                                "image",
+                                "prompt",
+                                Map.of(),
+                                Map.of(),
+                                UUID.randomUUID(),
+                                null,
+                                List.of())))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(400);
+                            assertThat(api.getCode()).isEqualTo("template-title-required");
+                        }))
+                .verify();
+        verifyNoInteractions(templates, categories, assets);
+    }
+
+    @Test
+    void rejectsDirectCreationWithoutAPrompt() {
+        StepVerifier.create(service.create(
+                        ALICE,
+                        new DraftCreateRequest(
+                                "title",
+                                null,
+                                "image",
+                                " ",
+                                Map.of(),
+                                Map.of(),
+                                UUID.randomUUID(),
+                                null,
+                                List.of())))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(400);
+                            assertThat(api.getCode()).isEqualTo("template-prompt-required");
+                        }))
+                .verify();
+        verifyNoInteractions(templates, categories, assets);
+    }
+
+    @Test
+    void rejectsDirectCreationWithAnUnsupportedMediaType() {
+        StepVerifier.create(service.create(
+                        ALICE,
+                        new DraftCreateRequest(
+                                "title",
+                                null,
+                                "audio",
+                                "prompt",
+                                Map.of(),
+                                Map.of(),
+                                UUID.randomUUID(),
+                                null,
+                                List.of())))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(400);
+                            assertThat(api.getCode()).isEqualTo("template-media-type-invalid");
+                        }))
+                .verify();
+        verifyNoInteractions(templates, categories, assets);
+    }
+
+    @Test
+    void rejectsDirectCreationWithoutACoverAsset() {
+        StepVerifier.create(service.create(
+                        ALICE,
+                        new DraftCreateRequest(
+                                "title",
+                                null,
+                                "image",
+                                "prompt",
+                                Map.of(),
+                                Map.of(),
+                                null,
+                                null,
+                                List.of())))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(400);
+                            assertThat(api.getCode()).isEqualTo("template-cover-asset-required");
+                        }))
+                .verify();
+        verifyNoInteractions(templates, categories, assets);
+    }
+
+    @Test
+    void rejectsDirectCreationWhenTheCategoryDoesNotExist() {
+        var coverAssetId = UUID.randomUUID();
+        when(categories.validate("missing"))
+                .thenReturn(Mono.error(new ApiException(
+                        org.springframework.http.HttpStatus.BAD_REQUEST,
+                        "content-category-invalid",
+                        "分类不存在或已停用。")));
+
+        StepVerifier.create(service.create(
+                        ALICE,
+                        new DraftCreateRequest(
+                                "title",
+                                null,
+                                "image",
+                                "prompt",
+                                Map.of(),
+                                Map.of(),
+                                coverAssetId,
+                                "missing",
+                                List.of())))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api ->
+                                assertThat(api.getCode()).isEqualTo("content-category-invalid")))
+                .verify();
+        verify(assets, never()).require(ALICE, coverAssetId);
+        verify(templates, never()).insert(any());
+    }
+
+    @Test
+    void rejectsDirectCreationWhenTheCoverBelongsToAnotherIdentity() {
+        var coverAssetId = UUID.randomUUID();
+        when(categories.validate(null)).thenReturn(Mono.empty());
+        when(assets.require(ALICE, coverAssetId))
+                .thenReturn(Mono.error(new ApiException(
+                        org.springframework.http.HttpStatus.NOT_FOUND,
+                        "asset-not-found",
+                        "资产不存在。")));
+
+        StepVerifier.create(service.create(
+                        ALICE,
+                        new DraftCreateRequest(
+                                "title",
+                                null,
+                                "image",
+                                "prompt",
+                                Map.of(),
+                                Map.of(),
+                                coverAssetId,
+                                null,
+                                List.of())))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api ->
+                                assertThat(api.getCode()).isEqualTo("asset-not-found")))
+                .verify();
+        verify(templates, never()).insert(any());
+    }
+
+    @Test
+    void rejectsDirectCreationWhenTheCoverKindDoesNotMatchTheMediaType() {
+        var coverAssetId = UUID.randomUUID();
+        when(categories.validate(null)).thenReturn(Mono.empty());
+        when(assets.require(ALICE, coverAssetId))
+                .thenReturn(Mono.just(asset(coverAssetId, null, "video", "cover-file")));
+
+        StepVerifier.create(service.create(
+                        ALICE,
+                        new DraftCreateRequest(
+                                "title",
+                                null,
+                                "image",
+                                "prompt",
+                                Map.of(),
+                                Map.of(),
+                                coverAssetId,
+                                null,
+                                List.of())))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(400);
+                            assertThat(api.getCode()).isEqualTo("template-cover-kind-mismatch");
+                        }))
+                .verify();
+        verify(templates, never()).insert(any());
+    }
+
+    @Test
+    void ownerEditsTheEditableFieldsOfAnOwnedDraft() {
+        var templateId = UUID.randomUUID();
+        var coverAssetId = UUID.randomUUID();
+        var draft = template(templateId, "alice", "draft", "private", null);
+        var request = new TemplateOwnerUpdateRequest(
+                "  New title  ",
+                "  New description  ",
+                List.of(" poster ", "poster", " "),
+                "image-design",
+                coverAssetId,
+                "  New prompt  ",
+                Map.of("ratio", "16:9"));
+        when(categories.validate("image-design")).thenReturn(Mono.empty());
+        when(templates.findById(templateId)).thenReturn(Mono.just(draft));
+        when(assets.require(ALICE, coverAssetId))
+                .thenReturn(Mono.just(asset(coverAssetId, null, "image", "cover-file")));
+        when(templates.updateOwnedContent(any(Template.class), eq(NOW)))
+                .thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
+
+        StepVerifier.create(service.editOwned(ALICE, templateId, request))
+                .assertNext(updated -> {
+                    assertThat(updated.title()).isEqualTo("New title");
+                    assertThat(updated.description()).isEqualTo("New description");
+                    assertThat(updated.tags()).containsExactly("poster");
+                    assertThat(updated.categoryKey()).isEqualTo("image-design");
+                    assertThat(updated.coverAssetId()).isEqualTo(coverAssetId);
+                    assertThat(updated.prompt()).isEqualTo("New prompt");
+                    assertThat(updated.settings()).containsEntry("ratio", "16:9");
+                    assertThat(updated.mediaType()).isEqualTo("image");
+                    assertThat(updated.parameterSchema()).isEmpty();
+                    assertThat(updated.status()).isEqualTo("draft");
+                    assertThat(updated.updatedAt()).isEqualTo(NOW);
+                })
+                .verifyComplete();
+    }
+
+    @Test
+    void rejectsOwnerEditingWhenTheTemplateIsNotDraftOrRejected() {
+        var templateId = UUID.randomUUID();
+        var submitted = template(templateId, "alice", "submitted", "private", null);
+        when(templates.findById(templateId)).thenReturn(Mono.just(submitted));
+
+        StepVerifier.create(service.editOwned(
+                        ALICE,
+                        templateId,
+                        new TemplateOwnerUpdateRequest(
+                                "title", null, List.of(), null, null, "prompt", Map.of())))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(409);
+                            assertThat(api.getCode()).isEqualTo("template-not-editable");
+                        }))
+                .verify();
+        verify(templates, never()).updateOwnedContent(any(), any());
+    }
+
+    @Test
+    void rejectsOwnerEditingAnotherOwnersTemplate() {
+        var templateId = UUID.randomUUID();
+        when(templates.findById(templateId))
+                .thenReturn(Mono.just(template(templateId, "bob", "draft", "private", null)));
+
+        StepVerifier.create(service.editOwned(
+                        ALICE,
+                        templateId,
+                        new TemplateOwnerUpdateRequest(
+                                "title", null, List.of(), null, null, "prompt", Map.of())))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(404);
+                            assertThat(api.getCode()).isEqualTo("template-not-found");
+                        }))
+                .verify();
+        verify(templates, never()).updateOwnedContent(any(), any());
+    }
+
+    @Test
+    void rejectsOwnerEditingWithoutAPrompt() {
+        StepVerifier.create(service.editOwned(
+                        ALICE,
+                        UUID.randomUUID(),
+                        new TemplateOwnerUpdateRequest(
+                                "title", null, List.of(), null, null, " ", Map.of())))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(400);
+                            assertThat(api.getCode()).isEqualTo("template-prompt-required");
+                        }))
+                .verify();
+        verifyNoInteractions(templates);
+    }
+
+    @Test
+    void archivesAnOwnedNonPublishedTemplate() {
+        var templateId = UUID.randomUUID();
+        var draft = template(templateId, "alice", "draft", "private", null);
+        var archived = template(templateId, "alice", "archived", "private", null);
+        when(templates.findById(templateId)).thenReturn(Mono.just(draft));
+        when(templates.updateStatus(templateId, "archived", "private", null, NOW))
+                .thenReturn(Mono.just(archived));
+
+        StepVerifier.create(service.archiveOwned(ALICE, templateId))
+                .assertNext(result -> assertThat(result.status()).isEqualTo("archived"))
+                .verifyComplete();
+    }
+
+    @Test
+    void rejectsArchivingAnotherOwnersTemplate() {
+        var templateId = UUID.randomUUID();
+        when(templates.findById(templateId))
+                .thenReturn(Mono.just(template(templateId, "bob", "draft", "private", null)));
+
+        StepVerifier.create(service.archiveOwned(ALICE, templateId))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(404);
+                            assertThat(api.getCode()).isEqualTo("template-not-found");
+                        }))
+                .verify();
+        verify(templates, never()).updateStatus(any(), any(), any(), any(), any());
     }
 
     private static Template template(

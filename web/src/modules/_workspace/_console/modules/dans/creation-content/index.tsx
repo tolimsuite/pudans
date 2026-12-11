@@ -115,6 +115,7 @@ export function CreationContentView() {
     const deepLinkId = searchParams.get("id") ?? undefined;
     const [tab, setTab] = useState<ContentTab>(deepLinkTab ?? "works");
     const [createOpen, setCreateOpen] = useState(false);
+    const [templateCreateOpen, setTemplateCreateOpen] = useState(false);
     const [editingTemplate, setEditingTemplate] = useState<Template>();
     const [editingActivity, setEditingActivity] = useState<Activity>();
     const [dismissedTemplateId, setDismissedTemplateId] = useState<string>();
@@ -301,6 +302,7 @@ export function CreationContentView() {
                             icon={<EditIcon />}
                             onClick={(event) => {
                                 event.stopPropagation();
+                                setTemplateCreateOpen(false);
                                 setEditingTemplate(row);
                             }}
                             shape="square"
@@ -414,6 +416,18 @@ export function CreationContentView() {
                                 新建活动
                             </Button>
                         ) : null}
+                        {tab === "templates" && canEditContent ? (
+                            <Button
+                                icon={<AddIcon />}
+                                onClick={() => {
+                                    closeTemplateDialog();
+                                    setTemplateCreateOpen(true);
+                                }}
+                                theme="primary"
+                            >
+                                新建模板
+                            </Button>
+                        ) : null}
                         <Button
                             icon={<RefreshIcon />}
                             loading={activeQuery.isFetching}
@@ -495,6 +509,12 @@ export function CreationContentView() {
                     onClose={closeTemplateDialog}
                     onSaved={() => void templatesQuery.refetch()}
                     template={activeTemplate}
+                />
+            ) : null}
+            {templateCreateOpen && !activeTemplate ? (
+                <TemplateEditDialog
+                    onClose={() => setTemplateCreateOpen(false)}
+                    onSaved={() => void templatesQuery.refetch()}
                 />
             ) : null}
             {activeActivity ? (

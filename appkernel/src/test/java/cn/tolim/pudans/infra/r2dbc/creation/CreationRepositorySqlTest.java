@@ -648,6 +648,38 @@ class CreationRepositorySqlTest {
     }
 
     @Test
+    void ownerTemplateUpdateRequiresOwnerWorkspaceAndEditableStatus() {
+        var repository = new TemplateRepository(databaseClient);
+        var template = template();
+
+        assertSql(
+                () -> repository.updateOwnedContent(template, NOW),
+                TEMPLATE_JSON_ALIASES);
+        var update = queries.getLast();
+        assertThat(update)
+                .contains(
+                        "UPDATE creation_templates",
+                        "SET title = :title",
+                        "description = :description",
+                        "category_key = :categoryKey",
+                        "prompt = :prompt",
+                        "settings_jsonb = CAST(:settings AS jsonb)",
+                        "cover_asset_id = CAST(:coverAssetId AS uuid)",
+                        "tags_jsonb = CAST(:tags AS jsonb)",
+                        "WHERE id = :id",
+                        "owner_id = :ownerId",
+                        "workspace_id = :workspaceId",
+                        "status IN (:draftStatus, :rejectedStatus)",
+                        "updated_at = :updatedAt");
+        assertThat(update).doesNotContain("media_type = :mediaType");
+        assertThat(update).doesNotContain("parameter_schema_jsonb =");
+        verify(lastSpec).bind("ownerId", IDENTITY.ownerId());
+        verify(lastSpec).bind("workspaceId", IDENTITY.workspaceId());
+        verify(lastSpec).bind("draftStatus", CreationValues.CONTENT_STATUS_DRAFT);
+        verify(lastSpec).bind("rejectedStatus", CreationValues.CONTENT_STATUS_REJECTED);
+    }
+
+    @Test
     void subjectQueriesReadJsonbAsText() {
         var repository = new SubjectRepository(databaseClient);
         var subject = subject();

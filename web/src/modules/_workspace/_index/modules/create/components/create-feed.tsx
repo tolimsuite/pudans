@@ -5,12 +5,13 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRightIcon, BrowseGalleryIcon, CalendarIcon, EditIcon, FileIcon } from "tdesign-icons-react";
 import { Button, Loading, Tag } from "tdesign-react";
 
-import { GlobalDialog } from "@/components/ui/global-dialog";
+import { GlobalDialog, confirmGlobalDialog } from "@/components/ui";
 import { CONSOLE_WORKSPACE_KEY } from "@/composables/workspace-navigation";
+import { useMessagePrompt } from "@/hooks/ui/use-message-prompt";
 import { consoleErrorMessage } from "@/modules/_workspace/_console/composables/_errors";
 import type { Activity, Template } from "@/modules/_workspace/_console/modules/dans/composables/_dans";
 import { listMyPublishedWorks } from "@/modules/_workspace/_index/composables/_work";
@@ -30,6 +31,7 @@ import {
 } from "../../../components/floating-chat-composer/composer-types";
 import {
     CREATE_MY_PUBLISHED_WORKS_QUERY_KEY,
+    CREATE_MY_TEMPLATES_QUERY_KEY,
     CREATE_PUBLIC_WORKS_QUERY_KEY,
     CREATE_RESULT_ASSETS_QUERY_KEY,
     CREATE_SECTIONS,
@@ -37,10 +39,17 @@ import {
     type CreateSection,
 } from "../composables/_create";
 import { isActiveGenerationTask, useCreationTasks } from "../composables/_generation";
-import { listPublicActivities, listPublicTemplates } from "../composables/_public-content";
+import {
+    archiveOwnedTemplate,
+    listMyTemplates,
+    listPublicActivities,
+    listPublicTemplates,
+    submitOwnedTemplate,
+} from "../composables/_public-content";
 import styles from "../styles/create-view.module.css";
 import { AssetCoverImage } from "./asset-cover-image";
 import { CreateShowcaseFeed } from "./create-showcase-feed";
+import { TemplateOwnerEditDialog } from "./template-owner-edit-dialog";
 
 function FeedNotice({ error }: { error: unknown }) {
     // 错误提示复用统一解析，保留后端返回的可读文案。
@@ -163,6 +172,46 @@ function DiscoverFeed({
 }
 
 type TemplateModels = Partial<Record<ComposerMediaMode, readonly ComposerModelOption[]>>;
+
+export type TemplateScope = "mine" | "public";
+
+const TEMPLATE_STATUS_LABELS: Record<string, string> = {
+    approved: "已通过",
+    archived: "已归档",
+    draft: "草稿",
+    published: "已上架",
+    rejected: "已驳回",
+    submitted: "审核中",
+};
+
+type TemplateStatusTheme = "danger" | "default" | "primary" | "success" | "warning";
+
+function templateStatusLabel(status?: string): string {
+    return status ? (TEMPLATE_STATUS_LABELS[status] ?? status) : "未知";
+}
+
+function templateStatusTheme(status?: string): TemplateStatusTheme {
+    if (status === "rejected") {
+        return "danger";
+    }
+    if (status === "submitted") {
+        return "warning";
+    }
+    if (status === "published") {
+        return "success";
+    }
+    if (status === "approved") {
+        return "primary";
+    }
+
+    return "default";
+}
+
+function templateReviewNote(template: Template): string | undefined {
+    const reviewNote = template.metadata?.reviewNote;
+
+    return typeof reviewNote === "string" && reviewNote.trim() ? reviewNote.trim() : undefined;
+}
 
 type TemplateParameter = {
     key: string;
@@ -369,6 +418,43 @@ function TemplateCover({
     );
 }
 
+function TemplatePreviewDialog({
+    canUse,
+    footer,
+    modelsByMediaMode,
+    onClose,
+    open,
+    showUseNotice = true,
+    template,
+}: {
+    canUse: boolean;
+    footer: ReactNode;
+    modelsByMediaMode: TemplateModels;
+    onClose: () => void;
+    open: boolean;
+    showUseNotice?: boolean;
+    template: Template | null;
+}) {
+    return (
+        <GlobalDialog
+            footer={footer}
+            onClose={onClose}
+            open={open}
+            title="模板预览"
+            width="min(960px, calc(100vw - 32px))"
+        >
+            {template ? (
+                <TemplatePreview
+                    canUse={canUse}
+                    modelsByMediaMode={modelsByMediaMode}
+                    showUseNotice={showUseNotice}
+                    template={template}
+                />
+            ) : null}
+        </GlobalDialog>
+    );
+}
+
 function TemplateFeed({
     category,
     isAdmin,
@@ -433,7 +519,11 @@ function TemplateFeed({
             ) : templates.length === 0 ? (
                 query.isError ? null : (
                     <FeedState
-                        copy={category === null ? "模板发布后会出现在这里。" : "切换其他分类查看可用模板。"}
+                        copy={
+                            category === null
+                                ? "切到「发现」打开生成结果详情，在底部操作栏点击「发布为模板」。"
+                                : "切换其他分类查看可用模板。"
+                        }
                         icon={<FileIcon size={22} />}
                         title="暂无可用模板"
                     />
@@ -451,7 +541,8 @@ function TemplateFeed({
                     ))}
                 </div>
             )}
-            <GlobalDialog
+            <TemplatePreviewDialog
+                canUse={selectedTemplateCanUse}
                 footer={
                     <div className={styles.templateDialogFooter}>
                         <Button onClick={closeTemplate} size="large" variant="outline">
@@ -467,29 +558,206 @@ function TemplateFeed({
                         </Button>
                     </div>
                 }
+                modelsByMediaMode={modelsByMediaMode}
                 onClose={closeTemplate}
                 open={selectedTemplate !== null}
-                title="模板预览"
-                width="min(960px, calc(100vw - 32px))"
-            >
-                {selectedTemplate ? (
-                    <TemplatePreview
-                        canUse={canUseTemplate(selectedTemplate)}
-                        modelsByMediaMode={modelsByMediaMode}
-                        template={selectedTemplate}
+                template={selectedTemplate}
+            />
+        </>
+    );
+}
+
+function TemplateMineFeed({ modelsByMediaMode }: { modelsByMediaMode: TemplateModels }) {
+    // 我的模板保留全部审核状态，失败信息直接复用后端返回内容。
+    const queryClient = useQueryClient();
+    const prompt = useMessagePrompt();
+    const query = useQuery({
+        queryFn: () => listMyTemplates(100),
+        queryKey: CREATE_MY_TEMPLATES_QUERY_KEY,
+    });
+    const templates = query.data ?? [];
+    const triggerRef = useRef<HTMLButtonElement | null>(null);
+    const restoreFocusRef = useRef(true);
+    const [selectedTemplate, setSelectedTemplate] = useState<Template | null>(null);
+    const [editingTemplate, setEditingTemplate] = useState<Template | null>(null);
+    const refresh = () => void queryClient.invalidateQueries({ queryKey: CREATE_MY_TEMPLATES_QUERY_KEY });
+    const submitMutation = useMutation({
+        mutationFn: submitOwnedTemplate,
+        onError: (error) => prompt.error({ content: consoleErrorMessage(error) }),
+        onSuccess: () => {
+            prompt.success("模板已提交审核。");
+            refresh();
+        },
+    });
+    const archiveMutation = useMutation({
+        mutationFn: archiveOwnedTemplate,
+        onError: (error) => prompt.error({ content: consoleErrorMessage(error) }),
+        onSuccess: () => {
+            prompt.success("模板已归档。");
+            refresh();
+        },
+    });
+
+    function openTemplate(template: Template, trigger: HTMLButtonElement) {
+        triggerRef.current = trigger;
+        restoreFocusRef.current = true;
+        setSelectedTemplate(template);
+    }
+
+    function closeTemplate() {
+        setSelectedTemplate(null);
+
+        if (restoreFocusRef.current) {
+            window.setTimeout(() => triggerRef.current?.focus(), 0);
+        }
+    }
+
+    function requestArchive(template: Template) {
+        confirmGlobalDialog({
+            content: "归档后模板会保留在记录中，但不能再提交审核或上架。",
+            confirmText: "归档",
+            danger: true,
+            onConfirm: () => archiveMutation.mutate(template.id),
+            title: "归档模板",
+        });
+    }
+
+    return (
+        <>
+            {query.isError ? <FeedNotice error={query.error} /> : null}
+            {query.isLoading && templates.length === 0 ? (
+                <FeedState
+                    copy="正在读取你的模板与审核状态。"
+                    icon={<Loading loading size="18px" />}
+                    title="正在加载我的模板"
+                />
+            ) : templates.length === 0 ? (
+                query.isError ? null : (
+                    <FeedState
+                        copy="切到「发现」打开生成结果详情，再在底部操作栏点击「发布为模板」。"
+                        icon={<FileIcon size={22} />}
+                        title="暂无我的模板"
                     />
-                ) : null}
-            </GlobalDialog>
+                )
+            ) : (
+                <div className={`${styles.templateGrid} ${styles.contentMasonry}`}>
+                    {templates.map((template) => {
+                        const reviewNote = templateReviewNote(template);
+                        const editable = template.status === "draft" || template.status === "rejected";
+                        const submittable = editable;
+                        const archivable = template.status !== "published" && template.status !== "archived";
+                        const submitPending = submitMutation.isPending && submitMutation.variables === template.id;
+                        const archivePending = archiveMutation.isPending && archiveMutation.variables === template.id;
+                        const pending = submitPending || archivePending;
+
+                        return (
+                            <TemplateTile
+                                badge={
+                                    <Tag size="small" theme={templateStatusTheme(template.status)} variant="light">
+                                        {templateStatusLabel(template.status)}
+                                    </Tag>
+                                }
+                                footer={
+                                    <>
+                                        {reviewNote ? (
+                                            <p className={styles.templateMineReviewNote}>审核意见：{reviewNote}</p>
+                                        ) : null}
+                                        <div className={styles.templateMineActions}>
+                                            {editable ? (
+                                                <Button
+                                                    disabled={pending}
+                                                    onClick={(event) => {
+                                                        event.stopPropagation();
+                                                        setEditingTemplate(template);
+                                                    }}
+                                                    size="small"
+                                                    variant="text"
+                                                >
+                                                    编辑
+                                                </Button>
+                                            ) : null}
+                                            {submittable ? (
+                                                <Button
+                                                    disabled={pending}
+                                                    loading={submitPending}
+                                                    onClick={(event) => {
+                                                        event.stopPropagation();
+                                                        submitMutation.mutate(template.id);
+                                                    }}
+                                                    size="small"
+                                                    theme="primary"
+                                                    variant="outline"
+                                                >
+                                                    提交审核
+                                                </Button>
+                                            ) : null}
+                                            {archivable ? (
+                                                <Button
+                                                    disabled={pending}
+                                                    loading={archivePending}
+                                                    onClick={(event) => {
+                                                        event.stopPropagation();
+                                                        requestArchive(template);
+                                                    }}
+                                                    size="small"
+                                                    theme="danger"
+                                                    variant="text"
+                                                >
+                                                    归档
+                                                </Button>
+                                            ) : null}
+                                        </div>
+                                    </>
+                                }
+                                isAdmin={false}
+                                key={template.id}
+                                modelsByMediaMode={modelsByMediaMode}
+                                onOpen={openTemplate}
+                                template={template}
+                            />
+                        );
+                    })}
+                </div>
+            )}
+            <TemplatePreviewDialog
+                canUse={selectedTemplate ? canUseTemplate(selectedTemplate) : false}
+                footer={
+                    <div className={styles.templateDialogFooter}>
+                        <Button onClick={closeTemplate} size="large" variant="outline">
+                            关闭
+                        </Button>
+                    </div>
+                }
+                modelsByMediaMode={modelsByMediaMode}
+                onClose={closeTemplate}
+                open={selectedTemplate !== null}
+                showUseNotice={false}
+                template={selectedTemplate}
+            />
+            {editingTemplate ? (
+                <TemplateOwnerEditDialog
+                    onClose={() => setEditingTemplate(null)}
+                    onSaved={() => {
+                        refresh();
+                        setEditingTemplate(null);
+                    }}
+                    template={editingTemplate}
+                />
+            ) : null}
         </>
     );
 }
 
 function TemplateTile({
+    badge,
+    footer,
     isAdmin,
     modelsByMediaMode,
     onOpen,
     template,
 }: {
+    badge?: ReactNode;
+    footer?: ReactNode;
     isAdmin: boolean;
     modelsByMediaMode: TemplateModels;
     onOpen: (template: Template, trigger: HTMLButtonElement) => void;
@@ -526,6 +794,7 @@ function TemplateTile({
                 />
             ) : null}
             <div className={styles.templateBody}>
+                {badge}
                 <h3 className={styles.templateTitle}>{title}</h3>
                 <p className={styles.templateDescription}>{description}</p>
                 {parameters.length > 0 ? (
@@ -542,6 +811,7 @@ function TemplateTile({
                     <span>使用模型</span>
                     <b>{templateModelLabel(template, modelsByMediaMode)}</b>
                 </div>
+                {footer}
             </div>
         </article>
     );
@@ -550,10 +820,12 @@ function TemplateTile({
 function TemplatePreview({
     canUse,
     modelsByMediaMode,
+    showUseNotice = true,
     template,
 }: {
     canUse: boolean;
     modelsByMediaMode: TemplateModels;
+    showUseNotice?: boolean;
     template: Template;
 }) {
     // 预览展示封面、关键参数和原始 Prompt，确认后由输入框接管编辑。
@@ -599,7 +871,7 @@ function TemplatePreview({
                 <span>预设 Prompt</span>
                 {prompt ? <pre>{prompt}</pre> : <p>该模板暂未提供预设 Prompt。</p>}
             </div>
-            {!canUse ? (
+            {showUseNotice && !canUse ? (
                 <div className={styles.templatePreviewNotice}>
                     {prompt ? "该模板类型暂不支持一键使用。" : "该模板暂未提供预设 Prompt，无法一键带入。"}
                 </div>
@@ -845,6 +1117,7 @@ type CreateFeedProps = {
     modelsByMediaMode: TemplateModels;
     onUseTemplate: (preset: ComposerTemplatePreset) => void;
     section: CreateSection;
+    templateScope: TemplateScope;
 };
 
 export function CreateFeed({
@@ -854,9 +1127,14 @@ export function CreateFeed({
     modelsByMediaMode,
     onUseTemplate,
     section,
+    templateScope,
 }: CreateFeedProps) {
     // 分区决定数据源，模板与活动各自使用独立查询。
     if (section === CREATE_SECTIONS.templates) {
+        if (templateScope === "mine") {
+            return <TemplateMineFeed modelsByMediaMode={modelsByMediaMode} />;
+        }
+
         return (
             <TemplateFeed
                 category={category}

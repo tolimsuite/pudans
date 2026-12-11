@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
+import { type GenerationTaskSummary, GenerationTaskSummaryStatusEnum } from "@pudans-dev/api-client";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { confirmGlobalDialog } from "@/components/ui";
-import { shareLink } from "@/composables/share";
+import { localShareWarning, shareCountWarning, shareLink, shareSuccessMessage } from "@/composables/share";
 import { useCopyToClipboard } from "@/hooks/ui/use-copy-to-clipboard";
 import { useMessagePrompt } from "@/hooks/ui/use-message-prompt";
 import { consoleErrorMessage } from "@/modules/_workspace/_console/composables/_errors";
@@ -19,6 +20,7 @@ import {
     type WorkRecord,
     deleteOwnWork,
     renameWork,
+    shareWork,
     unpublishWork,
 } from "@/modules/_workspace/_index/composables/_work";
 import type { WorkspaceAsset } from "@/modules/_workspace/_index/composables/_workspace-assets";
@@ -39,7 +41,12 @@ import {
     exploreItemTitle,
 } from "@/modules/_workspace/_index/modules/explore/composables/_explore";
 import { useWorkRemix } from "@/modules/_workspace/_index/modules/explore/composables/_remix";
-import { indexExploreWorkHref, indexGenerationHref } from "@/routes/(_workspace)/(_index)/paths";
+import {
+    INDEX_PAGE_KEYS,
+    indexExploreWorkHref,
+    indexGenerationHref,
+    indexPageHref,
+} from "@/routes/(_workspace)/(_index)/paths";
 
 import {
     CREATE_MY_PUBLISHED_WORKS_QUERY_KEY,
@@ -49,6 +56,7 @@ import {
 } from "../composables/_create";
 import { CREATION_TASKS_QUERY_KEY, retryGenerationTask, selfPublishGeneratedWork } from "../composables/_generation";
 import styles from "../styles/create-view.module.css";
+import { TemplatePublishDialog } from "./template-publish-dialog";
 
 type WorkTask = {
     createdAt?: string;
@@ -57,6 +65,7 @@ type WorkTask = {
     id?: string;
     mediaType?: string;
     modelId?: string;
+    modelName?: string;
     prompt?: string;
     resultAssetIds?: readonly string[];
     status?: string;
@@ -74,10 +83,6 @@ type WorkCard = {
 
 type ComposerModelsByMediaMode = Partial<Record<ComposerMediaMode, readonly ComposerModelOption[]>>;
 
-type RetryPatch = {
-    status: string;
-};
-
 type CreateShowcaseFeedProps = {
     items: readonly ExploreItem[];
     mediaType: CreateMediaFilter;
@@ -89,6 +94,9 @@ type CreateShowcaseFeedProps = {
 };
 
 const TASK_TITLE_MAX_LENGTH = 22;
+
+const GENERIC_MEDIA_NAME =
+    /^(?:image|video|audio|output|result)[-_ ]?\d*\.(?:png|jpe?g|webp|gif|mp4|mov|webm|mp3|wav|m4a|aac)$/i;
 
 const DISMISSED_TASKS_KEY = "pudans.index.create.dismissed-failed-tasks";
 
@@ -190,18 +198,27 @@ function taskFallbackTitle(kind: "audio" | "image" | "video"): string {
     return kind === "audio" ? "新的音频任务" : kind === "video" ? "新的视频任务" : "新的图片任务";
 }
 
-function cardShareUrl(card: WorkCard): string {
-    const path = card.taskId
-        ? indexGenerationHref(card.taskId)
-        : card.item.workId
-          ? indexExploreWorkHref(card.item.workId)
-          : null;
+function cardSharePath(card: WorkCard, workId?: string): string {
+    const publicWorkId = workId ?? card.item.workId;
 
-    return path ? new URL(path, window.location.origin).toString() : window.location.href;
+    if (publicWorkId) {
+        return indexExploreWorkHref(publicWorkId);
+    }
+    if (card.taskId) {
+        return indexGenerationHref(card.taskId);
+    }
+
+    return indexPageHref(INDEX_PAGE_KEYS.create);
 }
 
-// 任务只记录模型标识，展示时回查创作目录里的模型名称。
+// 优先使用任务返回的模型名，缺失时回查创作目录。
 function taskModelLabel(task: WorkTask, modelsByMediaMode: ComposerModelsByMediaMode): string | undefined {
+    const modelName = task.modelName?.trim();
+
+    if (modelName) {
+        return modelName;
+    }
+
     const modelId = task.modelId?.trim();
 
     if (!modelId) {
@@ -216,7 +233,13 @@ function taskModelLabel(task: WorkTask, modelsByMediaMode: ComposerModelsByMedia
             candidate.requestId?.toLowerCase() === modelId.toLowerCase(),
     );
 
-    return option?.label ?? modelId;
+    return option?.label ?? "未知模型";
+}
+
+function preferredAssetTitle(name: string | undefined): string | undefined {
+    const trimmed = name?.trim();
+
+    return trimmed && !GENERIC_MEDIA_NAME.test(trimmed) ? trimmed : undefined;
 }
 
 type TaskResultCardProps = {
@@ -239,6 +262,23 @@ function TaskResultCard({ asset, item, onOpen, priority }: TaskResultCardProps) 
     return <ExploreCard item={resolvedItem} onOpen={onOpen} priority={priority} status="completed" />;
 }
 
+type TemplateAsset = {
+    assetId: string;
+    taskId: string;
+};
+
+function templateAssetOf(card: WorkCard): TemplateAsset | null {
+    const taskId = card.taskId?.trim();
+    const assetId = card.resultAsset?.id?.trim();
+    const kind = card.resultAsset?.kind?.toLowerCase();
+
+    if (!taskId || !assetId || (kind !== "image" && kind !== "video")) {
+        return null;
+    }
+
+    return { assetId, taskId };
+}
+
 export function CreateShowcaseFeed({
     items,
     mediaType,
@@ -251,7 +291,7 @@ export function CreateShowcaseFeed({
     // 作品与生成任务共用卡片网格，任务只展示真实状态和重试入口
     const { copy } = useCopyToClipboard();
     const [selectedDetail, setSelectedDetail] = useState<{ card: WorkCard; item: ExploreItem } | null>(null);
-    const [retryPatches, setRetryPatches] = useState<Record<string, RetryPatch>>({});
+    const [templateSource, setTemplateSource] = useState<TemplateAsset | null>(null);
     const [renaming, setRenaming] = useState<{ assetId?: string; title: string; workId?: string } | null>(null);
     const dismissedTaskIds = useSyncExternalStore(
         subscribeDismissedTasks,
@@ -309,8 +349,12 @@ export function CreateShowcaseFeed({
         mutationFn: retryGenerationTask,
         onError: (error) => prompt.error(consoleErrorMessage(error)),
         onSuccess: (_task, taskId) => {
-            setRetryPatches((patches) => ({ ...patches, [taskId]: { status: "retry_queued" } }));
             prompt.success("已提交重新生成。");
+            queryClient.setQueriesData<GenerationTaskSummary[]>({ queryKey: CREATION_TASKS_QUERY_KEY }, (cached) =>
+                cached?.map((task) =>
+                    task.id === taskId ? { ...task, status: GenerationTaskSummaryStatusEnum.RetryQueued } : task,
+                ),
+            );
             void queryClient.invalidateQueries({ queryKey: CREATION_TASKS_QUERY_KEY });
         },
     });
@@ -378,6 +422,9 @@ export function CreateShowcaseFeed({
             void queryClient.invalidateQueries({ queryKey: CREATE_RESULT_ASSETS_QUERY_KEY });
             void queryClient.invalidateQueries({ queryKey: EXPLORE_FEED_QUERY_KEY });
         },
+    });
+    const shareMutation = useMutation({
+        mutationFn: (workId: string) => shareWork(workId),
     });
     const unpublishMutation = useMutation({
         mutationFn: (input: { assetId?: string; workId: string }) => unpublishWork(input.workId),
@@ -454,12 +501,18 @@ export function CreateShowcaseFeed({
     );
     const completedCards = useMemo<WorkCard[]>(
         () =>
-            visibleItems.map((item) => ({
-                item,
-                key: item.assetId,
-                status: "completed",
-            })),
-        [visibleItems],
+            visibleItems.map((item) => {
+                const resultAsset = assetsById.get(item.assetId);
+
+                return {
+                    item,
+                    key: item.assetId,
+                    resultAsset,
+                    status: "completed",
+                    taskId: resultAsset?.generationTaskId?.trim() || undefined,
+                };
+            }),
+        [assetsById, visibleItems],
     );
     const completedTaskCards = useMemo<WorkCard[]>(() => {
         const seenAssetIds = new Set(visibleItems.map((item) => item.assetId));
@@ -504,7 +557,7 @@ export function CreateShowcaseFeed({
                         ownerId: sessionQuery.data?.username,
                         prompt,
                         status: "completed",
-                        title: assetName || taskTitle(prompt, taskFallbackTitle(kind)),
+                        title: taskTitle(prompt, preferredAssetTitle(assetName) ?? taskFallbackTitle(kind)),
                         width: asset.width,
                     },
                     key: `task-result-${asset.id}`,
@@ -530,7 +583,7 @@ export function CreateShowcaseFeed({
         () =>
             visibleTasks.map((task) => {
                 const kind = mediaKind(task);
-                const rawStatus = retryPatches[task.id]?.status ?? task.status;
+                const rawStatus = task.status;
                 const status = cardStatus(rawStatus);
 
                 return {
@@ -551,7 +604,7 @@ export function CreateShowcaseFeed({
                     taskId: task.id,
                 };
             }),
-        [currentAuthorAvatar, currentAuthorName, modelsByMediaMode, retryPatches, visibleTasks],
+        [currentAuthorAvatar, currentAuthorName, modelsByMediaMode, visibleTasks],
     );
     const cards = useMemo(() => {
         const completed = [...completedCards, ...completedTaskCards];
@@ -575,6 +628,15 @@ export function CreateShowcaseFeed({
             ? [pinnedTaskCard, ...ordered.filter((card) => card.key !== pinnedTaskCard.key)]
             : ordered;
     }, [completedCards, completedTaskCards, taskCards, tasks]);
+    const selectedTemplateAsset = selectedDetail ? templateAssetOf(selectedDetail.card) : null;
+    const openTemplatePublish = () => {
+        if (!selectedTemplateAsset) {
+            return;
+        }
+
+        setSelectedDetail(null);
+        setTemplateSource(selectedTemplateAsset);
+    };
     const openDetail = useCallback((card: WorkCard, item: ExploreItem, trigger: HTMLButtonElement) => {
         triggerRef.current = trigger;
         setSelectedDetail({ card, item });
@@ -591,16 +653,22 @@ export function CreateShowcaseFeed({
         }
 
         setSharingKey(card.key);
-        const shareUrl = cardShareUrl(card);
+        const publicWorkId =
+            card.item.workId ?? (card.resultAsset ? workIdByAssetId.get(card.resultAsset.id) : undefined);
+        const publicShare = Boolean(publicWorkId);
 
         try {
-            const outcome = await shareLink({
+            const { outcome, url: shareUrl } = await shareLink({
                 copy,
+                path: cardSharePath(card, publicWorkId),
                 title: exploreItemTitle(card.item),
-                url: shareUrl,
             });
 
             if (outcome === "cancelled") {
+                return;
+            }
+            if (outcome === "local-only") {
+                prompt.warning(localShareWarning(shareUrl));
                 return;
             }
             if (outcome === "failed") {
@@ -611,7 +679,16 @@ export function CreateShowcaseFeed({
                 return;
             }
 
-            prompt.success(outcome === "shared" ? "分享成功。" : "分享链接已复制。");
+            if (publicWorkId) {
+                try {
+                    await shareMutation.mutateAsync(publicWorkId);
+                } catch (error) {
+                    prompt.warning(shareCountWarning(outcome, consoleErrorMessage(error)));
+                    return;
+                }
+            }
+
+            prompt.success(shareSuccessMessage(outcome, publicShare ? "member" : "restricted"));
         } finally {
             setSharingKey(null);
         }
@@ -623,7 +700,7 @@ export function CreateShowcaseFeed({
 
         confirmGlobalDialog({
             title: "发布到探索",
-            content: `将“${exploreItemTitle(card.item)}”公开到探索页，所有人都可以看到。`,
+            content: `将“${exploreItemTitle(card.item)}”发布到探索页后，拥有探索权限的已登录成员可以查看。`,
             confirmText: "发布",
             onConfirm: () => {
                 publishMutation.mutate({
@@ -746,6 +823,13 @@ export function CreateShowcaseFeed({
                     dialogTitle={renaming.workId ? "重命名作品" : "重命名资产"}
                 />
             ) : null}
+            {templateSource ? (
+                <TemplatePublishDialog
+                    generationTaskId={templateSource.taskId}
+                    onClose={() => setTemplateSource(null)}
+                    resultAssetId={templateSource.assetId}
+                />
+            ) : null}
             {selectedDetail ? (
                 <ExploreDetailModal
                     context="create"
@@ -779,6 +863,7 @@ export function CreateShowcaseFeed({
                             ? () => requestPublish(selectedDetail.card)
                             : undefined
                     }
+                    onPublishTemplate={selectedTemplateAsset ? openTemplatePublish : undefined}
                     onShare={
                         selectedDetail.card.status === "completed"
                             ? () => void shareCard(selectedDetail.card)

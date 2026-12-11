@@ -150,7 +150,10 @@ tasks.register('validateOpenApiDocs') {
                 '/works/{name}',
                 '/works/{name}/archive',
                 '/works/{name}/category',
+                '/templates',
                 '/templates/-/draft',
+                '/templates/{name}/edit',
+                '/templates/{name}/self-archive',
                 '/templates/{name}/submit',
                 '/templates/{name}/archive',
                 '/templates/{name}/category',
@@ -167,7 +170,9 @@ tasks.register('validateOpenApiDocs') {
             assert paths.any { it.endsWith(suffix) }: "API must expose ${suffix}"
         }
         def creationRequests = [
+                '/templates'                                              : 'DraftCreateRequest',
                 '/templates/-/draft'                                      : 'TemplateDraftRequest',
+                '/templates/{name}/edit'                                  : 'TemplateOwnerUpdateRequest',
                 '/works/{name}/category'                                  : 'ContentCategoryRequest',
                 '/templates/{name}/category'                              : 'ContentCategoryRequest',
                 '/activities/-/create'                                    : 'ActivityUpsertRequest',
