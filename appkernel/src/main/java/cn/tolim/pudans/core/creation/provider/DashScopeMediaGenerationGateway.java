@@ -661,14 +661,14 @@ public class DashScopeMediaGenerationGateway implements MediaGenerationGateway {
                 ? asset.name()
                 : "input-" + (index + 1);
         return storageTransfer
-                .sourceUrl(
+                .providerSourceUrl(
                         asset.storageFileId(),
                         new StorageSourceOptions(true, displayName, INPUT_SOURCE_TTL))
                 .filter(source -> source != null && source.url() != null)
                 .map(source -> source.url().toString())
                 .switchIfEmpty(Mono.error(localFailure(
                         "generation-input-asset-url-unavailable",
-                        "输入素材无法生成供应商可访问的地址。")));
+                        "输入素材无法生成供应商可访问的地址，请检查站点地址是否为公网 HTTP(S) 地址。")));
     }
 
     // 语音仅支持非流式 wav，流式参数直接拒绝以免返回不完整音频。

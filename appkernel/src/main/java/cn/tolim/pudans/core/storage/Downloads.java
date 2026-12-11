@@ -1,11 +1,14 @@
 package cn.tolim.pudans.core.storage;
 
+import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
 import cn.tolim.pudans.contract.storage.StorageFile;
 import cn.tolim.pudans.contract.storage.StorageFileState;
+import cn.tolim.pudans.core.webhook.OutboundRequestValidator;
 import cn.tolim.pudans.extension.contract.ApiGroups;
 import cn.tolim.pudans.core.storage.driver.StorageCapability;
 import cn.tolim.pudans.core.storage.driver.StorageDriverResolver;
@@ -17,6 +20,7 @@ import cn.tolim.pudans.core.storage.download.DownloadUrl;
 import cn.tolim.pudans.infra.exception.ApiException;
 import cn.tolim.pudans.infra.setting.ParameterGroups;
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
 
 @Service
 public class Downloads {
@@ -31,18 +35,22 @@ public class Downloads {
 
     private final Policies policies;
 
+    private final OutboundRequestValidator outboundRequestValidator;
+
     // 聚合文件记录、驱动解析与令牌签发依赖。
     public Downloads(
             FileRecords fileRecords,
             StorageDriverResolver driverResolver,
             TransferTokens transferTokens,
             ParameterGroups parameterGroups,
-            Policies policies) {
+            Policies policies,
+            OutboundRequestValidator outboundRequestValidator) {
         this.fileRecords = fileRecords;
         this.driverResolver = driverResolver;
         this.transferTokens = transferTokens;
         this.parameterGroups = parameterGroups;
         this.policies = policies;
+        this.outboundRequestValidator = outboundRequestValidator;
     }
 
     // 生成受令牌保护且有效期受限的下载地址。
@@ -103,6 +111,41 @@ public class Downloads {
                 });
             });
         });
+    }
+
+    // 直链不可用时回退到带令牌的公网代理地址，供供应商拉取素材。
+    public Mono<StorageSource> providerSourceUrl(String fileId, StorageSourceOptions options) {
+        return sourceUrl(fileId, options)
+                .switchIfEmpty(Mono.defer(() -> downloadUrl(fileId, options.ttl())
+                        .flatMap(download -> publicDownloadUrl(download.url())
+                                .map(url -> new StorageSource(
+                                        URI.create(url), download.expiresAt(), true)))));
+    }
+
+    // 将相对下载地址拼接为站点绝对地址并校验公网可达。
+    private Mono<String> publicDownloadUrl(String path) {
+        return parameterGroups
+                .getSite()
+                .flatMap(site -> Mono.fromCallable(() -> absolutePublicUrl(site.getSiteUrl(), path))
+                        .subscribeOn(Schedulers.boundedElastic()))
+                .onErrorResume(IllegalArgumentException.class, error -> Mono.empty());
+    }
+
+    // 保留站点路径前缀后追加接口路径，避免反向代理下丢失前缀。
+    private String absolutePublicUrl(String siteUrl, String path) {
+        if (!StringUtils.hasText(siteUrl)) {
+            return null;
+        }
+        var base = URI.create(siteUrl.trim());
+        var authority = base.getRawAuthority();
+        if (base.getScheme() == null || authority == null) {
+            return null;
+        }
+        var basePath = base.getRawPath() == null ? "" : base.getRawPath().replaceAll("/+$", "");
+        var candidate = base.getScheme() + "://" + authority + basePath
+                + (path.startsWith("/") ? path : "/" + path);
+        outboundRequestValidator.validate(candidate, "供应商素材地址");
+        return candidate;
     }
 
     // 校验下载令牌与目标文件是否匹配。

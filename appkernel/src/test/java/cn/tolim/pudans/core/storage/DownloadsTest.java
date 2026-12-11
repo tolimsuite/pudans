@@ -2,8 +2,12 @@ package cn.tolim.pudans.core.storage;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.net.URI;
@@ -29,6 +33,7 @@ import cn.tolim.pudans.core.storage.driver.StorageReadResult;
 import cn.tolim.pudans.core.storage.driver.StorageSource;
 import cn.tolim.pudans.core.storage.driver.StorageSourceOptions;
 import cn.tolim.pudans.infra.setting.ParameterGroups;
+import cn.tolim.pudans.core.webhook.OutboundRequestValidator;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
@@ -50,11 +55,15 @@ class DownloadsTest {
     @Mock
     Policies policies;
 
+    @Mock
+    OutboundRequestValidator outboundRequestValidator;
+
     private Downloads service;
 
     @BeforeEach
     void setUp() {
-        service = new Downloads(fileRecords, driverResolver, transferTokens, parameterGroups, policies);
+        service = new Downloads(
+                fileRecords, driverResolver, transferTokens, parameterGroups, policies, outboundRequestValidator);
     }
 
     @Test
@@ -85,6 +94,81 @@ class DownloadsTest {
 
         assertThat(result).isNotNull();
         assertThat(result.url()).hasToString("https://example.com/a");
+    }
+
+    @Test
+    void fallsBackToAPublicTokenUrlWhenPresignedSourceIsUnavailable() {
+        when(fileRecords.get("file-1")).thenReturn(Mono.just(activeFile()));
+        when(policies.get("local")).thenReturn(Mono.just(policy(true)));
+        when(parameterGroups.getStorage()).thenReturn(Mono.just(new ParameterSetting.Storage()));
+        when(transferTokens.signDownload(eq("file-1"), any(Duration.class))).thenReturn("token");
+        when(parameterGroups.getSite()).thenReturn(Mono.just(site("https://pudans.example.com/")));
+
+        var result = service
+                .providerSourceUrl("file-1", new StorageSourceOptions(true, "a.txt", Duration.ofMinutes(5)))
+                .block();
+
+        assertThat(result).isNotNull();
+        assertThat(result.url())
+                .hasToString(
+                        "https://pudans.example.com/apis/api.pudans.tolim.cn/v1alpha1/storagefiles/file-1/content?token=token");
+        assertThat(result.proxyRequired()).isTrue();
+        assertThat(result.expiresAt()).isNotNull();
+    }
+
+    @Test
+    void keepsTheSitePathPrefixInThePublicTokenUrl() {
+        when(fileRecords.get("file-1")).thenReturn(Mono.just(activeFile()));
+        when(policies.get("local")).thenReturn(Mono.just(policy(true)));
+        when(parameterGroups.getStorage()).thenReturn(Mono.just(new ParameterSetting.Storage()));
+        when(transferTokens.signDownload(eq("file-1"), any(Duration.class))).thenReturn("token");
+        when(parameterGroups.getSite()).thenReturn(Mono.just(site("https://pudans.example.com/console/")));
+
+        var result = service
+                .providerSourceUrl("file-1", new StorageSourceOptions(true, "a.txt", Duration.ofMinutes(5)))
+                .block();
+
+        assertThat(result).isNotNull();
+        assertThat(result.url()).hasToString(
+                "https://pudans.example.com/console/apis/api.pudans.tolim.cn/v1alpha1/storagefiles/file-1/content?token=token");
+    }
+
+    @Test
+    void returnsEmptyWhenTheConfiguredSiteUrlIsNotPublic() {
+        when(fileRecords.get("file-1")).thenReturn(Mono.just(activeFile()));
+        when(policies.get("local")).thenReturn(Mono.just(policy(true)));
+        when(parameterGroups.getStorage()).thenReturn(Mono.just(new ParameterSetting.Storage()));
+        when(transferTokens.signDownload(eq("file-1"), any(Duration.class))).thenReturn("token");
+        when(parameterGroups.getSite()).thenReturn(Mono.just(site("http://localhost:3000")));
+        doThrow(new IllegalArgumentException("供应商素材地址不允许指向本机。"))
+                .when(outboundRequestValidator)
+                .validate(anyString(), eq("供应商素材地址"));
+
+        var result = service
+                .providerSourceUrl("file-1", new StorageSourceOptions(true, "a.txt", Duration.ofMinutes(5)))
+                .block();
+
+        assertThat(result).isNull();
+    }
+
+    @Test
+    void reusesAPresignedSourceWithoutCheckingTheSiteUrl() {
+        when(fileRecords.get("file-1")).thenReturn(Mono.just(activeFile()));
+        when(policies.get("local")).thenReturn(Mono.just(policy(false)));
+        var driver = mock(StorageDriver.class);
+        when(driverResolver.driver("local")).thenReturn(Mono.just(driver));
+        when(driver.capabilities()).thenReturn(java.util.Set.of(StorageCapability.PRESIGNED_SOURCE));
+        when(driver.source(eq("uploads/a.txt"), any(StorageSourceOptions.class)))
+                .thenReturn(Mono.just(new StorageSource(URI.create("https://example.com/a"), Instant.now(), false)));
+
+        var result = service
+                .providerSourceUrl("file-1", new StorageSourceOptions(true, "a.txt", Duration.ofMinutes(5)))
+                .block();
+
+        assertThat(result).isNotNull();
+        assertThat(result.url()).hasToString("https://example.com/a");
+        verifyNoInteractions(outboundRequestValidator);
+        verify(parameterGroups, org.mockito.Mockito.never()).getSite();
     }
 
     @Test
@@ -121,5 +205,11 @@ class DownloadsTest {
         policy.getSpec().setType(StoragePolicyType.LOCAL);
         policy.getSpec().setProxyDownload(proxyDownload);
         return policy;
+    }
+
+    private static ParameterSetting.Site site(String siteUrl) {
+        var site = new ParameterSetting.Site();
+        site.setSiteUrl(siteUrl);
+        return site;
     }
 }

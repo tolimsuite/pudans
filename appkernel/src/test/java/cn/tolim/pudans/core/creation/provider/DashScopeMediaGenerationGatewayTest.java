@@ -818,9 +818,9 @@ class DashScopeMediaGenerationGatewayTest {
         when(assets.findOwned(eq(audioAsset.id()), any())).thenReturn(Mono.just(audioAsset));
         when(storageTransfer.readBytes(eq("file-image"), anyInt()))
                 .thenReturn(Mono.just("image-bytes".getBytes(StandardCharsets.UTF_8)));
-        when(storageTransfer.sourceUrl(eq("file-video"), any())).thenReturn(Mono.just(
+        when(storageTransfer.providerSourceUrl(eq("file-video"), any())).thenReturn(Mono.just(
                 new StorageSource(URI.create("https://cdn.example/reference.mp4"), Instant.now(), false)));
-        when(storageTransfer.sourceUrl(eq("file-audio"), any())).thenReturn(Mono.just(
+        when(storageTransfer.providerSourceUrl(eq("file-audio"), any())).thenReturn(Mono.just(
                 new StorageSource(URI.create("https://cdn.example/reference.mp3"), Instant.now(), false)));
         when(client.submitVideo(any())).thenReturn(Mono.just(
                 new DashScopeMediaClient.VideoSubmission("task-1", "request-1")));
@@ -863,9 +863,9 @@ class DashScopeMediaGenerationGatewayTest {
         when(assets.findOwned(eq(audioAsset.id()), any())).thenReturn(Mono.just(audioAsset));
         when(storageTransfer.readBytes(eq("file-image"), anyInt()))
                 .thenReturn(Mono.just("edit-image-bytes".getBytes(StandardCharsets.UTF_8)));
-        when(storageTransfer.sourceUrl(eq("file-video"), any())).thenReturn(Mono.just(
+        when(storageTransfer.providerSourceUrl(eq("file-video"), any())).thenReturn(Mono.just(
                 new StorageSource(URI.create("https://cdn.example/edit.mp4"), Instant.now(), false)));
-        when(storageTransfer.sourceUrl(eq("file-audio"), any())).thenReturn(Mono.just(
+        when(storageTransfer.providerSourceUrl(eq("file-audio"), any())).thenReturn(Mono.just(
                 new StorageSource(URI.create("https://cdn.example/edit.mp3"), Instant.now(), false)));
         when(client.submitVideo(any())).thenReturn(Mono.just(
                 new DashScopeMediaClient.VideoSubmission("task-1", "request-1")));
@@ -898,7 +898,7 @@ class DashScopeMediaGenerationGatewayTest {
         var videoAsset = asset("video", "file-video", "video/mp4");
         stubVideoChannel();
         when(assets.findOwned(eq(videoAsset.id()), any())).thenReturn(Mono.just(videoAsset));
-        when(storageTransfer.sourceUrl(eq("file-video"), any())).thenReturn(Mono.just(
+        when(storageTransfer.providerSourceUrl(eq("file-video"), any())).thenReturn(Mono.just(
                 new StorageSource(URI.create("https://cdn.example/continue.mp4"), Instant.now(), false)));
         when(client.submitVideo(any())).thenReturn(Mono.just(
                 new DashScopeMediaClient.VideoSubmission("task-1", "request-1")));
@@ -932,7 +932,7 @@ class DashScopeMediaGenerationGatewayTest {
         when(assets.findOwned(eq(videoAsset.id()), any())).thenReturn(Mono.just(videoAsset));
         when(storageTransfer.readBytes(eq("file-image"), anyInt()))
                 .thenReturn(Mono.just("image-bytes".getBytes(StandardCharsets.UTF_8)));
-        when(storageTransfer.sourceUrl(eq("file-video"), any())).thenReturn(Mono.just(
+        when(storageTransfer.providerSourceUrl(eq("file-video"), any())).thenReturn(Mono.just(
                 new StorageSource(URI.create("https://cdn.example/motion.mp4"), Instant.now(), false)));
         when(client.submitVideo(any())).thenReturn(Mono.just(
                 new DashScopeMediaClient.VideoSubmission("task-1", "request-1")));

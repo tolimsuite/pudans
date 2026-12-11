@@ -193,6 +193,11 @@ public class StorageTransfer {
         return downloads.sourceUrl(fileId, options);
     }
 
+    // 获取供应商可访问的素材地址，直链缺失时回退到令牌代理地址。
+    public Mono<StorageSource> providerSourceUrl(String fileId, StorageSourceOptions options) {
+        return downloads.providerSourceUrl(fileId, options);
+    }
+
     // 校验下载令牌是否匹配目标文件。
     public void verifyDownload(String token, String fileId) {
         downloads.verify(token, fileId);
