@@ -145,6 +145,13 @@ The backend reads standard Spring Boot configuration and the following environme
 | `PUDANS_REDIS_DATABASE` | `0` | Redis database |
 | `PUDANS_WORK_DIR` | `~/.pudans` | Logs and runtime work directory |
 | `PUDANS_WEBHOOK_KEYSTORE_PASSWORD` | required | Password protecting the webhook keystore in the work directory |
+| `PUDANS_WEB_SEARCH_ENABLED` | `false` | Enable the platform web search tool |
+| `PUDANS_WEB_SEARCH_BASE_URL` | empty | SearXNG endpoint; its `search.formats` must include `json` |
+| `PUDANS_WEB_SEARCH_TIMEOUT` | `10s` | Web search timeout |
+| `PUDANS_WEB_FETCH_CONNECT_TIMEOUT` | `5s` | Web fetch connection timeout |
+| `PUDANS_WEB_FETCH_RESPONSE_TIMEOUT` | `10s` | Web fetch response timeout |
+| `PUDANS_WEB_FETCH_MAX_BYTES` | `2MB` | Maximum web fetch response size |
+| `PUDANS_WEB_FETCH_USER_AGENT` | `Pudans-WebFetch/1.0` | Web fetch User-Agent |
 | `PUDANS_API_ORIGIN` | `http://localhost:8090` | Backend origin used by the Next.js rewrites and server-side API calls |
 | `FEISHU_ENABLED` | `false` | Enable Feishu login and profile sync |
 | `FEISHU_APP_ID` / `FEISHU_APP_SECRET` | empty | Feishu OAuth credentials |
@@ -153,6 +160,8 @@ The backend reads standard Spring Boot configuration and the following environme
 | `WEBAUTHN_ORIGINS` | `http://localhost:8090` | Allowed WebAuthn origins |
 
 </details>
+
+Web search and web fetch are platform tools shared by every chat model. Web search uses an independent SearXNG service configured through `PUDANS_WEB_SEARCH_BASE_URL`; web fetch is built into the backend and does not depend on any AI channel.
 
 Use `--spring.profiles.active=dev` for the local development profile (`application-dev.yaml`), which enables basic authentication and debug logging.
 

@@ -1,0 +1,21 @@
+use_default_settings: true
+
+general:
+  contact_url: "https://pudans.tolim.cn"
+  instance_name: "Pudans Search"
+
+search:
+  safe_search: 1
+  formats:
+    - html
+    - json
+
+engines:
+  - name: bing
+    disabled: false
+  - name: duckduckgo
+    disabled: true
+
+server:
+  image_proxy: false
+  limiter: false

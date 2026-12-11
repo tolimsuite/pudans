@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import lombok.Data;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.util.unit.DataSize;
 import org.springframework.validation.annotation.Validated;
 
 @Data
@@ -29,4 +30,36 @@ public class AiProperties {
     private BigDecimal sandboxGenerationBudgetCredits = BigDecimal.valueOf(100);
 
     private int defaultTimeoutMs = 30000;
+
+    @NotNull
+    private WebSearch webSearch = new WebSearch();
+
+    @NotNull
+    private WebFetch webFetch = new WebFetch();
+
+    @Data
+    public static class WebSearch {
+
+        private boolean enabled;
+
+        private String baseUrl = "";
+
+        @NotNull
+        private Duration timeout = Duration.ofSeconds(10);
+    }
+
+    @Data
+    public static class WebFetch {
+
+        @NotNull
+        private Duration connectTimeout = Duration.ofSeconds(5);
+
+        @NotNull
+        private Duration responseTimeout = Duration.ofSeconds(10);
+
+        @NotNull
+        private DataSize maxBytes = DataSize.ofMegabytes(2);
+
+        private String userAgent = "Pudans-WebFetch/1.0";
+    }
 }
