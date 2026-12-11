@@ -31,6 +31,13 @@ rules:
     verbs:
       - "get"
       - "list"
+  - apiGroups:
+      - "api.pudans.tolim.cn"
+    resources:
+      - "capabilities/models"
+      - "capabilities/official-matrix"
+    verbs:
+      - "get"
 ---
 apiVersion: pudans.tolim.cn/v1alpha1
 kind: Role

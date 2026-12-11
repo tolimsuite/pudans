@@ -15,6 +15,7 @@ import cn.tolim.pudans.core.ai.catalog.AiCapabilityRegistry;
 import cn.tolim.pudans.core.ai.catalog.AiCatalogs;
 import cn.tolim.pudans.contract.creation.GenerationTask;
 import cn.tolim.pudans.core.ai.catalog.AiCapabilities;
+import cn.tolim.pudans.core.ai.provider.AiProviders;
 import cn.tolim.pudans.infra.exception.ApiException;
 import cn.tolim.pudans.infra.r2dbc.ai.AiChannelModelRepository;
 import cn.tolim.pudans.infra.r2dbc.ai.AiDefaultModelRepository;
@@ -63,6 +64,9 @@ class AiModelsTest {
 
     @Mock
     AiCapabilities capabilities;
+
+    @Mock
+    AiProviders providers;
 
     @Test
     void rejectsAnInvalidParameterSchemaBeforeInserting() {
@@ -171,8 +175,9 @@ class AiModelsTest {
         when(models.findAvailable()).thenAnswer(invocation -> Flux.defer(() -> Flux.just(stored.get())));
         when(catalogEntries.findActiveByKind(any(), any())).thenReturn(Flux.empty());
         lenient().when(capabilities.disabledKeys()).thenReturn(Mono.just(java.util.Set.of()));
+        lenient().when(providers.documentedModels()).thenReturn(List.of());
         var catalogs = new AiCatalogs(
-                catalogEntries, models, priceRules, defaultModels, registryProvider, capabilities);
+                catalogEntries, models, priceRules, defaultModels, registryProvider, capabilities, providers);
 
         assertThat(creationModelIds(catalogs, GenerationTask.Operation.TEXT))
                 .containsExactly(existing.id());

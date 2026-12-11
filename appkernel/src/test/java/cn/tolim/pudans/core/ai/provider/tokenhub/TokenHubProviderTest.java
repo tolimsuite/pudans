@@ -215,6 +215,13 @@ class TokenHubProviderTest {
         assertThat(provider.supportsOpenAiCompatibleEmbedding()).isTrue();
     }
 
+    @Test
+    void exposesDocumentedModelsWithOfficialMetadata() {
+        assertThat(provider().documentedModels())
+                .extracting(AiProviderModel::modelId)
+                .contains("vidu-video-q3-pro", "minimax-m3.1-flash");
+    }
+
     private TokenHubProvider provider() {
         return new TokenHubProvider(http);
     }

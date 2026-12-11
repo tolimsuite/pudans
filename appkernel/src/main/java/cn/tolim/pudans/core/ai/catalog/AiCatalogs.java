@@ -13,12 +13,14 @@ import cn.tolim.pudans.contract.ai.dto.AiMemoryCatalog;
 import cn.tolim.pudans.contract.ai.dto.AiModelCapability;
 import cn.tolim.pudans.contract.ai.dto.AiModelCatalogItem;
 import cn.tolim.pudans.contract.ai.dto.AiProviderCapabilityCode;
+import cn.tolim.pudans.contract.ai.dto.AiProviderModelDescriptor;
 import cn.tolim.pudans.contract.ai.dto.AiSandboxCatalog;
 import cn.tolim.pudans.contract.ai.dto.AiSkillDescriptor;
 import cn.tolim.pudans.contract.ai.dto.AiToolDescriptor;
 import cn.tolim.pudans.contract.ai.dto.AiUnderstandingCatalog;
 import cn.tolim.pudans.contract.creation.GenerationTask;
 import cn.tolim.pudans.core.ai.AiSupport;
+import cn.tolim.pudans.core.ai.provider.AiProviders;
 import cn.tolim.pudans.core.creation.provider.GenerationParameterSchema;
 import cn.tolim.pudans.infra.exception.ApiException;
 import cn.tolim.pudans.infra.r2dbc.ai.AiDefaultModelRepository;
@@ -67,6 +69,8 @@ public class AiCatalogs {
     private final ObjectProvider<AiCapabilityRegistry> capabilityRegistry;
 
     private final AiCapabilities capabilities;
+
+    private final AiProviders providers;
 
     private Clock clock = Clock.systemUTC();
 
@@ -200,15 +204,131 @@ public class AiCatalogs {
                                         .filter(model -> supportsEnabled(model, "chat", disabled))
                                         .collectList(),
                                 tools(disabled).collectList())
-                        .map(tuple -> new AiChatCatalog(
-                                tuple.getT1(),
-                                disabled.contains("chat") ? null : defaultModelId.orElse(null),
-                                tuple.getT2(),
-                                tuple.getT3().stream()
-                                        .map(model -> modelItem(model, disabled))
-                                        .toList(),
-                                tuple.getT4()))));
+                        .map(tuple -> {
+                            var chatModels = canonicalChatModels(tuple.getT3(), defaultModelId.orElse(null), disabled);
+                            return new AiChatCatalog(
+                                    tuple.getT1(),
+                                    disabled.contains("chat") ? null : chatModels.defaultModelId(),
+                                    tuple.getT2(),
+                                    chatModels.items(),
+                                    tuple.getT4());
+                        })));
     }
+
+    // 同一官方模型的别名在对话目录中合并，展示名取官方目录。
+    private CanonicalChatModels canonicalChatModels(
+            List<AiModel> available, UUID defaultModelId, Set<String> disabled) {
+        var official = officialAliases();
+        var groups = new LinkedHashMap<String, List<AiModel>>();
+        var canonicalByGroup = new LinkedHashMap<String, AiProviderModelDescriptor>();
+        for (var model : available) {
+            var canonical = official.get(providerOf(model) + "/" + modelKey(model));
+            var groupKey = canonical == null
+                    ? "model:" + model.id()
+                    : "official:" + canonicalKey(canonical.provider()) + "/" + canonicalKey(canonical.modelId());
+            groups.computeIfAbsent(groupKey, key -> new ArrayList<>()).add(model);
+            if (canonical != null) {
+                canonicalByGroup.putIfAbsent(groupKey, canonical);
+            }
+        }
+        var items = new ArrayList<AiModelCatalogItem>();
+        var mappedDefault = defaultModelId;
+        for (var entry : groups.entrySet()) {
+            var canonical = canonicalByGroup.get(entry.getKey());
+            var representative = representative(entry.getValue(), canonical, defaultModelId);
+            if (defaultModelId != null
+                    && entry.getValue().stream().anyMatch(model -> model.id().equals(defaultModelId))) {
+                mappedDefault = representative.id();
+            }
+            var item = modelItem(representative, disabled);
+            if (canonical != null && StringUtils.hasText(canonical.displayName())) {
+                item = withDisplayName(item, canonical.displayName().trim());
+            }
+            items.add(item);
+        }
+        return new CanonicalChatModels(List.copyOf(items), mappedDefault);
+    }
+
+    // 官方目录按 provider/model 与 aliases 建立索引。
+    private Map<String, AiProviderModelDescriptor> officialAliases() {
+        var index = new LinkedHashMap<String, AiProviderModelDescriptor>();
+        for (var model : providers.documentedModels()) {
+            if (model == null || !StringUtils.hasText(model.provider()) || !StringUtils.hasText(model.modelId())) {
+                continue;
+            }
+            var provider = canonicalKey(model.provider());
+            index.putIfAbsent(provider + "/" + canonicalKey(model.modelId()), model);
+            var aliases = model.catalog().get("aliases");
+            if (aliases instanceof List<?> values) {
+                for (var alias : values) {
+                    if (alias != null && StringUtils.hasText(alias.toString())) {
+                        index.putIfAbsent(provider + "/" + canonicalKey(alias.toString()), model);
+                    }
+                }
+            }
+        }
+        return index;
+    }
+
+    private static AiModel representative(
+            List<AiModel> models, AiProviderModelDescriptor canonical, UUID defaultModelId) {
+        if (defaultModelId != null) {
+            for (var model : models) {
+                if (model.id().equals(defaultModelId)) {
+                    return model;
+                }
+            }
+        }
+        if (canonical != null) {
+            var primary = canonicalKey(canonical.modelId());
+            for (var model : models) {
+                if (modelKey(model).equals(primary)) {
+                    return model;
+                }
+            }
+        }
+        return models.getFirst();
+    }
+
+    private static String providerOf(AiModel model) {
+        var logicalName = model.logicalName();
+        if (StringUtils.hasText(logicalName)) {
+            var separator = logicalName.indexOf('/');
+            if (separator > 0) {
+                return canonicalKey(logicalName.substring(0, separator));
+            }
+        }
+        var provider = AiSupport.catalogMetadata(model.capabilities()).provider();
+        return provider == null ? "" : canonicalKey(provider);
+    }
+
+    private static String modelKey(AiModel model) {
+        var logicalName = model.logicalName();
+        if (StringUtils.hasText(logicalName)) {
+            var separator = logicalName.indexOf('/');
+            return canonicalKey(separator >= 0 ? logicalName.substring(separator + 1) : logicalName);
+        }
+        return canonicalKey(model.id().toString());
+    }
+
+    private static String canonicalKey(String value) {
+        return value == null ? "" : value.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private static AiModelCatalogItem withDisplayName(AiModelCatalogItem item, String displayName) {
+        return new AiModelCatalogItem(
+                item.id(),
+                item.logicalName(),
+                displayName,
+                item.description(),
+                item.capabilities(),
+                item.contextWindow(),
+                item.maxOutputTokens(),
+                item.parameterSchema(),
+                item.supportsReasoning());
+    }
+
+    private record CanonicalChatModels(List<AiModelCatalogItem> items, UUID defaultModelId) {}
 
     public Flux<AiToolDescriptor> tools() {
         return capabilities.disabledKeys().flatMapMany(this::tools);

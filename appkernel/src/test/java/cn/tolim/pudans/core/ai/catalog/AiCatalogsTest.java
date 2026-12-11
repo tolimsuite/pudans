@@ -12,8 +12,10 @@ import cn.tolim.pudans.contract.ai.AiDefaultModel;
 import cn.tolim.pudans.contract.ai.AiModel;
 import cn.tolim.pudans.contract.ai.AiPriceRule;
 import cn.tolim.pudans.contract.ai.CatalogEntry;
+import cn.tolim.pudans.contract.ai.dto.AiProviderModelDescriptor;
 import cn.tolim.pudans.contract.ai.dto.AiToolDescriptor;
 import cn.tolim.pudans.contract.creation.GenerationTask;
+import cn.tolim.pudans.core.ai.provider.AiProviders;
 import cn.tolim.pudans.infra.exception.ApiException;
 import cn.tolim.pudans.infra.r2dbc.ai.AiDefaultModelRepository;
 import cn.tolim.pudans.infra.r2dbc.ai.AiModelRepository;
@@ -61,13 +63,17 @@ class AiCatalogsTest {
     @Mock
     AiCapabilities capabilities;
 
+    @Mock
+    AiProviders providers;
+
     private AiCatalogs catalogs;
 
     @BeforeEach
     void setUp() {
-        catalogs = new AiCatalogs(entries, models, priceRules, defaults, registryProvider, capabilities);
+        catalogs = new AiCatalogs(entries, models, priceRules, defaults, registryProvider, capabilities, providers);
         catalogs.setClock(Clock.fixed(NOW, ZoneOffset.UTC));
         lenient().when(capabilities.disabledKeys()).thenReturn(Mono.just(Set.of()));
+        lenient().when(providers.documentedModels()).thenReturn(List.of());
         lenient()
                 .when(defaults.findByWorkspaceAndCapability("console", "chat"))
                 .thenReturn(Mono.empty());
@@ -608,6 +614,64 @@ class AiCatalogsTest {
         assertThat(catalogs.models().collectList().block())
                 .singleElement()
                 .satisfies(item -> assertThat(item.capabilities()).containsExactly("chat"));
+    }
+
+    @Test
+    void mergesOfficialAliasesInTheChatCatalog() {
+        when(entries.findActiveByKind(anyString(), any())).thenReturn(Flux.empty());
+        when(defaults.findByWorkspaceAndCapability("workspace-a", "chat")).thenReturn(Mono.empty());
+        var primaryId = UUID.randomUUID();
+        var aliasId = UUID.randomUUID();
+        var primary = new AiModel(
+                primaryId,
+                "tokenhub/hy-mt3-pro",
+                "Hy-MT3-Pro",
+                null,
+                Map.of("chat", Map.of()),
+                null,
+                null,
+                Map.of(),
+                "active",
+                NOW,
+                NOW);
+        var alias = new AiModel(
+                aliasId,
+                "tokenhub/hy-mt2-pro",
+                "Hy-MT3-Pro",
+                null,
+                Map.of("chat", Map.of()),
+                null,
+                null,
+                Map.of(),
+                "active",
+                NOW,
+                NOW);
+        when(models.findAvailable()).thenReturn(Flux.just(alias, primary));
+        when(providers.documentedModels())
+                .thenReturn(List.of(new AiProviderModelDescriptor(
+                        "tokenhub",
+                        "腾讯云 TokenHub",
+                        "hy-mt3-pro",
+                        "Hy-MT3-Pro",
+                        null,
+                        "chat",
+                        "provider-documented",
+                        true,
+                        null,
+                        4000,
+                        4000,
+                        List.of(),
+                        List.of(),
+                        List.of(),
+                        Map.of(),
+                        Map.of("aliases", List.of("hy-mt2-pro")))));
+
+        var chat = catalogs.chat("workspace-a").block();
+
+        assertThat(chat).isNotNull();
+        assertThat(chat.models()).hasSize(1);
+        assertThat(chat.models().getFirst().id()).isEqualTo(primaryId);
+        assertThat(chat.models().getFirst().displayName()).isEqualTo("Hy-MT3-Pro");
     }
 
     @Test
