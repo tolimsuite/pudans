@@ -30,6 +30,8 @@ import {
     axiosInstance,
 } from "@pudans-dev/api-client";
 
+import { csrfHeaders } from "@/modules/_auth/composables/_auth-login";
+
 const API_ROOT = "/apis/api.pudans.tolim.cn/v1alpha1";
 
 type JsonObject = Record<string, unknown>;
@@ -513,6 +515,18 @@ export type TemplateUpdateInput = {
     title?: string;
 };
 
+export type TemplateCreateInput = {
+    categoryKey?: string;
+    coverAssetId: string;
+    description?: string;
+    mediaType: "image" | "video";
+    parameterSchema?: Record<string, unknown>;
+    prompt: string;
+    settings?: Record<string, unknown>;
+    tags?: string[];
+    title: string;
+};
+
 export type Activity = {
     categoryKey?: string;
     coverAssetId?: string;
@@ -917,6 +931,14 @@ export async function listExploreWorks(limit = 100, category?: string | null): P
 
 export async function listTemplates(limit = 100, category?: string | null): Promise<PageResponse<Template>> {
     return getPage<Template>("/templates/-/all", { category: category ?? undefined, limit });
+}
+
+export async function createTemplate(input: TemplateCreateInput): Promise<Template> {
+    return (
+        await axiosInstance.post<Template>(`${API_ROOT}/templates`, input, {
+            headers: csrfHeaders(),
+        })
+    ).data;
 }
 
 export async function updateTemplate(id: string, input: TemplateUpdateInput): Promise<Template> {

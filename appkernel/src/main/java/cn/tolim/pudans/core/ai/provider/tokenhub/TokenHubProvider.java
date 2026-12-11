@@ -53,7 +53,7 @@ public class TokenHubProvider implements AiProvider {
         return new AiProviderDescriptor(
                 PROVIDER,
                 "腾讯云 TokenHub",
-                "腾讯云大模型服务平台 TokenHub，兼容 OpenAI 协议，接入对话、视觉与向量模型。",
+                "腾讯云大模型服务平台 TokenHub，兼容 OpenAI 协议，接入对话、视觉、向量与媒体生成模型。",
                 "https://cloud.tencent.com/product/tokenhub",
                 "https://www.tencentcloud.com/document/product/1300/78941",
                 DEFAULT_BASE_URL,
@@ -63,6 +63,12 @@ public class TokenHubProvider implements AiProvider {
                 List.of(PROVIDER),
                 false,
                 AiProviderCapabilities.available(CAPABILITIES));
+    }
+
+    // 官方目录补齐接口未返回的上下文、模态与任务类型。
+    @Override
+    public List<AiProviderModel> documentedModels() {
+        return TokenHubCatalog.documentedModels();
     }
 
     @Override

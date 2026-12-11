@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 
 import { SearchIcon } from "tdesign-icons-react";
-import { Input, Select, Tag } from "tdesign-react";
+import { Button, Input, Select, Tag } from "tdesign-react";
 import type { TableProps } from "tdesign-react";
 
 import { ConsoleTable } from "../../../../components/console-table";
@@ -27,6 +27,7 @@ type RouteTableProps = {
     onKeywordChange: (value: string) => void;
     onModelChange: (value: string) => void;
     onRetry: () => void;
+    onShowAll: () => void;
     onStatusChange: (value: string) => void;
     routeCounts: Map<string, number>;
     routes: AiChannelModel[];
@@ -42,6 +43,7 @@ export function RouteTable({
     onKeywordChange,
     onModelChange,
     onRetry,
+    onShowAll,
     onStatusChange,
     routeCounts,
     routes,
@@ -222,6 +224,11 @@ export function RouteTable({
                                 value={modelId}
                             />
                         </div>
+                        {modelId !== "all" ? (
+                            <Button aria-label="查看全部路由" onClick={onShowAll} size="small" variant="outline">
+                                查看全部路由
+                            </Button>
+                        ) : null}
                         <div className="w-full min-w-0 sm:w-[150px]">
                             <Select
                                 onChange={(value) => onStatusChange(String(value))}

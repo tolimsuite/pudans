@@ -41,10 +41,11 @@ class AiProvidersTest {
                 http);
 
         var models = providers.documentedModels();
+        var tokenHubModels = new TokenHubProvider(http).documentedModels();
 
-        assertThat(models).hasSize(14);
+        assertThat(models).hasSize(14 + tokenHubModels.size());
         assertThat(models).extracting(model -> model.provider() + "/" + model.modelId())
-                .containsExactlyInAnyOrder(
+                .contains(
                         "minimax/MiniMax-M3.1-Flash",
                         "minimax/MiniMax-H3",
                         "minimax/MiniMax-H3-Highspeed",
@@ -58,9 +59,11 @@ class AiProvidersTest {
                         "dashscope/qwen-image-2.0-pro",
                         "dashscope/qwen-image-3.0-pro",
                         "dashscope/qwen-audio-3.1-tts-plus",
-                        "dashscope/qwen-audio-3.1-tts-flash");
-        assertThat(models).extracting(model -> model.provider()).containsOnly("minimax", "dashscope");
-        assertThat(models).allSatisfy(model -> assertThat(model.enabled()).isTrue());
+                        "dashscope/qwen-audio-3.1-tts-flash",
+                        "tokenhub/vidu-video-q3-pro",
+                        "tokenhub/minimax-m3.1-flash");
+        assertThat(models).extracting(model -> model.provider()).contains("minimax", "dashscope", "tokenhub");
+        assertThat(models).filteredOn(model -> "RETIRED".equals(model.adaptationStatus())).isNotEmpty();
     }
 
 }

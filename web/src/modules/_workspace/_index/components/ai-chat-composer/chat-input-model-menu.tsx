@@ -59,7 +59,7 @@ export function ChatInputModelMenu({
                                         onChange(model.id);
                                         setOpen(false);
                                     }}
-                                    title={model.description ?? model.logicalName}
+                                    title={model.label}
                                     type="button"
                                     variant="text"
                                 >

@@ -18,6 +18,7 @@ export function ProviderSecretInput({ onBlur, onChange, placeholder, value }: Pr
     return (
         <Input
             autocomplete="new-password"
+            clearable
             onBlur={onBlur}
             onChange={onChange}
             placeholder={placeholder}

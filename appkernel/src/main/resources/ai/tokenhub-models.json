@@ -1,0 +1,3650 @@
+{
+  "source": "https://cloud.tencent.com.cn/document/product/1823/130051",
+  "fetchedAt": "2026-12-11",
+  "models": [
+    {
+      "modelId": "hy4-flash",
+      "displayName": "Hy4 flash",
+      "modelType": "chat",
+      "contextWindow": 1000000,
+      "maxInputTokens": 960000,
+      "maxOutputTokens": 64000,
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "features": [
+        "reasoning",
+        "structured-output",
+        "tools",
+        "cache",
+        "vision"
+      ]
+    },
+    {
+      "modelId": "hy4",
+      "displayName": "Hy4",
+      "modelType": "chat",
+      "contextWindow": 1000000,
+      "maxInputTokens": 960000,
+      "maxOutputTokens": 64000,
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "features": [
+        "reasoning",
+        "structured-output",
+        "tools",
+        "cache",
+        "vision"
+      ]
+    },
+    {
+      "modelId": "hy4-preview",
+      "displayName": "Hy4 preview",
+      "modelType": "chat",
+      "contextWindow": 1000000,
+      "maxInputTokens": 960000,
+      "maxOutputTokens": 64000,
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "features": [
+        "reasoning",
+        "structured-output",
+        "tools",
+        "cache"
+      ],
+      "retired": true
+    },
+    {
+      "modelId": "hy3",
+      "displayName": "Hy3",
+      "modelType": "chat",
+      "contextWindow": 256000,
+      "maxInputTokens": 192000,
+      "maxOutputTokens": 128000,
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "features": [
+        "reasoning",
+        "structured-output",
+        "tools",
+        "cache"
+      ]
+    },
+    {
+      "modelId": "hy-mt3-pro",
+      "displayName": "Hy-MT3-Pro",
+      "modelType": "chat",
+      "description": "混元翻译旗舰模型，适合专业领域等对译文质量要求高的场景",
+      "contextWindow": 8000,
+      "maxInputTokens": 4000,
+      "maxOutputTokens": 4000,
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "aliases": [
+        "hy-mt2-pro"
+      ]
+    },
+    {
+      "modelId": "hy-mt3-plus",
+      "displayName": "Hy-MT3-Plus",
+      "modelType": "chat",
+      "description": "混元翻译模型，有优秀的指令遵循能力",
+      "contextWindow": 8000,
+      "maxInputTokens": 4000,
+      "maxOutputTokens": 4000,
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "aliases": [
+        "hy-mt2-plus"
+      ]
+    },
+    {
+      "modelId": "hy-mt3-lite",
+      "displayName": "Hy-MT3-Lite",
+      "modelType": "chat",
+      "description": "混元翻译轻量级模型，适合对耗时有高要求的场景",
+      "contextWindow": 8000,
+      "maxInputTokens": 4000,
+      "maxOutputTokens": 4000,
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "aliases": [
+        "hy-mt2-lite"
+      ]
+    },
+    {
+      "modelId": "hunyuan-role-latest",
+      "displayName": "Hy-Role-Latest",
+      "modelType": "chat",
+      "description": "角色扮演模型 深度优化聊天体验与剧情互动",
+      "contextWindow": 32000,
+      "maxInputTokens": 28000,
+      "maxOutputTokens": 4000,
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "text"
+      ]
+    },
+    {
+      "modelId": "hy-role",
+      "displayName": "Hy-Role",
+      "modelType": "chat",
+      "description": "角色扮演模型 贴合各种人设、剧情演绎",
+      "contextWindow": 32000,
+      "maxInputTokens": 28000,
+      "maxOutputTokens": 4000,
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "text"
+      ]
+    },
+    {
+      "modelId": "deepseek-v4.1-flash-economy",
+      "displayName": "DeepSeek V4.1 Flash 经济版",
+      "modelType": "chat",
+      "contextWindow": 1000000,
+      "maxInputTokens": 1000000,
+      "maxOutputTokens": 384000,
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "features": [
+        "reasoning",
+        "structured-output",
+        "tools",
+        "cache",
+        "vision"
+      ]
+    },
+    {
+      "modelId": "deepseek/deepseek-flash",
+      "displayName": "DeepSeek-V4.1-Flash-1017 原厂直供",
+      "modelType": "chat",
+      "contextWindow": 1000000,
+      "maxInputTokens": 1000000,
+      "maxOutputTokens": 384000,
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "features": [
+        "reasoning",
+        "structured-output",
+        "tools",
+        "cache",
+        "vision"
+      ]
+    },
+    {
+      "modelId": "deepseek-v4-flash-202605",
+      "displayName": "DeepSeek-V4-Flash 0731 正式版 原厂直供",
+      "modelType": "chat",
+      "contextWindow": 1000000,
+      "maxInputTokens": 1000000,
+      "maxOutputTokens": 384000,
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "features": [
+        "reasoning",
+        "structured-output",
+        "tools",
+        "cache",
+        "vision"
+      ],
+      "aliases": [
+        "deepseek/deepseek-v4-flash-0731",
+        "deepseek/deepseek-v4-flash"
+      ]
+    },
+    {
+      "modelId": "deepseek-v4-pro-202606",
+      "displayName": "DeepSeek-V4-Pro 0813 正式版 原厂直供",
+      "modelType": "chat",
+      "contextWindow": 1000000,
+      "maxInputTokens": 1000000,
+      "maxOutputTokens": 384000,
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "features": [
+        "reasoning",
+        "structured-output",
+        "tools",
+        "cache"
+      ],
+      "aliases": [
+        "deepseek/deepseek-v4-pro-0813",
+        "deepseek/deepseek-v4-pro"
+      ]
+    },
+    {
+      "modelId": "deepseek/deepseek-v4-flash-vision-exp",
+      "displayName": "DeepSeek-V4-Flash-Vision-Exp 原厂直供",
+      "modelType": "chat",
+      "contextWindow": 1000000,
+      "maxInputTokens": 1000000,
+      "maxOutputTokens": 384000,
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "features": [
+        "reasoning",
+        "structured-output",
+        "tools",
+        "cache",
+        "vision"
+      ]
+    },
+    {
+      "modelId": "deepseek-v4.1-flash-1017",
+      "displayName": "DeepSeek-V4.1-Flash-1017",
+      "modelType": "chat",
+      "contextWindow": 1000000,
+      "maxInputTokens": 1000000,
+      "maxOutputTokens": 384000,
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "features": [
+        "reasoning",
+        "structured-output",
+        "tools",
+        "cache",
+        "vision"
+      ]
+    },
+    {
+      "modelId": "deepseek-v4.1-flash",
+      "displayName": "DeepSeek-V4.1-Flash",
+      "modelType": "chat",
+      "contextWindow": 1000000,
+      "maxInputTokens": 1000000,
+      "maxOutputTokens": 384000,
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "features": [
+        "reasoning",
+        "structured-output",
+        "tools",
+        "cache",
+        "vision"
+      ]
+    },
+    {
+      "modelId": "deepseek-v4-pro-0813",
+      "displayName": "DeepSeek-V4-Pro 0813 正式版",
+      "modelType": "chat",
+      "contextWindow": 1000000,
+      "maxInputTokens": 1000000,
+      "maxOutputTokens": 384000,
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "features": [
+        "reasoning",
+        "structured-output",
+        "tools",
+        "cache"
+      ]
+    },
+    {
+      "modelId": "deepseek-v4-pro",
+      "displayName": "DeepSeek-V4-Pro",
+      "modelType": "chat",
+      "contextWindow": 1000000,
+      "maxInputTokens": 1000000,
+      "maxOutputTokens": 384000,
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "features": [
+        "reasoning",
+        "structured-output",
+        "tools",
+        "cache"
+      ]
+    },
+    {
+      "modelId": "glm-5.4",
+      "displayName": "GLM-5.4",
+      "modelType": "chat",
+      "contextWindow": 1000000,
+      "maxInputTokens": 1000000,
+      "maxOutputTokens": 128000,
+      "inputModalities": [
+        "text",
+        "image",
+        "video"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "features": [
+        "reasoning",
+        "structured-output",
+        "tools",
+        "cache",
+        "vision"
+      ]
+    },
+    {
+      "modelId": "glm-5.3-flash",
+      "displayName": "GLM-5.3-Flash",
+      "modelType": "chat",
+      "contextWindow": 1000000,
+      "maxInputTokens": 1000000,
+      "maxOutputTokens": 128000,
+      "inputModalities": [
+        "text",
+        "image",
+        "video"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "features": [
+        "reasoning",
+        "structured-output",
+        "tools",
+        "cache",
+        "vision"
+      ]
+    },
+    {
+      "modelId": "glm-5.3-flashx",
+      "displayName": "GLM-5.3-FlashX",
+      "modelType": "chat",
+      "contextWindow": 1000000,
+      "maxInputTokens": 1000000,
+      "maxOutputTokens": 128000,
+      "inputModalities": [
+        "text",
+        "image",
+        "video"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "features": [
+        "reasoning",
+        "structured-output",
+        "tools",
+        "cache",
+        "vision"
+      ]
+    },
+    {
+      "modelId": "glm-5.3",
+      "displayName": "GLM-5.3",
+      "modelType": "chat",
+      "contextWindow": 1000000,
+      "maxInputTokens": 1000000,
+      "maxOutputTokens": 128000,
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "features": [
+        "reasoning",
+        "structured-output",
+        "tools",
+        "cache"
+      ]
+    },
+    {
+      "modelId": "glm-5.2",
+      "displayName": "GLM-5.2",
+      "modelType": "chat",
+      "contextWindow": 1000000,
+      "maxInputTokens": 1000000,
+      "maxOutputTokens": 128000,
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "features": [
+        "reasoning",
+        "structured-output",
+        "tools",
+        "cache"
+      ]
+    },
+    {
+      "modelId": "kimi-k2.7-code-highspeed",
+      "displayName": "Kimi K2.7 Code HighSpeed",
+      "modelType": "chat",
+      "contextWindow": 256000,
+      "maxInputTokens": 256000,
+      "maxOutputTokens": 256000,
+      "inputModalities": [
+        "text",
+        "image",
+        "video"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "features": [
+        "reasoning",
+        "structured-output",
+        "tools",
+        "cache",
+        "vision"
+      ]
+    },
+    {
+      "modelId": "kimi-k3.1-pro-highspeed",
+      "displayName": "Kimi K3.1 Pro HighSpeed",
+      "modelType": "chat",
+      "contextWindow": 1000000,
+      "maxInputTokens": 1000000,
+      "maxOutputTokens": 1000000,
+      "inputModalities": [
+        "text",
+        "image",
+        "video"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "features": [
+        "reasoning",
+        "structured-output",
+        "tools",
+        "cache",
+        "vision"
+      ]
+    },
+    {
+      "modelId": "kimi-k3.1-pro",
+      "displayName": "Kimi K3.1 Pro",
+      "modelType": "chat",
+      "contextWindow": 1000000,
+      "maxInputTokens": 1000000,
+      "maxOutputTokens": 1000000,
+      "inputModalities": [
+        "text",
+        "image",
+        "video"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "features": [
+        "reasoning",
+        "structured-output",
+        "tools",
+        "cache",
+        "vision"
+      ]
+    },
+    {
+      "modelId": "kimi-k3",
+      "displayName": "Kimi K3",
+      "modelType": "chat",
+      "contextWindow": 1000000,
+      "maxInputTokens": 1000000,
+      "maxOutputTokens": 1000000,
+      "inputModalities": [
+        "text",
+        "image",
+        "video"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "features": [
+        "reasoning",
+        "structured-output",
+        "tools",
+        "cache",
+        "vision"
+      ]
+    },
+    {
+      "modelId": "kimi-k2.8-preview",
+      "displayName": "Kimi K2.8 Preview",
+      "modelType": "chat",
+      "contextWindow": 1000000,
+      "maxInputTokens": 1000000,
+      "maxOutputTokens": 1000000,
+      "inputModalities": [
+        "text",
+        "image",
+        "video"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "features": [
+        "reasoning",
+        "structured-output",
+        "tools",
+        "cache",
+        "vision"
+      ]
+    },
+    {
+      "modelId": "kimi-k2.7-code",
+      "displayName": "Kimi K2.7 Code",
+      "modelType": "chat",
+      "contextWindow": 256000,
+      "maxInputTokens": 256000,
+      "maxOutputTokens": 256000,
+      "inputModalities": [
+        "text",
+        "image",
+        "video"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "features": [
+        "reasoning",
+        "structured-output",
+        "tools",
+        "cache",
+        "vision"
+      ]
+    },
+    {
+      "modelId": "kimi-k2.6",
+      "displayName": "Kimi-K2.6",
+      "modelType": "chat",
+      "contextWindow": 256000,
+      "maxInputTokens": 256000,
+      "maxOutputTokens": 256000,
+      "inputModalities": [
+        "text",
+        "image",
+        "video"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "features": [
+        "reasoning",
+        "structured-output",
+        "tools",
+        "cache",
+        "vision"
+      ]
+    },
+    {
+      "modelId": "minimax-m4",
+      "displayName": "MiniMax-M4",
+      "modelType": "chat",
+      "contextWindow": 1000000,
+      "maxInputTokens": 1000000,
+      "maxOutputTokens": 256000,
+      "inputModalities": [
+        "text",
+        "image",
+        "video"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "features": [
+        "reasoning",
+        "tools",
+        "cache",
+        "vision"
+      ]
+    },
+    {
+      "modelId": "minimax-m3.1-flash",
+      "displayName": "MiniMax-M3.1-Flash",
+      "modelType": "chat",
+      "contextWindow": 1000000,
+      "maxInputTokens": 1000000,
+      "maxOutputTokens": 512000,
+      "inputModalities": [
+        "text",
+        "image",
+        "video"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "features": [
+        "reasoning",
+        "tools",
+        "cache",
+        "vision"
+      ]
+    },
+    {
+      "modelId": "minimax-m3",
+      "displayName": "MiniMax-M3",
+      "modelType": "chat",
+      "inputModalities": [
+        "text",
+        "image",
+        "video"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "features": [
+        "reasoning",
+        "tools",
+        "cache",
+        "vision"
+      ]
+    },
+    {
+      "modelId": "mimo-v2.6-pro",
+      "displayName": "MiMo-V2.6-Pro",
+      "modelType": "chat",
+      "contextWindow": 1000000,
+      "maxInputTokens": 1000000,
+      "maxOutputTokens": 128000,
+      "inputModalities": [
+        "text",
+        "image",
+        "video"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "features": [
+        "reasoning",
+        "structured-output",
+        "tools",
+        "cache",
+        "vision"
+      ]
+    },
+    {
+      "modelId": "mimo-v2.6-flash",
+      "displayName": "MiMo-V2.6-Flash",
+      "modelType": "chat",
+      "contextWindow": 1000000,
+      "maxInputTokens": 1000000,
+      "maxOutputTokens": 128000,
+      "inputModalities": [
+        "text",
+        "image",
+        "video"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "features": [
+        "reasoning",
+        "structured-output",
+        "tools",
+        "cache",
+        "vision"
+      ]
+    },
+    {
+      "modelId": "mimo-v2.5-pro",
+      "displayName": "MiMo-V2.5-Pro",
+      "modelType": "chat",
+      "contextWindow": 1000000,
+      "maxInputTokens": 1000000,
+      "maxOutputTokens": 128000,
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "features": [
+        "reasoning",
+        "structured-output",
+        "tools",
+        "cache"
+      ]
+    },
+    {
+      "modelId": "step-5",
+      "displayName": "Step 5",
+      "modelType": "chat",
+      "contextWindow": 1000000,
+      "maxInputTokens": 1000000,
+      "maxOutputTokens": 64000,
+      "inputModalities": [
+        "text",
+        "image",
+        "video"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "features": [
+        "reasoning",
+        "structured-output",
+        "tools",
+        "cache",
+        "vision"
+      ]
+    },
+    {
+      "modelId": "step-5-preview",
+      "displayName": "Step 5 Preview",
+      "modelType": "chat",
+      "contextWindow": 1000000,
+      "maxInputTokens": 1000000,
+      "maxOutputTokens": 64000,
+      "inputModalities": [
+        "text",
+        "image",
+        "video"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "features": [
+        "reasoning",
+        "structured-output",
+        "tools",
+        "cache",
+        "vision"
+      ]
+    },
+    {
+      "modelId": "hy-image-v3.5-preview",
+      "displayName": "Hy-Image-3.5-preview",
+      "modelType": "image",
+      "description": "混元 Image-3.5 生图模型，腾讯混元新一代图像生成模型，从意图理解到视觉表达，全面提升内容交付能力。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "image"
+      ],
+      "features": [
+        "image-generation"
+      ],
+      "taskTypes": [
+        "文生图",
+        "图生图"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "minimax-image-h3-highspeed",
+      "displayName": "MiniMax H3-Image Highspeed",
+      "modelType": "image",
+      "description": "高速版本，生成速度更快，适合对延迟敏感的场景。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "image"
+      ],
+      "features": [
+        "image-generation"
+      ],
+      "taskTypes": [
+        "文生图",
+        "图生图"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "minimax-image-h3",
+      "displayName": "MiniMax H3-Image",
+      "modelType": "image",
+      "description": "标准质量，支持文本生图与多图参考编辑，综合效果均衡。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "image"
+      ],
+      "features": [
+        "image-generation"
+      ],
+      "taskTypes": [
+        "文生图",
+        "图生图"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "wand-vega-image-lite",
+      "displayName": "WAND-Vega-Image-1.0-Lite",
+      "modelType": "image",
+      "description": "WAND-Vega-Image-1.0-Lite 生图模型，适合电商商品图、批量素材等大规模生成场景，在可控预算下快速产出可用图像。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "image"
+      ],
+      "features": [
+        "image-generation"
+      ],
+      "taskTypes": [
+        "文生图",
+        "图生图"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "wand-vega-image-flash",
+      "displayName": "WAND-Vega-Image-1.0-Flash",
+      "modelType": "image",
+      "description": "WAND-Vega-Image-1.0-Flash 生图模型，生成速度与画面质量均衡，适合短视频封面、社交媒体配图、营销物料等日常创作场景，兼顾效率与效果。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "image"
+      ],
+      "features": [
+        "image-generation"
+      ],
+      "taskTypes": [
+        "文生图",
+        "图生图"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "wand-vega-image-pro",
+      "displayName": "WAND-Vega-Image-1.0-Pro",
+      "modelType": "image",
+      "description": "WAND-Vega-Image-1.0-Pro 生图模型，画质优先、细节表现更精，适合品牌视觉、精修主图、高质量设计素材等专业创作场景，稳定产出精细图像。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "image"
+      ],
+      "features": [
+        "image-generation"
+      ],
+      "taskTypes": [
+        "文生图",
+        "图生图"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "hidream-image-o1-1.5",
+      "displayName": "HiDream-O1-Image-1.5",
+      "modelType": "image",
+      "description": "商用级文生图，字准版稳，原生 2K 直出。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "image"
+      ],
+      "features": [
+        "image-generation"
+      ],
+      "taskTypes": [
+        "文生图"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "hidream-image-o1-1.5-edit",
+      "displayName": "HiDream-O1-Image-Edit-1.5",
+      "modelType": "image",
+      "description": "一句话改图，无需蒙版，多图锁定主体。",
+      "inputModalities": [
+        "image"
+      ],
+      "outputModalities": [
+        "image"
+      ],
+      "features": [
+        "image-generation"
+      ],
+      "taskTypes": [
+        "图生图"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "kling-image-v4",
+      "displayName": "Kling-Image-v4",
+      "modelType": "image",
+      "description": "可灵生图 4.0 是可灵新一代图像创作模型，采用理解与生成统一的架构，适用于画面真实感、文字表现力、指令理解和多图一致性的场景。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "image"
+      ],
+      "features": [
+        "image-generation"
+      ],
+      "taskTypes": [
+        "文生图",
+        "图生图"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "kling-image-v4-long",
+      "displayName": "Kling-Image-v4-long",
+      "modelType": "image",
+      "description": "可灵生图 4.0 的长图生成版本，面向电商详情页、网页设计等超长版式场景，可根据描述生成适用于电商详情页、网页设计等场景的长图，呈现页面主要视觉元素。本模型 ID 用于长图生成。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "image"
+      ],
+      "features": [
+        "image-generation"
+      ],
+      "taskTypes": [
+        "文生图",
+        "图生图"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "kling-image-v3",
+      "displayName": "Kling-Image-v3",
+      "modelType": "image",
+      "description": "利用参考图片对单张图像进行精确编辑与修改，兼具高画质与通用创作能力。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "image"
+      ],
+      "features": [
+        "image-generation"
+      ],
+      "taskTypes": [
+        "文生图",
+        "图生图"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "kling-image-o1",
+      "displayName": "Kling-Image-o1",
+      "modelType": "image",
+      "description": "仅通过提示词即可实现文生图和图生图等多种基础能力，侧重于对基础文本逻辑的理解与快速生成。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "image"
+      ],
+      "features": [
+        "image-generation"
+      ],
+      "taskTypes": [
+        "文生图",
+        "图生图"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "kling-image-v3-omni",
+      "displayName": "Kling-Image-v3-omni",
+      "modelType": "image",
+      "description": "AI 图像叙事和跨模态融合上表现更优，能够深度优化图文生成逻辑，非常适合影视场景或复杂视觉场景的图像创作。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "image"
+      ],
+      "features": [
+        "image-generation"
+      ],
+      "taskTypes": [
+        "文生图",
+        "图生图"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "vidu-image-q2",
+      "displayName": "Vidu-Image-q2",
+      "modelType": "image",
+      "description": "支持参考生图、文生图、图片编辑，对中英文字的精准渲染、UI/图表等设计细节的像素级还原，适合制作海报、信息图等。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "image"
+      ],
+      "features": [
+        "image-generation"
+      ],
+      "taskTypes": [
+        "文生图",
+        "图生图"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "seedream-image-v5.5",
+      "displayName": "Seedream-Image-v5.5",
+      "modelType": "image",
+      "description": "针对多轮修改后画面崩坏的问题专项训练，官方称可围绕同一作品连续编辑上百轮，非编辑区域保持像素级一致，不出现偏色、变形和画质衰减。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "image"
+      ],
+      "features": [
+        "image-generation"
+      ],
+      "taskTypes": [
+        "文生图",
+        "图生图"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "seedream-image-v5.0-flash",
+      "displayName": "Seedream-Image-v5.0-flash",
+      "modelType": "image",
+      "description": "Seedream 5.0 Flash，能力与 5.0 Pro 同源：支持文生图、最多 10 张参考图的图文生图与多图融合；可通过框选、点位、箭头、坐标等标记精准指定编辑区域（交互编辑）；输出 1K/1.5K/2K 分辨率，生图速度更快、价格更低，适合对时延与成本敏感的场景。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "image"
+      ],
+      "features": [
+        "image-generation"
+      ],
+      "taskTypes": [
+        "文生图",
+        "图生图"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "seedream-image-v5.0-pro",
+      "displayName": "Seedream-Image-v5.0-pro",
+      "modelType": "image",
+      "description": "Seedream-5.0-pro 模型将图像创作推进到可控生产的新阶段，主要亮点是编辑更可控、生产更落地、效果更自然。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "image"
+      ],
+      "features": [
+        "image-generation"
+      ],
+      "taskTypes": [
+        "文生图",
+        "图生图"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "seedream-image-v5.0-lite",
+      "displayName": "Seedream-Image-v5.0-lite",
+      "modelType": "image",
+      "description": "轻量快速的 Seedream 5.0 入门版，首次搭载联网实时检索，兼具精准编辑与逻辑推理能力，适合热点时效内容、复杂指令和高并发低成本的生产场景。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "image"
+      ],
+      "features": [
+        "image-generation"
+      ],
+      "taskTypes": [
+        "文生图",
+        "图生图"
+      ],
+      "defaultConcurrency": 5,
+      "retired": true
+    },
+    {
+      "modelId": "hy-image-v3.0",
+      "displayName": "HY-Image-V3.0",
+      "modelType": "image",
+      "description": "基于混元大模型，能够思考图像的布局、构图、笔触，利用世界知识去推理常识性的画面。同时可以解析千字级别的复杂语义，支持生成长文本文字、漫画、表情包等内容。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "image"
+      ],
+      "features": [
+        "image-generation"
+      ],
+      "taskTypes": [
+        "文生图",
+        "图生图"
+      ],
+      "defaultConcurrency": 1,
+      "retired": true
+    },
+    {
+      "modelId": "hy-image-lite",
+      "displayName": "HY-Image-Lite",
+      "modelType": "image",
+      "description": "采用超高压缩编解码器，实现图像生成快速响应与高品质输出。适用于电商、设计、游戏等场景。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "image"
+      ],
+      "features": [
+        "image-generation"
+      ],
+      "taskTypes": [
+        "文生图"
+      ],
+      "defaultConcurrency": 1,
+      "retired": true
+    },
+    {
+      "modelId": "hy-image-v3",
+      "displayName": "Hy-Image-3.0",
+      "modelType": "image",
+      "description": "混元 Image-3.0 生图模型，能够去思考图像的布局、构图、笔触，利用世界知识去推理常识性的画面。同时可以解析千字级别的复杂语义，生成长文本文字、复杂漫画、表情包，还能生成生动有趣的科普插画。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "image"
+      ],
+      "features": [
+        "image-generation"
+      ],
+      "taskTypes": [
+        "文生图",
+        "图生图",
+        "5",
+        "**说明：**",
+        "模型生成结果受提示内容、输入素材及模型能力等因素影响，画面细节、文字呈现、页面完整性和一致性可能与预期存在差异，具体以实际生成结果为准。"
+      ],
+      "retired": true
+    },
+    {
+      "modelId": "wand-vega-video-1.0-lite",
+      "displayName": "WAND-Vega-Video-1.0-Lite",
+      "modelType": "video",
+      "description": "WAND-Vega-Video-1.0-Lite 视频生成模型，支持多模态参考输入与内容精准编辑，适合电商产品展示、批量短视频素材等规模化生产场景，在可控预算下快速产出可用视频内容。",
+      "inputModalities": [
+        "text",
+        "image",
+        "video"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "文生视频",
+        "图生视频",
+        "参考生视频"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "wand-vega-previs-1.0-pro",
+      "displayName": "WAND-Vega-Previs-1.0-Pro",
+      "modelType": "video",
+      "description": "适合影视场景、复杂站位的高质量视频生成，精细化打磨下的3D 白模预演视频制作。提供剧本或分镜后，生成纯几何体搭建的真实 3D 白模预演视频，用于确定视频场景、人物站位、景别、结构比例与物体大小、运镜走向。",
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "video",
+        "3d"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "白模视频生成",
+        "3D 白模文件生成"
+      ],
+      "defaultConcurrency": 10
+    },
+    {
+      "modelId": "wand-vega-previs-1.0-flash",
+      "displayName": "WAND-Vega-Previs-1.0-Flash",
+      "modelType": "video",
+      "description": "适合短视频、短剧等简单场景生成，主打快速与空间/角色定位的3D 白模预演视频制作。提供剧本或分镜后，生成纯几何体搭建的真实 3D 白模预演视频，用于确定视频场景、人物站位、景别、结构比例与物体大小、运镜走向。",
+      "inputModalities": [
+        "text",
+        "video"
+      ],
+      "outputModalities": [
+        "video",
+        "3d"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "白模视频生成",
+        "3D 白模文件生成"
+      ],
+      "defaultConcurrency": 10
+    },
+    {
+      "modelId": "wand-vega-previs-1.0-lite",
+      "displayName": "WAND-Vega-Previs-1.0-Lite",
+      "modelType": "video",
+      "description": "适合小空间对话、人物较少的场景，主打性价比和轻量化的 3D 白模预演视频制作。提供剧本或分镜后，生成纯几何体搭建的真实 3D 白模预演视频，用于确定视频场景、人物站位、景别、结构比例与物体大小、运镜走向。",
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "video",
+        "3d"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "白模视频生成",
+        "3D 白模文件生成"
+      ],
+      "defaultConcurrency": 10
+    },
+    {
+      "modelId": "minimax-video-h3-highspeed",
+      "displayName": "MiniMax-Video-H3-Highspeed",
+      "modelType": "video",
+      "description": "画质与速度兼顾的 H3 视频模型。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "文生视频",
+        "图生视频",
+        "参考生视频"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "minimax-video-h3-lite",
+      "displayName": "MiniMax-Video-H3-Lite",
+      "modelType": "video",
+      "description": "低成本批量试片的 H3视频模型。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "文生视频",
+        "图生视频",
+        "参考生视频"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "minimax-video-h3-max",
+      "displayName": "MiniMax-Video-H3-Max",
+      "modelType": "video",
+      "description": "MiniMax H3 Max，多模态视频生成模型，音频与画面单次生成，支持首尾帧控制与角色一致性保持，5 秒片段秒级出片。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "文生视频",
+        "图生视频"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "minimax-video-h3",
+      "displayName": "MiniMax-Video-H3",
+      "modelType": "video",
+      "description": "原生多模态理解与生成：支持文字、图片、音频、视频多种输入输出，完成一体化内容创作； 多模态精准编辑与控制：支持替换、参考等细节修改，让内容调整更可控； 商用级多场景内容生成：覆盖影视、广告、游戏、品牌、电商等高频场景，支持内容生产交付。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "文生视频",
+        "图生视频",
+        "参考生视频"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "minimax-video-v2.3",
+      "displayName": "MiniMax-Video-v2.3",
+      "modelType": "video",
+      "description": "Minimax-v2.3生视频模型，在肢体动作自然度、风格化表现力与角色微表情刻画上大幅提升，物理运动表现较好、复杂指令遵循能力强，适用于广告营销、创意短片与数字人内容制作。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "文生视频",
+        "图生视频"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "minimax-video-v2.3-fast",
+      "displayName": "MiniMax-Video-v2.3-fast",
+      "modelType": "video",
+      "description": "Minimax-v2.3-fast 生视频模型，通过推理优化在保持核心画质表现的同时提升生成速度、降低调用成本，适用于对时效要求高的营销素材批量生产与快速迭代场景。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "文生视频",
+        "图生视频"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "kling-video-effects",
+      "displayName": "Kling-Video-effect",
+      "modelType": "video",
+      "description": "本模型是可灵面向创意玩法的模板化视频特效能力，选择预设特效模板并上传图片，即可生成一段趣味短视频，无需编写提示词。支持单图特效与双人互动特效：单图可让画面中的人物、宠物与物品产生变形、膨胀、生长、风格转换等变化。",
+      "inputModalities": [
+        "image"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "图生视频"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "kling-video-v4",
+      "displayName": "Kling-Video-v4",
+      "modelType": "video",
+      "description": "支持大幅度动态与复杂运镜场景的视频生成，包括高速运动、跟拍、环绕等镜头，实际生成效果因输入素材、提示词及参数设置等因素而有所差异；单次原生生成 3–30 秒。全能参考单任务可组合最多 15 项素材（图片、视频、主体、音色）。音画同出，双声道立体声，多语种口型同步；",
+      "inputModalities": [
+        "text",
+        "image",
+        "video",
+        "audio"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "文生视频",
+        "图生视频",
+        "参考生视频"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "kling-video-v4-flash",
+      "displayName": "Kling-Video-v4-flash",
+      "modelType": "video",
+      "description": "快手可灵 Kling 4.0 系列的轻量版视频生成模型，面向高频创作场景，主打生成速度与性价比。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "文生视频",
+        "图生视频",
+        "参考生视频"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "kling-video-motion-control-v3.0",
+      "displayName": "Kling-Video-motion-control-v3.0",
+      "modelType": "video",
+      "description": "可灵 v3.0精准动作控制与姿态迁移模型，显著增强了复杂、多角度以及长达数秒动作中的面部特征稳定性与表情自然度。",
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "动作控制"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "kling-video-motion-control-v2.6",
+      "displayName": "Kling-Video-motion-control-v2.6",
+      "modelType": "video",
+      "description": "可灵 v2.6精准动作控制与姿态迁移模型，将参考视频中的动作、手势或面部表情精确迁移到静态的角色图像上。",
+      "inputModalities": [
+        "image",
+        "video"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "动作控制"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "kling-video-v3",
+      "displayName": "Kling-Video-V3",
+      "modelType": "video",
+      "description": "可灵 V3 生视频模型，支持智能分镜与15秒长视频生成，最高4K Ultra 画质输出，可实现场景切换与连续叙事，适用于企业广告营销与专业影视创作。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "文生视频",
+        "图生视频"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "kling-video-v3-omni",
+      "displayName": "Kling-Video-V3-omni",
+      "modelType": "video",
+      "description": "Kling 3.0 Omni 是可灵 3.0 系列的全能多模态视频模型，支持文本、图片、视频等输入，具备角色语音驱动、原生音频输出和分镜叙事能力，适合复杂故事化视频、多主体一致性和音画同步创作。",
+      "inputModalities": [
+        "text",
+        "image",
+        "video"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "文生视频",
+        "图生视频",
+        "参考生视频"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "kling-video-v3-turbo",
+      "displayName": "Kling-Video-V3-turbo",
+      "modelType": "video",
+      "description": "可灵 3.0 系列的高性价比快速版本，支持文本和图片输入，在保持稳定生成效果的同时提升生成效率，适合快速出片、营销短片、创意预览和成本敏感的视频生产场景。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "文生视频",
+        "图生视频"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "kling-video-v2.6",
+      "displayName": "Kling-Video-V2.6",
+      "modelType": "video",
+      "description": "可灵 V2.6 生视频模型，支持画面与语音、音效、环境音同步生成，运动控制能力增强，适用于有声广告、短视频与多媒体内容创作。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "文生视频",
+        "图生视频"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "kling-video-v2.5-turbo",
+      "displayName": "Kling-Video-V2.5-turbo",
+      "modelType": "video",
+      "description": "最新可灵 V2.5-turbo 生视频模型。支持文本与图像输入，在生成稳定性与创意想象力上全面升级，兼顾高性能与高性价比，适用于大批量视频生成与企业级内容生产。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "文生视频",
+        "图生视频"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "kling-video-o1",
+      "displayName": "Kling-Video-O1",
+      "modelType": "video",
+      "description": "可灵统一视频模型，支持文本、图片等多模态输入，能够通过自然语言统一理解复杂创作指令，适合多模态参考、主体一致性、复杂场景生成和高一致性视频创作。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "文生视频",
+        "图生视频",
+        "参考生视频"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "vidu-video-q4-preview",
+      "displayName": "Vidu-Video-q4-preview",
+      "modelType": "video",
+      "description": "面部表情、情绪、肢体动作与声音协同呈现，人物表演更细腻自然；支持最多 15 张图片参考与 3 段音频参考，在多机位切换间保持角色、服装、道具与产品的一致性，参考音频可锁定角色音色与情绪表达；镜头运动、剪辑与动作衔接更协调，爆炸、烟花、粒子等特效与画面融合更自然；原生音画同出（台词与音效）并支持智能自动切镜，输出 540p 至 4K、单条 3～16 秒，适用于漫剧、广告营销、社交内容与影视场景创作。",
+      "inputModalities": [
+        "text",
+        "image",
+        "audio"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "文生视频",
+        "图生视频",
+        "参考生视频"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "vidu-video-q3-pro",
+      "displayName": "Vidu-Video-q3.0-pro",
+      "modelType": "video",
+      "description": "Vidu-q3.0-pro 生视频模型，在音视频一体生成基础上全面强化，画面保真度、音画同步精度与多角色叙事连贯性均达到更高水准，可一次生成16秒1080P 音视频直出成片，适用于对画质与声音表现有要求的短剧、广告与专业影视内容制作。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "文生视频",
+        "图生视频"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "vidu-video-q3-turbo",
+      "displayName": "Vidu-Video-q3.0-turbo",
+      "modelType": "video",
+      "description": "Vidu-q3.0-turbo 生视频模型，以更快生成速度和更低调用成本实现16秒音视频直出，适用于规模化内容生产与高频迭代场景。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "文生视频",
+        "图生视频",
+        "参考生视频"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "vidu-video-q3",
+      "displayName": "Vidu-Video-q3.0",
+      "modelType": "video",
+      "description": "支持参考生视频能力，可基于多张参考图和提示词生成主体一致的视频，支持智能切镜和音画同出，多机位一致性更好，适合多图参考、主体保持和复杂场景视频创作。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "文生视频",
+        "图生视频",
+        "参考生视频"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "vidu-video-q2",
+      "displayName": "Vidu-Video-q2.0",
+      "modelType": "video",
+      "description": "Vidu-q2.0生视频模型，以细腻人物表情生成为核心能力，支持图像与首尾帧输入，可实现微表情与演技级动态刻画，时长2-8秒可选，适用于数字人、人物特写与情感表达类内容创作。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "文生视频",
+        "图生视频",
+        "参考生视频"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "vidu-video-q2-pro",
+      "displayName": "Vidu-Video-q2.0-pro",
+      "modelType": "video",
+      "description": "Vidu-q2.0-pro 生视频模型，支持文本、图像、参考图等多模态输入，在表情还原度、运镜流畅性与语义理解深度上全面增强，可呈现影视场景短片效果，适用于高品质广告与专业内容创作。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "文生视频",
+        "图生视频",
+        "参考生视频"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "vidu-video-q2-turbo",
+      "displayName": "Vidu-Video-q2.0-turbo",
+      "modelType": "video",
+      "description": "Vidu-q2.0-turbo 生视频模型，以生成速度与最低调用成本为核心优势，适用于大规模批量生产与快速原型验证场景。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "文生视频",
+        "图生视频"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "pixverse-video-v6.0-max",
+      "displayName": "PixVerse-Video-v6-max",
+      "modelType": "video",
+      "description": "优化光影、材质、空间层次与画面细节，使人物、物体和环境呈现更自然的视觉关系，为影视场景视觉创作提供更强支持。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "文生视频",
+        "图生视频"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "pixverse-video-v6.0",
+      "displayName": "PixVerse-Video-v6",
+      "modelType": "video",
+      "description": "支持影视场景摄像机控制、原生音频生成与多镜头连续输出，适用于专业影视创作与高品质广告制作。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "文生视频",
+        "图生视频"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "pixverse-video-v5.6",
+      "displayName": "PixVerse-Video-v5.6",
+      "modelType": "video",
+      "description": "在影视场景画面美学与人声表现力上进一步增强，动态控制更加精细，适用于对画面质感与人声效果有高要求的专业内容制作。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "文生视频",
+        "图生视频"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "pixverse-video-c1",
+      "displayName": "PixVerse-Video-c1",
+      "modelType": "video",
+      "description": "面向影视行业深度优化，支持文本、图像、首尾帧及多宫格分镜参考等多模态输入，可直出15秒1080P 音画同步视频，具备工业级动作表现与影视场景特效渲染能力，适用于短剧、动漫、仙侠特效与影视前期分镜制作场景。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "文生视频",
+        "图生视频"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "magi-video-v2",
+      "displayName": "MAGI-Video-v2",
+      "modelType": "video",
+      "description": "面向完整叙事的音视频生成模型，支持文生视频、图生视频，以及基于图片、视频、音频等多模态参考素材的参考生视频。画面与声音在同一模型内同步生成，可自动匹配口型、动作音效、环境声与配乐，减少音画脱节；支持按时间线控制主体动作、出场顺序与切镜时机，也支持对已有视频做局部编辑，尽量保留原有构图与运镜。适合广告短片、商品展示、人物剧情等需要连贯镜头与音画一致的内容制作。",
+      "inputModalities": [
+        "text",
+        "image",
+        "video"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "文生视频",
+        "图生视频"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "hy-video-1.5",
+      "displayName": "HY-Video-1.5",
+      "modelType": "video",
+      "description": "支持文本、图像多模态输入生成高清视频，可实现场景切换与多角色交互，简化制作流程、降低成本，应用于企业广告营销与个人创意落地场景。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "文生视频",
+        "图生视频"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "yt-video-2.0",
+      "displayName": "YT-Video-2.0",
+      "modelType": "video",
+      "description": "支持生成动态连贯性高、画面过渡自然的视频，适用于对质量要求较高的广告创意、影视片段和产品展示等场景。",
+      "inputModalities": [
+        "image"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "图生视频"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "yt-video-humanactor",
+      "displayName": "YT-Video-HumanActor",
+      "modelType": "video",
+      "description": "单张参考照片即可驱动生成动态人像视频，精准还原表情、姿态，支持写实、二次元等多风格切换。",
+      "inputModalities": [
+        "image"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "图生视频"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "yt-video-fx",
+      "displayName": "YT-Video-FX",
+      "modelType": "video",
+      "description": "通过上传图片和选择特效模板，生成一段特效视频，将静态图像转化为充满活力、动感、有趣的视频画面。",
+      "inputModalities": [
+        "image"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "图生视频"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "kl-video-v3",
+      "displayName": "Kling-Video-v3",
+      "modelType": "video",
+      "description": "支持智能分镜与15秒长视频生成，可实现场景切换与连续叙事，适用于企业广告营销与影视创作。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "文生视频",
+        "图生视频"
+      ],
+      "defaultConcurrency": 5,
+      "retired": true
+    },
+    {
+      "modelId": "kl-video-v2-6",
+      "displayName": "Kling-Video-v2.6",
+      "modelType": "video",
+      "description": "支持画面与语音、音效、环境音同步生成，适用于有声广告、短视频与多媒体内容创作。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "文生视频",
+        "图生视频"
+      ],
+      "defaultConcurrency": 5,
+      "retired": true
+    },
+    {
+      "modelId": "kl-video-v2-5-turbo",
+      "displayName": "Kling-Video-v2.5-turbo",
+      "modelType": "video",
+      "description": "支持文本与图像输入，兼顾性能与性价比，适用于大批量视频生成。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "文生视频",
+        "图生视频"
+      ],
+      "defaultConcurrency": 5,
+      "retired": true
+    },
+    {
+      "modelId": "kl-video-v2-1-master",
+      "displayName": "Kling-Video-v2.1-master",
+      "modelType": "video",
+      "description": "支持文本与图像输入，面向专业创作场景深度优化，1080P 适用于影视短片与精品内容制作。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "文生视频",
+        "图生视频"
+      ],
+      "defaultConcurrency": 5,
+      "retired": true
+    },
+    {
+      "modelId": "kl-video-v2-1",
+      "displayName": "Kling-Video-v2.1",
+      "modelType": "video",
+      "description": "支持图像输入，提供标准/高质量/大师三档质量模式，适用于大规模图生视频业务场景。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "文生视频",
+        "图生视频"
+      ],
+      "defaultConcurrency": 5,
+      "retired": true
+    },
+    {
+      "modelId": "kl-video-v2-master",
+      "displayName": "Kling-Video-v2-master",
+      "modelType": "video",
+      "description": "支持文本与图像输入，适用于品牌广告与创意内容制作。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "文生视频",
+        "图生视频"
+      ],
+      "defaultConcurrency": 5,
+      "retired": true
+    },
+    {
+      "modelId": "kl-video-v1-6",
+      "displayName": "Kling-Video-v1.6",
+      "modelType": "video",
+      "description": "支持文本、图像及多图参考输入，提供标准与高品质双模式，适用于多角色交互与复杂场景的视频创作。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "文生视频",
+        "图生视频"
+      ],
+      "defaultConcurrency": 5,
+      "retired": true
+    },
+    {
+      "modelId": "kl-video-v1-5",
+      "displayName": "Kling-Video-v1.5",
+      "modelType": "video",
+      "description": "支持图像输入生成1080P 视频，适用于产品展示与创意内容场景。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "文生视频",
+        "图生视频"
+      ],
+      "defaultConcurrency": 5,
+      "retired": true
+    },
+    {
+      "modelId": "kl-video-v1",
+      "displayName": "Kling-Video-v1",
+      "modelType": "video",
+      "description": "支持文本与图像输入生成最高1080P 视频，覆盖通用视频生成基础能力，适用于内容创作与营销素材生产。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "文生视频",
+        "图生视频"
+      ],
+      "defaultConcurrency": 5,
+      "retired": true
+    },
+    {
+      "modelId": "vd-video-q3-pro",
+      "displayName": "Vidu-Video-q3-pro",
+      "modelType": "video",
+      "description": "画面保真度、音画同步精度与多角色叙事连贯性提升，可一次生成16秒1080P 音视频直出成片，适用于对画质与声音表现要求高的专业创作。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "文生视频",
+        "图生视频"
+      ],
+      "defaultConcurrency": 5,
+      "retired": true
+    },
+    {
+      "modelId": "vd-video-q3-turbo",
+      "displayName": "Vidu-Video-q3-turbo",
+      "modelType": "video",
+      "description": "支持16秒音视频直出，适用于规模化内容生产与高频迭代场景。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "文生视频",
+        "图生视频"
+      ],
+      "defaultConcurrency": 5,
+      "retired": true
+    },
+    {
+      "modelId": "vd-video-q2-pro",
+      "displayName": "Vidu-Video-q2-pro",
+      "modelType": "video",
+      "description": "支持文本、图像、参考图等多模态输入，可用于高质量短片、专业内容创作。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "文生视频",
+        "图生视频"
+      ],
+      "defaultConcurrency": 5,
+      "retired": true
+    },
+    {
+      "modelId": "vd-video-q2-pro-fast",
+      "displayName": "Vidu-Video-q2-pro-fast",
+      "modelType": "video",
+      "description": "通过优化的推理架构，在保持高画质输出的同时提升生成速度，适用于对出片效率有要求的营销素材与快速迭代场景。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "文生视频",
+        "图生视频"
+      ],
+      "defaultConcurrency": 5,
+      "retired": true
+    },
+    {
+      "modelId": "vd-video-q2-turbo",
+      "displayName": "Vidu-Video-q2-turbo",
+      "modelType": "video",
+      "description": "生成成本低，速度快，适用于大规模批量生产与快速原型验证场景。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "文生视频",
+        "图生视频"
+      ],
+      "defaultConcurrency": 5,
+      "retired": true
+    },
+    {
+      "modelId": "vd-video-q2",
+      "displayName": "Vidu-Video-q2",
+      "modelType": "video",
+      "description": "支持图像与首尾帧输入，可实现微表情动态刻画，时长2-8秒可选，适用于数字人、人物特写与情感表达类内容创作。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "video-generation"
+      ],
+      "taskTypes": [
+        "文生视频",
+        "图生视频",
+        "5",
+        "**说明：**",
+        "以上性能及效果相关表述来源于 2026 年腾讯内部实验测试结果，测试基于特定环境、条件及时间范围，仅反映相应测试场景下的情况，实际效果可能因输入内容、参数配置及使用场景不同而存在差异；模型生成结果受提示内容、输入素材及模型能力等因素影响，画面细节、文字呈现、页面完整性和一致性可能与预期存在差异，具体以实际生成结果为准。"
+      ],
+      "retired": true
+    },
+    {
+      "modelId": "hy-3d-3.6",
+      "displayName": "Hy3D 3.6",
+      "modelType": "3d",
+      "description": "可根据输入文字和图片生成3D 模型，具备精细纹理贴图、丰富细节表现及精细化结构建模能力。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "3d"
+      ],
+      "features": [
+        "3d-generation"
+      ],
+      "taskTypes": [
+        "文生3D",
+        "图生3D"
+      ],
+      "defaultConcurrency": 3
+    },
+    {
+      "modelId": "hy-3d-3.1",
+      "displayName": "Hy3D 3.1",
+      "modelType": "3d",
+      "description": "采用混元生3D 3.1模型，可生成更高精度以及更高质量的3D 模型，支持文生3D、图生3D、八视图生3D、单几何生成（白模）功能。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "3d"
+      ],
+      "features": [
+        "3d-generation"
+      ],
+      "taskTypes": [
+        "文生3D",
+        "图生3D"
+      ],
+      "defaultConcurrency": 3
+    },
+    {
+      "modelId": "hy-3d-3.0",
+      "displayName": "Hy3D 3.0",
+      "modelType": "3d",
+      "description": "采用混元生3D 3.0模型，可生成更高精度以及更高质量的3D 模型，支持文生3D、图生3D、多视图生3D、单几何生成（白模），草图生3D、智能拓扑生3D 功能。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "3d"
+      ],
+      "features": [
+        "3d-generation"
+      ],
+      "taskTypes": [
+        "文生3D",
+        "图生3D"
+      ],
+      "defaultConcurrency": 3
+    },
+    {
+      "modelId": "hy-3d-express",
+      "displayName": "Hy3D Express",
+      "modelType": "3d",
+      "description": "采用混元生3D 极速版模型，可将生成模型时间缩短至1分30秒内，可在较短时间内生成3D 模型文件。",
+      "inputModalities": [
+        "text",
+        "image",
+        "3d"
+      ],
+      "outputModalities": [
+        "3d"
+      ],
+      "features": [
+        "3d-generation"
+      ],
+      "taskTypes": [
+        "文生3D",
+        "图生3D"
+      ],
+      "defaultConcurrency": 1
+    },
+    {
+      "modelId": "hy-3d-component",
+      "displayName": "Hy3D Component",
+      "modelType": "3d",
+      "description": "输入3D 模型后，可自动识别模型结构，生成对应模型的3D 组件。",
+      "inputModalities": [
+        "3d"
+      ],
+      "outputModalities": [
+        "3d"
+      ],
+      "features": [
+        "3d-generation"
+      ],
+      "taskTypes": [
+        "组件拆分"
+      ],
+      "defaultConcurrency": 1
+    },
+    {
+      "modelId": "hy-3d-format",
+      "displayName": "Hy3D Format",
+      "modelType": "3d",
+      "description": "输入3D 模型文件后，可进行3D 模型文件格式转换。",
+      "inputModalities": [
+        "3d"
+      ],
+      "outputModalities": [
+        "3d"
+      ],
+      "features": [
+        "3d-generation"
+      ],
+      "taskTypes": [
+        "格式转换"
+      ],
+      "defaultConcurrency": 1
+    },
+    {
+      "modelId": "hy-3d-motion",
+      "displayName": "Hy3D Motion",
+      "modelType": "3d",
+      "description": "输入文本后，可根据文本描述生成对应的 3D 人物动作数据，输出带动画数据的 FBX 文件。",
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "3d"
+      ],
+      "features": [
+        "3d-generation"
+      ],
+      "taskTypes": [
+        "文生3D"
+      ],
+      "defaultConcurrency": 1
+    },
+    {
+      "modelId": "hy-3d-retopology",
+      "displayName": "Hy3D Retopology",
+      "modelType": "3d",
+      "description": "采用 Polygon 1.5模型，输入3D 高模后，可生成布线规整，较低面数的3D 模型。",
+      "inputModalities": [
+        "3d"
+      ],
+      "outputModalities": [
+        "3d"
+      ],
+      "features": [
+        "3d-generation"
+      ],
+      "taskTypes": [
+        "拓扑重构"
+      ],
+      "defaultConcurrency": 1
+    },
+    {
+      "modelId": "hy-3d-rigging",
+      "displayName": "Hy3D Rigging",
+      "modelType": "3d",
+      "description": "3D 模型绑骨蒙皮接口，基于混元大模型，根据输入的人物或动物模型进行绑骨蒙皮，输出带骨骼信息的3D 模型。",
+      "inputModalities": [
+        "3d"
+      ],
+      "outputModalities": [
+        "3d"
+      ],
+      "features": [
+        "3d-generation"
+      ],
+      "taskTypes": [
+        "绑骨蒙皮"
+      ],
+      "defaultConcurrency": 1
+    },
+    {
+      "modelId": "hy-3d-texture",
+      "displayName": "Hy3D Texture",
+      "modelType": "3d",
+      "description": "输入单几何模型和参考图或文字描述后，可生成对应的纹理贴图。",
+      "inputModalities": [
+        "text",
+        "image",
+        "3d"
+      ],
+      "outputModalities": [
+        "3d"
+      ],
+      "features": [
+        "3d-generation"
+      ],
+      "taskTypes": [
+        "纹理生成"
+      ],
+      "defaultConcurrency": 1
+    },
+    {
+      "modelId": "hy-3d-texture-3.6",
+      "displayName": "Hy3D Texture 3.6",
+      "modelType": "3d",
+      "description": "支持根据输入的 3D 几何模型结合参考图片，智能生成细节丰富、质感细腻的高质量纹理贴图，提升 3D 模型的视觉表现力与真实感。",
+      "inputModalities": [
+        "image"
+      ],
+      "outputModalities": [
+        "3d"
+      ],
+      "features": [
+        "3d-generation"
+      ],
+      "taskTypes": [
+        "纹理生成"
+      ],
+      "defaultConcurrency": 1
+    },
+    {
+      "modelId": "hy-3d-uv",
+      "displayName": "Hy3D UV",
+      "modelType": "3d",
+      "description": "输入3D 模型后，可自动化生成高质量 UV 切线模型。",
+      "inputModalities": [
+        "3d"
+      ],
+      "outputModalities": [
+        "3d"
+      ],
+      "features": [
+        "3d-generation"
+      ],
+      "taskTypes": [
+        "UV 展开"
+      ],
+      "defaultConcurrency": 1
+    },
+    {
+      "modelId": "hy-3d-polygen-mesh",
+      "displayName": "Hy3D Polygen Mesh",
+      "modelType": "3d",
+      "description": "基于输入的 3D 模型，通过大模型算法进行减面，生成低面片且布线更规整的 3D 模型。",
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "3d"
+      ],
+      "features": [
+        "3d-generation"
+      ],
+      "taskTypes": [
+        "智能减面"
+      ],
+      "defaultConcurrency": 1
+    },
+    {
+      "modelId": "hy-3d-polygen-image",
+      "displayName": "Hy3D Polygen Image",
+      "modelType": "3d",
+      "description": "基于输入的图片，通过大模型算法，生成低面片且布线更规整的 3D 模型。",
+      "inputModalities": [
+        "image"
+      ],
+      "outputModalities": [
+        "3d"
+      ],
+      "features": [
+        "3d-generation"
+      ],
+      "taskTypes": [
+        "图生低模"
+      ],
+      "defaultConcurrency": 1
+    },
+    {
+      "modelId": "hy-3d-polygen-mesh-3.0",
+      "displayName": "Hy3D Polygen Mesh 3.0",
+      "modelType": "3d",
+      "description": "基于输入的3D 模型，生成拓扑结构优化、布线精细规整的低面片3D 模型。",
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "3d"
+      ],
+      "features": [
+        "3d-generation"
+      ],
+      "taskTypes": [
+        "智能减面"
+      ],
+      "defaultConcurrency": 1
+    },
+    {
+      "modelId": "hy-3d-polygen-image-3.0",
+      "displayName": "Hy3D Polygen Image 3.0",
+      "modelType": "3d",
+      "description": "基于输入图片生成低面片3D 模型，具备面数精简、拓扑结构优化及网格布线规整化能力。",
+      "inputModalities": [
+        "image"
+      ],
+      "outputModalities": [
+        "3d"
+      ],
+      "features": [
+        "3d-generation"
+      ],
+      "taskTypes": [
+        "图生低模"
+      ],
+      "defaultConcurrency": 1
+    },
+    {
+      "modelId": "hy-3d-polygen-flash-mesh-3.0",
+      "displayName": "Hy3D Polygen Flash Mesh 3.0",
+      "modelType": "3d",
+      "description": "基于输入的 3D 模型，通过大模型算法进行减面处理，支持快速生成低面片 3D 模型及网格布线优化。",
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "3d"
+      ],
+      "features": [
+        "3d-generation"
+      ],
+      "taskTypes": [
+        "智能减面"
+      ],
+      "defaultConcurrency": 1
+    },
+    {
+      "modelId": "hy-3d-polygen-flash-image-3.0",
+      "displayName": "Hy3D Polygen Flash Image 3.0",
+      "modelType": "3d",
+      "description": "基于输入图片，通过大模型算法快速生成低面片 3D 模型，并支持网格布线优化。",
+      "inputModalities": [
+        "image"
+      ],
+      "outputModalities": [
+        "3d"
+      ],
+      "features": [
+        "3d-generation"
+      ],
+      "taskTypes": [
+        "图生低模"
+      ],
+      "defaultConcurrency": 1
+    },
+    {
+      "modelId": "tripo-3d-3.1",
+      "displayName": "Tripo-3D-3.1",
+      "modelType": "3d",
+      "description": "可实现高保真 3D 生成，支持最高 200 万面数（2M polygons）。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "3d"
+      ],
+      "features": [
+        "3d-generation"
+      ],
+      "taskTypes": [
+        "文生3D",
+        "图生3D"
+      ],
+      "defaultConcurrency": 3
+    },
+    {
+      "modelId": "tripo-3d-p1",
+      "displayName": "Tripo-3D-P1",
+      "modelType": "3d",
+      "description": "即使在面数较低的情况下，它依然能提供极其精细且精准的几何体。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "3d"
+      ],
+      "features": [
+        "3d-generation"
+      ],
+      "taskTypes": [
+        "文生3D",
+        "图生3D"
+      ],
+      "defaultConcurrency": 3
+    },
+    {
+      "modelId": "tripo-3d-p2",
+      "displayName": "Tripo-3D-P2",
+      "modelType": "3d",
+      "description": "面向高质量 3D 资产生成的模型，支持原生四边面拓扑及更高面数生成，网格结构更规整、细节表现更丰富，适用于角色、机械、车辆等复杂资产的后续编辑与生产使用。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "3d"
+      ],
+      "features": [
+        "3d-generation"
+      ],
+      "taskTypes": [
+        "文生3D",
+        "图生3D"
+      ],
+      "defaultConcurrency": 3
+    },
+    {
+      "modelId": "tripo-3d-rigging-check",
+      "displayName": "Tripo-3D-Rigging-Check",
+      "modelType": "3d",
+      "description": "检查模型是否可以绑骨，并返回推荐的骨骼类型。",
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "3d"
+      ],
+      "features": [
+        "3d-generation"
+      ],
+      "taskTypes": [
+        "绑骨前检查"
+      ],
+      "defaultConcurrency": 3
+    },
+    {
+      "modelId": "tripo-3d-rigging",
+      "displayName": "Tripo-3D-Rigging",
+      "modelType": "3d",
+      "description": "可为任意 3D 模型自动添加骨骼绑定。",
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "3d"
+      ],
+      "features": [
+        "3d-generation"
+      ],
+      "taskTypes": [
+        "自动绑骨"
+      ],
+      "defaultConcurrency": 3
+    },
+    {
+      "modelId": "tripo-3d-animation",
+      "displayName": "Tripo-3D-Animation",
+      "modelType": "3d",
+      "description": "将预设动画应用到已绑骨的 3D 模型上。",
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "3d"
+      ],
+      "features": [
+        "3d-generation"
+      ],
+      "taskTypes": [
+        "动画重定向"
+      ],
+      "defaultConcurrency": 3
+    },
+    {
+      "modelId": "tripo-3d-format",
+      "displayName": "Tripo-3D-Format",
+      "modelType": "3d",
+      "description": "将 3D 模型转换为其他格式，支持可选的网格处理、贴图烘焙和导出设置。",
+      "inputModalities": [
+        "image"
+      ],
+      "outputModalities": [
+        "3d"
+      ],
+      "features": [
+        "3d-generation"
+      ],
+      "taskTypes": [
+        "格式转换"
+      ],
+      "defaultConcurrency": 3
+    },
+    {
+      "modelId": "tripo-3d-retopology",
+      "displayName": "Tripo-3D-Retopology",
+      "modelType": "3d",
+      "description": "Tripo 重拓扑模型支持对3D 模型进行减面与拓扑优化，支持优化网格布线，并可在新一代重拓扑任务中同步完成智能 UV 展开。",
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "3d"
+      ],
+      "features": [
+        "3d-generation"
+      ],
+      "taskTypes": [
+        "重拓扑"
+      ],
+      "defaultConcurrency": 3
+    },
+    {
+      "modelId": "tripo-3d-texture",
+      "displayName": "Tripo-3D-Texture",
+      "modelType": "3d",
+      "description": "为现有模型重新生成贴图。",
+      "inputModalities": [
+        "image"
+      ],
+      "outputModalities": [
+        "3d"
+      ],
+      "features": [
+        "3d-generation"
+      ],
+      "taskTypes": [
+        "贴图"
+      ],
+      "defaultConcurrency": 3
+    },
+    {
+      "modelId": "tripo-3d-smartsegment",
+      "displayName": "Tripo-3D-SmartSegment",
+      "modelType": "3d",
+      "description": "支持基于输入图片或 3D 模型进行端到端智能分割，实现 3D 资产的结构化拆分。",
+      "inputModalities": [
+        "image"
+      ],
+      "outputModalities": [
+        "3d"
+      ],
+      "features": [
+        "3d-generation"
+      ],
+      "taskTypes": [
+        "智能分割"
+      ],
+      "defaultConcurrency": 3
+    },
+    {
+      "modelId": "tripo-3d-uv",
+      "displayName": "Tripo-3D-UV",
+      "modelType": "3d",
+      "description": "为 3D 模型重新展 UV，并把原有贴图、骨骼与动画映射到新的 UV 布局上。",
+      "inputModalities": [
+        "image"
+      ],
+      "outputModalities": [
+        "3d"
+      ],
+      "features": [
+        "3d-generation"
+      ],
+      "taskTypes": [
+        "智能UV"
+      ],
+      "defaultConcurrency": 3
+    },
+    {
+      "modelId": "hi3d-2.1",
+      "displayName": "Hi3D-2.1",
+      "modelType": "3d",
+      "description": "Hi3D 是一站式 AI 3D 创作平台，由自研高精度 AI 3D 模型驱动，搭配全流程创作与生产工具，覆盖从生成到可用 3D 资产的完整链路。",
+      "inputModalities": [
+        "image"
+      ],
+      "outputModalities": [
+        "3d"
+      ],
+      "features": [
+        "3d-generation"
+      ],
+      "taskTypes": [
+        "图生3D"
+      ],
+      "defaultConcurrency": 3
+    },
+    {
+      "modelId": "hi3d-3.0",
+      "displayName": "Hi3D-3.0",
+      "modelType": "3d",
+      "description": "Hi3D 是一站式 AI 3D 创作平台，由自研高精度 AI 3D 模型驱动，搭配全流程创作与生产工具，覆盖从生成到可用 3D 资产的完整链路。",
+      "inputModalities": [
+        "image"
+      ],
+      "outputModalities": [
+        "3d"
+      ],
+      "features": [
+        "3d-generation"
+      ],
+      "taskTypes": [
+        "图生3D"
+      ],
+      "defaultConcurrency": 3
+    },
+    {
+      "modelId": "rodin-gen-3d-2.5",
+      "displayName": "Rodin-Gen-3D-2.5",
+      "modelType": "3d",
+      "description": "全球首个千万面级 3D 生成模型，首次将 Thinking Effort 机制引入 3D 生成领域。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "3d"
+      ],
+      "features": [
+        "3d-generation"
+      ],
+      "taskTypes": [
+        "文生3D",
+        "图生3D"
+      ],
+      "defaultConcurrency": 3
+    },
+    {
+      "modelId": "hy-world2-panorama",
+      "displayName": "Hy-World-2.1-panorama",
+      "modelType": "3d",
+      "description": "混元世界模型 360 度全景图生成。输入一段文字或一张图片，模型即可合成高保真的 360 °全景图。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "3d"
+      ],
+      "features": [
+        "3d-generation"
+      ],
+      "taskTypes": [
+        "文生全景图",
+        "图生全景图"
+      ],
+      "defaultConcurrency": 1
+    },
+    {
+      "modelId": "hy-world2-scene",
+      "displayName": "Hy-World-2.1-scene",
+      "modelType": "3d",
+      "description": "混元世界模型3D 场景生成，输入一段文字或一张图片，模型即可合成高保真、可漫游的 3DGS/Mesh 场景。生成的世界支持自由行走与物理碰撞，可无缝对接创作引擎。",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "3d"
+      ],
+      "features": [
+        "3d-generation"
+      ],
+      "taskTypes": [
+        "文生3D 场景",
+        "图生3D 场景"
+      ],
+      "defaultConcurrency": 1
+    },
+    {
+      "modelId": "hy-nomas-v1.0",
+      "displayName": "Hy-Nomas-v1.0",
+      "modelType": "3d",
+      "description": "腾讯混元开源的交互式视频世界模型，支持多轮文本指令与相机控制交替驱动，逐段生成并持续演化视频世界。凭借世界记忆能力，支持长时视频生成，并可借助世界模型底座提升场景一致性；最高支持 1080P 输出，最长可连续生成 60 秒视频。",
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "3d"
+      ],
+      "features": [
+        "3d-generation"
+      ],
+      "taskTypes": [
+        "实时世界生成"
+      ],
+      "defaultConcurrency": 1
+    },
+    {
+      "modelId": "minimax-music-v2.6",
+      "displayName": "MiniMax-Music-v2.6",
+      "modelType": "audio",
+      "description": "MiniMax Music 2.6 高质量音乐生成模型。",
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "audio"
+      ],
+      "features": [
+        "audio-generation"
+      ],
+      "taskTypes": [
+        "音乐生成"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "minimax-music-v3.0",
+      "displayName": "MiniMax-Music-v3.0",
+      "modelType": "audio",
+      "description": "MiniMax Music 3.0 音乐生成模型，更懂创作意图。",
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "audio"
+      ],
+      "features": [
+        "audio-generation"
+      ],
+      "taskTypes": [
+        "音乐生成"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "mureka-music-v9",
+      "displayName": "Mureka-Music-v9",
+      "modelType": "audio",
+      "description": "昆仑万维音乐生成模型，对曲风、情绪、人声及乐器编配拥有较高的控制率和还原度。",
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "audio"
+      ],
+      "features": [
+        "audio-generation"
+      ],
+      "taskTypes": [
+        "音乐生成"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "mureka-music-v9.5",
+      "displayName": "Mureka-Music-v9.5",
+      "modelType": "audio",
+      "description": "昆仑万维新一代音乐生成模型，歌曲更自然真诚。",
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "audio"
+      ],
+      "features": [
+        "audio-generation"
+      ],
+      "taskTypes": [
+        "音乐生成"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "wand-vega-music-1.0",
+      "displayName": "WAND-Vega-Music-1.0",
+      "modelType": "audio",
+      "description": "腾讯云 WAND Vega 音乐系列高质量音乐生成模型。",
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "audio"
+      ],
+      "features": [
+        "audio-generation"
+      ],
+      "taskTypes": [
+        "音乐生成"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "tenlai-tts-v1.0",
+      "displayName": "Tenlai-TTS-v1",
+      "modelType": "audio",
+      "description": "Tenlai 系列语音合成大模型服务",
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "audio"
+      ],
+      "features": [
+        "audio-generation"
+      ],
+      "taskTypes": [
+        "语音合成"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "indextts-2",
+      "displayName": "IndexTTS-2",
+      "modelType": "audio",
+      "description": "IndexTTS 系列语音模型服务",
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "audio"
+      ],
+      "features": [
+        "audio-generation"
+      ],
+      "taskTypes": [
+        "语音合成"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "minimax-speech-2.8-hd",
+      "displayName": "MiniMax-Speech-2.8-HD",
+      "modelType": "audio",
+      "description": "MiniMax-Speech 系列语音模型服务",
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "audio"
+      ],
+      "features": [
+        "audio-generation"
+      ],
+      "taskTypes": [
+        "语音合成"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "minimax-speech-2.8-turbo",
+      "displayName": "MiniMax-Speech-2.8-Turbo",
+      "modelType": "audio",
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "audio"
+      ],
+      "features": [
+        "audio-generation"
+      ],
+      "taskTypes": [
+        "语音合成"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "minimax-speech-2.6-hd",
+      "displayName": "MiniMax-Speech-2.6-HD",
+      "modelType": "audio",
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "audio"
+      ],
+      "features": [
+        "audio-generation"
+      ],
+      "taskTypes": [
+        "语音合成"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "minimax-speech-2.6-turbo",
+      "displayName": "MiniMax-Speech-2.6-Turbo",
+      "modelType": "audio",
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "audio"
+      ],
+      "features": [
+        "audio-generation"
+      ],
+      "taskTypes": [
+        "语音合成"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "minimax-speech-02-hd",
+      "displayName": "MiniMax-Speech-02-HD",
+      "modelType": "audio",
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "audio"
+      ],
+      "features": [
+        "audio-generation"
+      ],
+      "taskTypes": [
+        "语音合成"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "minimax-speech-02-turbo",
+      "displayName": "MiniMax-Speech-02-Turbo",
+      "modelType": "audio",
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "audio"
+      ],
+      "features": [
+        "audio-generation"
+      ],
+      "taskTypes": [
+        "语音合成"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "minimax-voice-clone",
+      "displayName": "MiniMax-Voice-Clone",
+      "modelType": "audio",
+      "description": "MiniMax 音色复刻能力 _(请注意合法使用、尊重他人知识产权)_",
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "audio"
+      ],
+      "features": [
+        "audio-generation"
+      ],
+      "taskTypes": [
+        "语音合成"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "minimax-voice-design",
+      "displayName": "MiniMax-Voice-Design",
+      "modelType": "audio",
+      "description": "MiniMax 音色设计能力",
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "audio"
+      ],
+      "features": [
+        "audio-generation"
+      ],
+      "taskTypes": [
+        "语音合成"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "wand-dubbing-clone-v1",
+      "displayName": "WAND-Dubbing-Clone-v1",
+      "modelType": "audio",
+      "description": "腾讯云 WAND AI 配音 V1，视频翻译克隆配音模型，将原音替换为目标语言音色，一键生成多语种配音成片。",
+      "inputModalities": [
+        "video",
+        "audio"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "audio-generation"
+      ],
+      "taskTypes": [
+        "AI 配音"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "wand-dubbing-clone-v2",
+      "displayName": "WAND-Dubbing-Clone-v2",
+      "modelType": "audio",
+      "description": "WAND AI 配音 V2，视频翻译克隆配音升级模型，情绪表现、音色相似度与长视频稳定性全面增强。",
+      "inputModalities": [
+        "video",
+        "audio"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "audio-generation"
+      ],
+      "taskTypes": [
+        "AI 配音"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "wand-dubbing-sts-v1",
+      "displayName": "WAND-Dubbing-STS-v1",
+      "modelType": "audio",
+      "description": "WAND-Dubbing-STS-v1 是一款语音音色转换模型，它在完整保留原始语音内容的前提下，把说话人的音色换成指定声线：不改对白内容，替换音色后保留原始语速、停顿与情绪表演。",
+      "inputModalities": [
+        "video",
+        "audio"
+      ],
+      "outputModalities": [
+        "video"
+      ],
+      "features": [
+        "audio-generation"
+      ],
+      "taskTypes": [
+        "AI 配音"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "hy-asr-3.0",
+      "displayName": "Hy ASR 3.0",
+      "modelType": "audio",
+      "description": "Hy ASR 3.0：中英+20种方言大模型引擎。该模型同时支持中文普通话、英语及粤语、东北话、河南话、陕西话、成都话等。融合高精度语音识别与深度语义理解能力，在通用识别、上下文感知、多场景鲁棒性以及方言覆盖等维度有极大提升。",
+      "inputModalities": [
+        "audio"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "features": [
+        "asr"
+      ],
+      "taskTypes": [
+        "语音识别"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "tenlai-asr-v1.0",
+      "displayName": "Tenlai-ASR-v1",
+      "modelType": "audio",
+      "description": "Tenlai 系列语音识别大模型服务。",
+      "inputModalities": [
+        "audio"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "features": [
+        "asr"
+      ],
+      "taskTypes": [
+        "语音识别"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "wand-asr-v1",
+      "displayName": "WAND-ASR-v1",
+      "modelType": "audio",
+      "description": "腾讯云 WAND ASR 模型，音视频转写文本并输出字幕与时间戳。",
+      "inputModalities": [
+        "audio"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "features": [
+        "asr"
+      ],
+      "taskTypes": [
+        "语音识别"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "hy-asr-3.0-preview",
+      "displayName": "Hy-ASR-3.0-Preview",
+      "modelType": "audio",
+      "description": "Hy-ASR-3.0-Preview：中文普通话+英语＋多方言混合引擎，除中英外，支持多种方言，包括粤语、东北话、河南话、陕西话、成都话、重庆话、武汉话、贵阳话、青岛话、济南话、长沙话、合肥话等。",
+      "inputModalities": [
+        "audio"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "features": [
+        "asr"
+      ],
+      "taskTypes": [
+        "语音识别"
+      ],
+      "defaultConcurrency": 5
+    },
+    {
+      "modelId": "hy-simulmt",
+      "displayName": "Hy SimulMT",
+      "modelType": "audio",
+      "description": "Hy SimulMT 是腾讯混元推出的实时同声传译大模型，支持中文与英文之间的双向语音到语音翻译。说话人的音频可以持续输入，模型边听边译，同步给出译文文字与语音。",
+      "inputModalities": [
+        "audio"
+      ],
+      "outputModalities": [
+        "text",
+        "audio"
+      ],
+      "features": [
+        "audio-generation"
+      ],
+      "taskTypes": [
+        "语音同传"
+      ],
+      "defaultConcurrency": 1
+    },
+    {
+      "modelId": "tenlai-simulmt",
+      "displayName": "Tenlai-SimulMT",
+      "modelType": "audio",
+      "description": "Tenlai-SimulMT支持中英双语互译，低延迟同步输出译文字幕与语音，并可保留说话人的音色、语气与情感。模型支持自动识别源语言，仅需指定目标语言，支持克隆说话人音色或使用内置音色，对句级定稿译文进行内容安全审核。",
+      "inputModalities": [
+        "audio"
+      ],
+      "outputModalities": [
+        "text",
+        "audio"
+      ],
+      "features": [
+        "audio-generation"
+      ],
+      "taskTypes": [
+        "语音同传"
+      ],
+      "defaultConcurrency": 1
+    },
+    {
+      "modelId": "youtu-vita",
+      "displayName": "YT-VITA",
+      "modelType": "chat",
+      "contextWindow": 128000,
+      "maxInputTokens": 100000,
+      "maxOutputTokens": 15000,
+      "inputModalities": [
+        "text",
+        "image",
+        "video"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "features": [
+        "vision"
+      ]
+    },
+    {
+      "modelId": "hy-vision-2.0-instruct",
+      "displayName": "HY-Vision-2.0-Instruct",
+      "modelType": "chat",
+      "description": "快思考模型，适用通用图生文场景。相比上代模型在基础感知、内容识别、知识、OCR、STEM、推理、图表理解等维度有明显提升。",
+      "contextWindow": 44000,
+      "maxInputTokens": 24000,
+      "maxOutputTokens": 16000,
+      "inputModalities": [
+        "text",
+        "image",
+        "video"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "features": [
+        "vision"
+      ]
+    },
+    {
+      "modelId": "hunyuan-t1-vision-20250916",
+      "displayName": "HY-Vision-1.5-Thinking",
+      "modelType": "chat",
+      "contextWindow": 40000,
+      "maxInputTokens": 16000,
+      "maxOutputTokens": 24000,
+      "inputModalities": [
+        "text",
+        "image",
+        "video"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "features": [
+        "vision",
+        "reasoning"
+      ]
+    },
+    {
+      "modelId": "hunyuan-turbos-vision-video-20250728",
+      "displayName": "HY-Vision-Video",
+      "modelType": "chat",
+      "description": "视频理解模型，支持视频描述、视频内容问答等基本的视频理解能力。",
+      "contextWindow": 32000,
+      "maxInputTokens": 24000,
+      "maxOutputTokens": 8000,
+      "inputModalities": [
+        "text",
+        "image",
+        "video"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "features": [
+        "vision"
+      ]
+    },
+    {
+      "modelId": "kinfra-text-embedding-0.6b",
+      "displayName": "Kinfra-Text-Embedding-0.6b",
+      "modelType": "embedding",
+      "description": "轻量文本向量模型，适合大规模文本召回、延迟敏感、成本敏感场景。",
+      "contextWindow": 32000,
+      "inputModalities": [
+        "text"
+      ],
+      "outputDimension": 1024
+    },
+    {
+      "modelId": "kinfra-text-embedding-4b",
+      "displayName": "Kinfra-Text-Embedding-4b",
+      "modelType": "embedding",
+      "description": "高质量文本向量模型，适合高质量文本检索、深层语义理解场景。",
+      "contextWindow": 32000,
+      "inputModalities": [
+        "text"
+      ],
+      "outputDimension": 2560
+    },
+    {
+      "modelId": "kinfra-vl-embedding-2b",
+      "displayName": "Kinfra-VL-Embedding-2b",
+      "modelType": "embedding",
+      "description": "轻量多模态向量模型，支持文本、图片、视频输入，适合多模态在线检索、视频检索、响应速度优先场景。",
+      "contextWindow": 32000,
+      "inputModalities": [
+        "text",
+        "image",
+        "video"
+      ],
+      "outputDimension": 2048
+    },
+    {
+      "modelId": "kinfra-vl-embedding-8b",
+      "displayName": "Kinfra-VL-Embedding-8b",
+      "modelType": "embedding",
+      "description": "高精度多模态向量模型，支持文本、图片、视频输入，适合高精度多模态检索、精度优先场景。 4096 32k",
+      "inputModalities": [
+        "text",
+        "image",
+        "video"
+      ]
+    }
+  ]
+}

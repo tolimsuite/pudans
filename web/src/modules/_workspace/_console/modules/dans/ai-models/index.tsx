@@ -44,6 +44,17 @@ export function AiModelsView() {
         setRouteStatus("all");
         setTab("routes");
     };
+    const showAllRoutes = () => {
+        setRouteKeyword("");
+        setRouteModelId("all");
+        setRouteStatus("all");
+    };
+    const changeTab = (next: ModelTab) => {
+        if (next === "routes" && tab !== "routes") {
+            showAllRoutes();
+        }
+        setTab(next);
+    };
     const showModels = () => setTab("models");
 
     return (
@@ -68,7 +79,7 @@ export function AiModelsView() {
         >
             <RadioGroup
                 className="w-fit"
-                onChange={(value) => setTab(String(value) as ModelTab)}
+                onChange={(value) => changeTab(String(value) as ModelTab)}
                 options={TABS.map((item) => ({ label: item.label, value: item.value }))}
                 theme="button"
                 value={tab}
@@ -93,6 +104,7 @@ export function AiModelsView() {
                     onKeywordChange={setRouteKeyword}
                     onModelChange={setRouteModelId}
                     onRetry={() => void refresh()}
+                    onShowAll={showAllRoutes}
                     onStatusChange={setRouteStatus}
                     routeCounts={routeCounts}
                     routes={routes}

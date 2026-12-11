@@ -37,6 +37,7 @@ import {
     MODEL_TYPE_LABELS,
     type ModelTab,
     modelAdaptationStatus,
+    modelSource,
     modelTypeOf,
 } from "../../composables/_model-meta";
 import { useOfficialModels } from "../../composables/_official-models";
@@ -120,6 +121,12 @@ function matchesCatalog(model: AiModel, catalog: AiProviderModelDescriptor): boo
     const modelId = normalized(catalog.modelId);
 
     return logicalName.endsWith(`/${modelId}`) || logicalName === modelId;
+}
+
+function catalogAliases(catalog?: AiProviderModelDescriptor): string[] {
+    const value = catalog?.catalog?.aliases;
+
+    return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 }
 
 function rowModelType(row: ChannelModelRow): string {
@@ -218,7 +225,13 @@ export function ChannelModels({
         [catalogModels, descriptor.provider],
     );
     const rows = useMemo<ChannelModelRow[]>(() => {
-        const catalogById = new Map(providerCatalogModels.map((model) => [normalized(model.modelId), model]));
+        const catalogById = new Map<string, AiProviderModelDescriptor>();
+        for (const model of providerCatalogModels) {
+            catalogById.set(normalized(model.modelId), model);
+            for (const alias of catalogAliases(model)) {
+                catalogById.set(normalized(alias), model);
+            }
+        }
         const matchedCatalog = new Set<string>();
         const routeRows = routes.map((route) => {
             const model = route.modelId ? modelById.get(route.modelId) : undefined;
@@ -232,9 +245,9 @@ export function ChannelModels({
             return {
                 catalog,
                 displayName:
+                    catalog?.displayName?.trim() ||
                     model?.displayName?.trim() ||
                     model?.logicalName ||
-                    catalog?.displayName ||
                     route.upstreamModelKey ||
                     "未命名模型",
                 enabled: Boolean(route.enabled),
@@ -255,7 +268,7 @@ export function ChannelModels({
 
                 return {
                     catalog,
-                    displayName: model?.displayName?.trim() || catalog.displayName?.trim() || catalog.modelId,
+                    displayName: catalog.displayName?.trim() || model?.displayName?.trim() || catalog.modelId,
                     enabled: model ? model.status === "active" : false,
                     id: `catalog:${catalog.provider}:${catalog.modelId}`,
                     model,
@@ -677,15 +690,23 @@ export function ChannelModels({
             align: "right",
             cell: ({ row }) => (
                 <div className="flex items-center justify-end gap-1">
-                    <Tooltip content={unavailable ? "请先保存渠道配置" : "配置模型参数"}>
+                    <Tooltip
+                        content={
+                            unavailable
+                                ? "请先保存渠道配置"
+                                : row.model && modelSource(row.model) !== "manual"
+                                  ? "上游同步的模型参数只读"
+                                  : "配置模型参数"
+                        }
+                    >
                         <Button
-                            aria-label={`配置 ${row.displayName} 参数`}
+                            aria-label={`${row.model && modelSource(row.model) !== "manual" ? "查看" : "配置"} ${row.displayName} 参数`}
                             disabled={unavailable || actionPending}
                             onClick={() => onConfigure({ catalog: row.catalog, model: row.model, route: row.route })}
                             size="small"
                             variant="text"
                         >
-                            配置参数
+                            {row.model && modelSource(row.model) !== "manual" ? "查看参数" : "配置参数"}
                         </Button>
                     </Tooltip>
                     {row.route ? (
