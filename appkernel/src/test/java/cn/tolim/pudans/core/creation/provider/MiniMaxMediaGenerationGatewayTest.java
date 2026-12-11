@@ -483,10 +483,10 @@ class MiniMaxMediaGenerationGatewayTest {
                 asset(audioId, "audio", "storage-audio", "audio/mpeg", "voice.mp3")));
         when(storageTransfer.readBytes("storage-image", 100 * 1024 * 1024))
                 .thenReturn(Mono.just(imageBytes));
-        when(storageTransfer.sourceUrl(eq("storage-video"), any(StorageSourceOptions.class)))
+        when(storageTransfer.providerSourceUrl(eq("storage-video"), any(StorageSourceOptions.class)))
                 .thenReturn(Mono.just(new StorageSource(
                         URI.create("https://cdn.example/clip.mp4"), null, false)));
-        when(storageTransfer.sourceUrl(eq("storage-audio"), any(StorageSourceOptions.class)))
+        when(storageTransfer.providerSourceUrl(eq("storage-audio"), any(StorageSourceOptions.class)))
                 .thenReturn(Mono.just(new StorageSource(
                         URI.create("https://cdn.example/voice.mp3"), null, false)));
         when(gateway.videoGeneration(eq(channel), eq(CREDENTIALS), any()))
@@ -515,7 +515,7 @@ class MiniMaxMediaGenerationGatewayTest {
 
         var options = ArgumentCaptor.forClass(StorageSourceOptions.class);
         verify(storageTransfer, org.mockito.Mockito.times(2))
-                .sourceUrl(anyString(), options.capture());
+                .providerSourceUrl(anyString(), options.capture());
         assertThat(options.getAllValues()).containsExactly(
                 new StorageSourceOptions(true, "clip.mp4", Duration.ofMinutes(30)),
                 new StorageSourceOptions(true, "voice.mp3", Duration.ofMinutes(30)));
@@ -531,10 +531,10 @@ class MiniMaxMediaGenerationGatewayTest {
                 asset(editId, "video", "storage-edit", "video/mp4", "edit.mp4")));
         when(assets.findOwned(continueId, identity())).thenReturn(Mono.just(
                 asset(continueId, "video", "storage-continue", "video/mp4", "continue.mp4")));
-        when(storageTransfer.sourceUrl(eq("storage-edit"), any(StorageSourceOptions.class)))
+        when(storageTransfer.providerSourceUrl(eq("storage-edit"), any(StorageSourceOptions.class)))
                 .thenReturn(Mono.just(new StorageSource(
                         URI.create("https://cdn.example/edit.mp4"), null, false)));
-        when(storageTransfer.sourceUrl(eq("storage-continue"), any(StorageSourceOptions.class)))
+        when(storageTransfer.providerSourceUrl(eq("storage-continue"), any(StorageSourceOptions.class)))
                 .thenReturn(Mono.just(new StorageSource(
                         URI.create("https://cdn.example/continue.mp4"), null, false)));
         when(gateway.videoGeneration(eq(channel), eq(CREDENTIALS), any()))
@@ -634,7 +634,7 @@ class MiniMaxMediaGenerationGatewayTest {
                 asset(videoId, "video", "storage-video", "video/mp4", "clip.mp4")));
         when(storageTransfer.readBytes("storage-image", 100 * 1024 * 1024))
                 .thenReturn(Mono.just("motion-image".getBytes(StandardCharsets.UTF_8)));
-        when(storageTransfer.sourceUrl(eq("storage-video"), any(StorageSourceOptions.class)))
+        when(storageTransfer.providerSourceUrl(eq("storage-video"), any(StorageSourceOptions.class)))
                 .thenReturn(Mono.just(new StorageSource(
                         URI.create("https://cdn.example/clip.mp4"), null, false)));
         when(gateway.videoGeneration(eq(channel), eq(CREDENTIALS), any()))
@@ -717,7 +717,7 @@ class MiniMaxMediaGenerationGatewayTest {
             var storageFileId = "storage-video-" + index;
             when(assets.findOwned(assetId, identity())).thenReturn(Mono.just(
                     asset(assetId, "video", storageFileId, "video/mp4", "clip-" + index + ".mp4")));
-            when(storageTransfer.sourceUrl(eq(storageFileId), any(StorageSourceOptions.class)))
+            when(storageTransfer.providerSourceUrl(eq(storageFileId), any(StorageSourceOptions.class)))
                     .thenReturn(Mono.just(new StorageSource(
                             URI.create("https://cdn.example/clip-" + index + ".mp4"), null, false)));
         }
@@ -729,7 +729,7 @@ class MiniMaxMediaGenerationGatewayTest {
             var storageFileId = "storage-audio-" + index;
             when(assets.findOwned(assetId, identity())).thenReturn(Mono.just(
                     asset(assetId, "audio", storageFileId, "audio/mpeg", "voice-" + index + ".mp3")));
-            when(storageTransfer.sourceUrl(eq(storageFileId), any(StorageSourceOptions.class)))
+            when(storageTransfer.providerSourceUrl(eq(storageFileId), any(StorageSourceOptions.class)))
                     .thenReturn(Mono.just(new StorageSource(
                             URI.create("https://cdn.example/voice-" + index + ".mp3"), null, false)));
         }
@@ -862,11 +862,11 @@ class MiniMaxMediaGenerationGatewayTest {
                 asset(audioId, "audio", "storage-audio", "audio/mpeg", "voice.mp3")));
         when(assets.findOwned(inlineId, identity())).thenReturn(Mono.just(
                 asset(inlineId, "video", "storage-inline", "video/mp4", "inline.mp4")));
-        when(storageTransfer.sourceUrl(eq("storage-video"), any(StorageSourceOptions.class)))
+        when(storageTransfer.providerSourceUrl(eq("storage-video"), any(StorageSourceOptions.class)))
                 .thenReturn(Mono.empty());
-        when(storageTransfer.sourceUrl(eq("storage-audio"), any(StorageSourceOptions.class)))
+        when(storageTransfer.providerSourceUrl(eq("storage-audio"), any(StorageSourceOptions.class)))
                 .thenReturn(Mono.empty());
-        when(storageTransfer.sourceUrl(eq("storage-inline"), any(StorageSourceOptions.class)))
+        when(storageTransfer.providerSourceUrl(eq("storage-inline"), any(StorageSourceOptions.class)))
                 .thenReturn(Mono.just(new StorageSource(
                         URI.create("data:video/mp4;base64,AAAA"), null, false)));
 

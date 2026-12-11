@@ -516,7 +516,7 @@ public class MiniMaxMediaGenerationGateway implements MediaGenerationGateway {
                     "generation-input-asset-url-unavailable", "输入素材缺少可访问的存储地址。"));
         }
         return storageTransfer
-                .sourceUrl(
+                .providerSourceUrl(
                         asset.storageFileId(),
                         new StorageSourceOptions(true, name, INPUT_SOURCE_TTL))
                 .filter(source -> source != null && source.url() != null)
@@ -524,7 +524,7 @@ public class MiniMaxMediaGenerationGateway implements MediaGenerationGateway {
                 .filter(url -> StringUtils.hasText(url) && !url.startsWith("data:"))
                 .switchIfEmpty(Mono.error(localFailure(
                         "generation-input-asset-url-unavailable",
-                        "输入素材无法生成供应商可访问的地址。")))
+                        "输入素材无法生成供应商可访问的地址，请检查站点地址是否为公网 HTTP(S) 地址。")))
                 .map(url -> new InputAsset(kind, url));
     }
 
