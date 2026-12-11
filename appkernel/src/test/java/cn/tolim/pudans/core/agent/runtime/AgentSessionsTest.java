@@ -311,6 +311,35 @@ class AgentSessionsTest {
                                 + session.getId());
     }
 
+    @Test
+    void deletesAMessageFromTheOwnedSession() {
+        var session = session();
+        var messageId = UUID.randomUUID();
+        when(sessions.findByIdAndOwnerIdAndWorkspaceIdAndStatusNot(
+                        session.getId(), OWNER.ownerId(), OWNER.workspaceId(), "deleted"))
+                .thenReturn(Mono.just(session));
+        when(records.deleteMessage(messageId, session.getId())).thenReturn(Mono.just(true));
+
+        StepVerifier.create(service.deleteMessage(OWNER, session.getId(), messageId))
+                .verifyComplete();
+    }
+
+    @Test
+    void rejectsDeletingAMissingMessage() {
+        var session = session();
+        var messageId = UUID.randomUUID();
+        when(sessions.findByIdAndOwnerIdAndWorkspaceIdAndStatusNot(
+                        session.getId(), OWNER.ownerId(), OWNER.workspaceId(), "deleted"))
+                .thenReturn(Mono.just(session));
+        when(records.deleteMessage(messageId, session.getId())).thenReturn(Mono.just(false));
+
+        StepVerifier.create(service.deleteMessage(OWNER, session.getId(), messageId))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> assertThat(api.getCode())
+                                .isEqualTo("agent-message-not-found")))
+                .verify();
+    }
+
     private static AgentSessionEntity session() {
         var now = OffsetDateTime.now(ZoneOffset.UTC);
         var entity = AgentSessionEntity.create("alice", "workspace-a", "Planning", null, null, null, now);

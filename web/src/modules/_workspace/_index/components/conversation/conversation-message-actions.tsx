@@ -1,7 +1,8 @@
 "use client";
 
+import { Ellipsis } from "lucide-react";
 import { CopyIcon, RefreshIcon } from "tdesign-icons-react";
-import { Button, MessagePlugin } from "tdesign-react";
+import { Button, Dropdown, type DropdownOption, MessagePlugin, Tooltip } from "tdesign-react";
 
 import { useCopyToClipboard } from "@/hooks/ui/use-copy-to-clipboard";
 
@@ -9,11 +10,14 @@ import styles from "./conversation.module.css";
 
 type ConversationMessageActionsProps = {
     canReplay: boolean;
+    onDelete: () => void;
     onReplay: () => void;
     text: string;
 };
 
-export function ConversationMessageActions({ canReplay, onReplay, text }: ConversationMessageActionsProps) {
+const MORE_OPTIONS: readonly DropdownOption[] = [{ content: "删除", theme: "error", value: "delete" }];
+
+export function ConversationMessageActions({ canReplay, onDelete, onReplay, text }: ConversationMessageActionsProps) {
     const { copied, copy } = useCopyToClipboard();
 
     const handleCopy = async () => {
@@ -26,14 +30,53 @@ export function ConversationMessageActions({ canReplay, onReplay, text }: Conver
 
     return (
         <div className={styles.messageActions}>
-            <Button icon={<CopyIcon />} onClick={handleCopy} size="small" variant="text">
-                {copied ? "已复制" : "复制"}
-            </Button>
+            <Tooltip content={copied ? "已复制" : "复制"} placement="bottom">
+                <Button
+                    aria-label="复制"
+                    icon={<CopyIcon />}
+                    onClick={handleCopy}
+                    shape="square"
+                    size="small"
+                    variant="text"
+                />
+            </Tooltip>
             {canReplay ? (
-                <Button icon={<RefreshIcon />} onClick={onReplay} size="small" variant="text">
-                    重新生成
-                </Button>
+                <Tooltip content="重新生成" placement="bottom">
+                    <Button
+                        aria-label="重新生成"
+                        icon={<RefreshIcon />}
+                        onClick={onReplay}
+                        shape="square"
+                        size="small"
+                        variant="text"
+                    />
+                </Tooltip>
             ) : null}
+            <Tooltip content="更多操作" placement="bottom">
+                <span className={styles.actionTrigger}>
+                    <Dropdown
+                        maxColumnWidth={160}
+                        minColumnWidth={140}
+                        onClick={(item) => {
+                            if (item.value === "delete") {
+                                onDelete();
+                            }
+                        }}
+                        options={[...MORE_OPTIONS]}
+                        placement="bottom-left"
+                        popupProps={{ attach: "body" }}
+                        trigger="click"
+                    >
+                        <Button
+                            aria-label="更多操作"
+                            icon={<Ellipsis size={16} strokeWidth={1.8} />}
+                            shape="square"
+                            size="small"
+                            variant="text"
+                        />
+                    </Dropdown>
+                </span>
+            </Tooltip>
         </div>
     );
 }

@@ -3,8 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { FolderOpen, Upload } from "lucide-react";
-import { Button, Input, MessagePlugin } from "tdesign-react";
+import { ChevronDown, Cloud, Folder, FolderOpen } from "lucide-react";
+import { Input, MessagePlugin, Textarea } from "tdesign-react";
 
 import { GlobalDialog } from "@/components/ui/global-dialog";
 import { consoleErrorMessage } from "@/modules/_workspace/_console/composables/_errors";
@@ -18,8 +18,9 @@ import {
     createConversationProject,
     createProjectConversationSession,
 } from "../../composables/_conversation";
-import { uploadWorkspaceAssets } from "../../composables/_workspace-assets";
+import { type WorkspaceAsset, uploadWorkspaceAssets } from "../../composables/_workspace-assets";
 import styles from "../../styles/ai-chat-composer.module.css";
+import { ConversationProjectAssetsDialog } from "./conversation-project-assets-dialog";
 
 type BrowserFile = File & { webkitRelativePath?: string };
 
@@ -59,25 +60,27 @@ async function collectDirectoryFiles(
 export function ConversationProjectDialog({ onClose, onCreated, open }: ConversationProjectDialogProps) {
     const queryClient = useQueryClient();
     const [projectName, setProjectName] = useState("");
+    const [description, setDescription] = useState("");
+    const [instructionsOpen, setInstructionsOpen] = useState(false);
     const [files, setFiles] = useState<File[]>([]);
     const [folderName, setFolderName] = useState<string>();
-    const [folderPickEmpty, setFolderPickEmpty] = useState(false);
+    const [libraryAssets, setLibraryAssets] = useState<WorkspaceAsset[]>([]);
+    const [assetsPickerOpen, setAssetsPickerOpen] = useState(false);
     const [createdProject, setCreatedProject] = useState<ConversationProject | null>(null);
     const [submitting, setSubmitting] = useState(false);
-    const fileInputRef = useRef<HTMLInputElement>(null);
     const folderInputRef = useRef<HTMLInputElement>(null);
     const folderPickPendingRef = useRef(false);
 
     const resetForm = () => {
         folderPickPendingRef.current = false;
         setProjectName("");
+        setDescription("");
+        setInstructionsOpen(false);
         setFiles([]);
         setFolderName(undefined);
-        setFolderPickEmpty(false);
+        setLibraryAssets([]);
+        setAssetsPickerOpen(false);
         setCreatedProject(null);
-        if (fileInputRef.current) {
-            fileInputRef.current.value = "";
-        }
         if (folderInputRef.current) {
             folderInputRef.current.value = "";
         }
@@ -98,7 +101,6 @@ export function ConversationProjectDialog({ onClose, onCreated, open }: Conversa
             folderPickPendingRef.current = false;
             window.setTimeout(() => {
                 if ((folderInputRef.current?.files?.length ?? 0) === 0) {
-                    setFolderPickEmpty(true);
                     void MessagePlugin.info("未选择文件；空文件夹可直接填写项目名称创建空项目。");
                 }
             }, 200);
@@ -115,11 +117,6 @@ export function ConversationProjectDialog({ onClose, onCreated, open }: Conversa
 
         resetForm();
         onClose();
-    };
-
-    const chooseFiles = () => {
-        setFolderPickEmpty(false);
-        fileInputRef.current?.click();
     };
 
     const chooseFolder = async () => {
@@ -139,7 +136,6 @@ export function ConversationProjectDialog({ onClose, onCreated, open }: Conversa
 
             setFiles(selectedFiles);
             setFolderName(directory.name);
-            setFolderPickEmpty(selectedFiles.length === 0);
             if (selectedFiles.length === 0) {
                 void MessagePlugin.info(`文件夹「${directory.name}」为空，可直接填写项目名称创建空项目。`);
             }
@@ -161,9 +157,6 @@ export function ConversationProjectDialog({ onClose, onCreated, open }: Conversa
 
         setFolderName(selectedFolderName);
         setFiles(selectedFiles);
-        if (selectedFiles.length > 0) {
-            setFolderPickEmpty(false);
-        }
     };
 
     const createProject = async () => {
@@ -183,7 +176,7 @@ export function ConversationProjectDialog({ onClose, onCreated, open }: Conversa
 
         try {
             if (!project) {
-                const assetIds =
+                const uploadedAssetIds =
                     files.length > 0
                         ? await uploadWorkspaceAssets(files, {
                               module: "agent",
@@ -191,11 +184,14 @@ export function ConversationProjectDialog({ onClose, onCreated, open }: Conversa
                           })
                         : [];
 
-                project = await createConversationProject({ assetIds, name });
+                project = await createConversationProject({
+                    assetIds: [...uploadedAssetIds, ...libraryAssets.map((asset) => asset.id)],
+                    description,
+                    name,
+                });
                 setCreatedProject(project);
                 setFiles([]);
                 setFolderName(undefined);
-                setFolderPickEmpty(false);
                 void queryClient.invalidateQueries({ queryKey: CONVERSATION_PROJECTS_QUERY_KEY });
             }
 
@@ -226,6 +222,8 @@ export function ConversationProjectDialog({ onClose, onCreated, open }: Conversa
         }
     };
 
+    const fieldsLocked = submitting || Boolean(createdProject);
+
     return (
         <>
             <GlobalDialog
@@ -234,74 +232,95 @@ export function ConversationProjectDialog({ onClose, onCreated, open }: Conversa
                 onClose={closeDialog}
                 onConfirm={() => void createProject()}
                 open={open}
-                title="新建项目"
-                width={460}
+                title="创建项目"
+                width={520}
             >
                 <div className={styles.projectDialogBody}>
-                    <p>项目会归档本次选择的文件，并自动创建一条项目会话。</p>
+                    <span className={styles.projectDialogLabel}>项目名称</span>
                     <Input
                         autofocus
-                        disabled={submitting || Boolean(createdProject)}
+                        disabled={fieldsLocked}
                         onChange={(value) => setProjectName(String(value))}
-                        placeholder="例如：2026 品牌焕新"
+                        placeholder="输入项目名称..."
+                        prefixIcon={<Folder size={16} strokeWidth={1.8} />}
                         value={projectName}
                     />
-                    <div className={styles.projectFileActions}>
-                        <Button
-                            disabled={submitting || Boolean(createdProject)}
-                            onClick={chooseFiles}
-                            type="button"
-                            variant="outline"
-                        >
-                            <Upload size={16} strokeWidth={1.8} />
-                            选择文件
-                        </Button>
-                        <Button
-                            disabled={submitting || Boolean(createdProject)}
-                            onClick={() => void chooseFolder()}
-                            type="button"
-                            variant="outline"
-                        >
-                            <FolderOpen size={16} strokeWidth={1.8} />
-                            选择文件夹
-                        </Button>
-                    </div>
-                    <span className={styles.projectFileSummary}>
-                        {files.length > 0
-                            ? folderName
-                                ? `已选择文件夹「${folderName}」中的 ${files.length} 个文件`
-                                : `已选择 ${files.length} 个文件`
-                            : folderPickEmpty
-                              ? "所选文件夹为空，可直接创建空项目"
-                              : folderName
-                                ? `文件夹「${folderName}」为空，可直接创建空项目`
-                                : "未选择文件，也可以创建空项目"}
-                    </span>
-                    {files.length > 0 ? (
-                        <div className={styles.projectFileList}>
-                            {files.map((file, index) => (
-                                <span className={styles.projectFileName} key={`${file.name}-${index}`}>
-                                    {(file as BrowserFile).webkitRelativePath || file.name}
-                                </span>
-                            ))}
-                        </div>
+
+                    <span className={styles.projectDialogLabel}>工作目录</span>
+                    <button
+                        className={`${styles.projectPickerField} ${folderName ? styles.projectPickerFieldActive : ""}`}
+                        disabled={fieldsLocked}
+                        onClick={() => void chooseFolder()}
+                        type="button"
+                    >
+                        <FolderOpen size={16} strokeWidth={1.8} />
+                        <span className={styles.projectPickerText}>
+                            {folderName ? `${folderName}（${files.length} 个文件）` : "添加本地文件夹"}
+                        </span>
+                    </button>
+
+                    <span className={styles.projectDialogLabel}>项目资料</span>
+                    <button
+                        className={`${styles.projectPickerField} ${
+                            libraryAssets.length > 0 ? styles.projectPickerFieldActive : ""
+                        }`}
+                        disabled={fieldsLocked}
+                        onClick={() => setAssetsPickerOpen(true)}
+                        type="button"
+                    >
+                        <Cloud size={16} strokeWidth={1.8} />
+                        <span className={styles.projectPickerText}>
+                            {libraryAssets.length > 0
+                                ? `已选择 ${libraryAssets.length} 个资料库文件`
+                                : "选择资料库文件"}
+                        </span>
+                    </button>
+
+                    <button
+                        className={styles.projectInstructionToggle}
+                        disabled={fieldsLocked}
+                        onClick={() => setInstructionsOpen((current) => !current)}
+                        type="button"
+                    >
+                        添加项目指令或偏好描述
+                        <ChevronDown
+                            className={`${styles.projectInstructionChevron} ${
+                                instructionsOpen ? styles.projectInstructionChevronOpen : ""
+                            }`}
+                            size={16}
+                            strokeWidth={1.8}
+                        />
+                    </button>
+                    {instructionsOpen ? (
+                        <Textarea
+                            autosize={{ maxRows: 6, minRows: 3 }}
+                            disabled={fieldsLocked}
+                            onChange={(value) => setDescription(String(value))}
+                            placeholder="提供当前项目的背景信息，让回复更精准、更符合要求..."
+                            value={description}
+                        />
                     ) : null}
+
                     {createdProject ? (
-                        <p>项目「{createdProject.name?.trim() || projectName}」已创建，重试只会继续创建会话。</p>
+                        <p className={styles.projectDialogNote}>
+                            项目「{createdProject.name?.trim() || projectName}」已创建，重试只会继续创建会话。
+                        </p>
                     ) : null}
                 </div>
             </GlobalDialog>
 
-            <input
-                hidden
-                multiple
-                onChange={(event) => {
-                    replaceFiles(event.target.files);
-                    event.target.value = "";
-                }}
-                ref={fileInputRef}
-                type="file"
-            />
+            {assetsPickerOpen ? (
+                <ConversationProjectAssetsDialog
+                    onClose={() => setAssetsPickerOpen(false)}
+                    onConfirm={(assets) => {
+                        setLibraryAssets(assets);
+                        setAssetsPickerOpen(false);
+                    }}
+                    open
+                    selected={libraryAssets}
+                />
+            ) : null}
+
             <input
                 hidden
                 multiple
@@ -311,7 +330,6 @@ export function ConversationProjectDialog({ onClose, onCreated, open }: Conversa
                     replaceFiles(event.target.files);
                     event.target.value = "";
                     if (selectedCount === 0) {
-                        setFolderPickEmpty(true);
                         void MessagePlugin.info("未选择文件；空文件夹可直接填写项目名称创建空项目。");
                     }
                 }}

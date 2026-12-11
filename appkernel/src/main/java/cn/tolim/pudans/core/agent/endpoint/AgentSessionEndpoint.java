@@ -112,6 +112,11 @@ public class AgentSessionEndpoint implements CustomEndpoint {
                         .description("List messages in reverse chronological order with a time cursor.")
                         .tag(TAG)
                         .response(responseBuilder().implementation(AgentMessagePage.class)))
+                .DELETE("/agentsessions/{name}/messages/{messageId}", this::deleteMessage, builder -> builder
+                        .operationId("deleteAgentSessionMessage")
+                        .description("Delete one message from an owned conversation session.")
+                        .tag(TAG)
+                        .response(responseBuilder().responseCode("204").description("Conversation message deleted")))
                 .build();
     }
 
@@ -222,6 +227,16 @@ public class AgentSessionEndpoint implements CustomEndpoint {
                 .resolve(request)
                 .flatMap(owner -> sessions.messages(owner, sessionId, before, limit(request)))
                 .flatMap(page -> ServerResponse.ok().bodyValue(page));
+    }
+
+    // 删除归属会话内的单条消息，用于消息操作菜单。
+    private Mono<ServerResponse> deleteMessage(ServerRequest request) {
+        var sessionId = uuid(request.pathVariable("name"), "agent-session-id-invalid");
+        var messageId = uuid(request.pathVariable("messageId"), "agent-message-id-invalid");
+        return identity
+                .resolve(request)
+                .flatMap(owner -> sessions.deleteMessage(owner, sessionId, messageId))
+                .then(ServerResponse.noContent().build());
     }
 
     private static int limit(ServerRequest request) {

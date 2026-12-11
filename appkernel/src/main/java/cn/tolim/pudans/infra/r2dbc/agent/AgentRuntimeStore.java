@@ -70,6 +70,10 @@ public class AgentRuntimeStore {
             WHERE id = :id
             """;
 
+    private static final String DELETE_MESSAGE = """
+            DELETE FROM agent_messages WHERE id = :id AND session_id = :sessionId
+            """;
+
     private static final String UPDATE_RUN = """
             UPDATE agent_runs SET
                 status = :status,
@@ -235,6 +239,17 @@ public class AgentRuntimeStore {
                 .bind("runId", runId)
                 .bind("id", messageId)
                 .then();
+    }
+
+    // 删除归属会话内的单条消息并返回是否命中。
+    public Mono<Boolean> deleteMessage(UUID messageId, UUID sessionId) {
+        return databaseClient
+                .sql(DELETE_MESSAGE)
+                .bind("id", messageId)
+                .bind("sessionId", sessionId)
+                .fetch()
+                .rowsUpdated()
+                .map(count -> count > 0);
     }
 
     // 运行状态更新使用显式 SQL，避免 JSONB 列参与无关更新。

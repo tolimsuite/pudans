@@ -2,6 +2,7 @@ import type { AgentRun, AgentRunEvent } from "@pudans-dev/api-client";
 import type { AIMessageContent, ChatMessageStatus, ToolCall } from "@tdesign-react/chat";
 
 export type ConversationLiveRun = {
+    answerMode: "chat" | "work";
     contents: AIMessageContent[];
     errorMessage?: string;
     id: string;
@@ -17,6 +18,7 @@ export function createConversationLiveRun(run: AgentRun): ConversationLiveRun {
     }
 
     return {
+        answerMode: run.answerMode === "work" ? "work" : "chat",
         contents: [],
         id: `live-${run.id}`,
         runId: run.id,
