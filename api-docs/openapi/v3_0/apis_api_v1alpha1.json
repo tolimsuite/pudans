@@ -563,6 +563,20 @@
         ]
       }
     },
+    "/apis/api.pudans.tolim.cn/v1alpha1/agentsessions/{name}/messages/{messageId}": {
+      "delete": {
+        "description": "Delete one message from an owned conversation session.",
+        "operationId": "deleteAgentSessionMessage",
+        "responses": {
+          "204": {
+            "description": "Conversation message deleted"
+          }
+        },
+        "tags": [
+          "AgentSessionV1alpha1"
+        ]
+      }
+    },
     "/apis/api.pudans.tolim.cn/v1alpha1/agentsessions/{name}/view": {
       "get": {
         "description": "Get one conversation session.",
@@ -13748,6 +13762,89 @@
         ]
       }
     },
+    "/apis/api.pudans.tolim.cn/v1alpha1/templates": {
+      "post": {
+        "description": "Create a private template draft from real content fields and an owned cover.",
+        "operationId": "createTemplate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/Template"
+                }
+              }
+            },
+            "description": "Template draft"
+          }
+        },
+        "tags": [
+          "CreationContentV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/templates/{name}/edit": {
+      "post": {
+        "description": "Edit an owned draft or rejected template.",
+        "operationId": "editOwnedTemplate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TemplateOwnerUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/Template"
+                }
+              }
+            },
+            "description": "Updated template"
+          }
+        },
+        "tags": [
+          "CreationContentV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/templates/{name}/self-archive": {
+      "post": {
+        "description": "Archive a non-published template owned by the current identity.",
+        "operationId": "archiveOwnedTemplate",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/Template"
+                }
+              }
+            },
+            "description": "Archived template"
+          }
+        },
+        "tags": [
+          "CreationContentV1alpha1"
+        ]
+      }
+    },
     "/apis/api.pudans.tolim.cn/v1alpha1/templates/{name}/submit": {
       "post": {
         "description": "Submit an owned template draft for review.",
@@ -16976,6 +17073,9 @@
           "sessionId": {
             "type": "string",
             "format": "uuid"
+          },
+          "skillId": {
+            "type": "string"
           },
           "temperature": {
             "type": "number",
@@ -20890,6 +20990,10 @@
           "prompt": {
             "type": "string"
           },
+          "sessionId": {
+            "type": "string",
+            "format": "uuid"
+          },
           "title": {
             "type": "string"
           }
@@ -20920,6 +21024,15 @@
         "type": "object",
         "properties": {
           "prompt": {
+            "type": "string"
+          },
+          "skillId": {
+            "type": "string"
+          },
+          "skillKind": {
+            "type": "string"
+          },
+          "skillLabel": {
             "type": "string"
           },
           "title": {
@@ -25989,6 +26102,81 @@
         "properties": {
           "categoryKey": {
             "type": "string"
+          }
+        }
+      },
+      "DraftCreateRequest": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "mediaType": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "settings": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object"
+            }
+          },
+          "parameterSchema": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object"
+            }
+          },
+          "coverAssetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "categoryKey": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "TemplateOwnerUpdateRequest": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "categoryKey": {
+            "type": "string"
+          },
+          "coverAssetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "settings": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object"
+            }
           }
         }
       },
