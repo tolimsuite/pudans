@@ -73,8 +73,11 @@ rules:
     resources:
       - "works/-"
       - "works/self-publish"
+      - "templates"
       - "templates/draft"
       - "templates/submit"
+      - "templates/edit"
+      - "templates/self-archive"
       - "subjects/create"
       - "subjects/archive"
       - "activities/submissions"
@@ -82,6 +85,7 @@ rules:
       - "voices/create"
       - "voices/archive"
       - "documents/generate"
+      - "documents/create"
     verbs:
       - "create"
   - apiGroups:

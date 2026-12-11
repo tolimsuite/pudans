@@ -3,25 +3,24 @@
 import { useEffect, useRef, useState } from "react";
 
 import Image from "next/image";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileText, Layers2, Trash2 } from "lucide-react";
-import { Button, MessagePlugin } from "tdesign-react";
+import { Layers2, Trash2 } from "lucide-react";
+import { MessagePlugin } from "tdesign-react";
 
 import { consoleErrorMessage } from "@/modules/_workspace/_console/composables/_errors";
-import { formatBytes } from "@/modules/_workspace/_console/composables/_format";
-import { getWorkspaceAssetDownloadUrl } from "@/modules/_workspace/_index/composables/_workspace-assets";
 import {
     DANS_AGENT_SESSIONS_KEY,
     DANS_AGENT_SESSION_SUMMARY_KEY,
 } from "@/modules/_workspace/_console/modules/dans/composables/_query-keys";
-import { INDEX_PAGE_KEYS, indexPageHref } from "@/routes/(_workspace)/(_index)/paths";
+import { INDEX_PAGE_KEYS, INDEX_VIEW_PARAM, indexPageHref } from "@/routes/(_workspace)/(_index)/paths";
 
 import { AiChatComposer } from "../../components/ai-chat-composer";
 import type {
     AiChatComposerFeatureKind,
     AiChatComposerRequest,
+    AiChatComposerSkill,
     AiChatComposerVariant,
 } from "../../components/ai-chat-composer/chat-input-types";
 import { conversationTitleFromPrompt } from "../../components/conversation/conversation-utils";
@@ -41,7 +40,7 @@ import { CREATION_TASKS_QUERY_KEY } from "../create/composables/_generation";
 import { DansGenerationThread, type DansGenerationTurn } from "./components/dans-generation-thread";
 import {
     FALLBACK_RECOMMENDATIONS,
-    type GeneratedDocument,
+    type Recommendation,
     generateDansDocument,
     getDansRecommendations,
 } from "./composables/_dans";
@@ -61,13 +60,15 @@ function creationMediaMode(kind: string | undefined): "audio" | "image" | "video
 // 对话与工作模式共用同一条提交链路：先建会话，再上传素材并启动运行。
 export function DansView() {
     const router = useRouter();
+    const searchParams = useSearchParams();
     const queryClient = useQueryClient();
-    const [variant, setVariant] = useState<AiChatComposerVariant>("chat");
+    const variant: AiChatComposerVariant = searchParams.get(INDEX_VIEW_PARAM) === "work" ? "work" : "chat";
     const [prompt, setPrompt] = useState("");
     const [focusRequest, setFocusRequest] = useState(0);
     const [project, setProject] = useState<ConversationProject | null>(null);
+    const [recommendationSkill, setRecommendationSkill] = useState<AiChatComposerSkill | null>(null);
+    const [composerNonce, setComposerNonce] = useState(0);
     const [generationTurns, setGenerationTurns] = useState<DansGenerationTurn[]>([]);
-    const [documents, setDocuments] = useState<GeneratedDocument[]>([]);
     const threadRef = useRef<HTMLDivElement>(null);
     const turnSequenceRef = useRef(0);
     const title = variant === "work" ? "DANS 工作，让 AI 帮你干活" : "有什么我能帮你的吗？";
@@ -81,8 +82,23 @@ export function DansView() {
         : recommendationsQuery.isError
           ? FALLBACK_RECOMMENDATIONS
           : [];
-    const fillRecommendation = (recommendationPrompt: string) => {
-        setPrompt(recommendationPrompt);
+    // 技能推荐同时填充提示词并选中对应技能，普通推荐只填充文本。
+    const recommendationSkillOf = (recommendation: Recommendation): AiChatComposerSkill | null => {
+        if (!recommendation.skillId || !recommendation.skillKind || !recommendation.skillLabel) {
+            return null;
+        }
+
+        return {
+            id: recommendation.skillId,
+            kind: recommendation.skillKind,
+            label: recommendation.skillLabel,
+            skillId: recommendation.skillKind === "skill" ? recommendation.skillId : undefined,
+        };
+    };
+    const fillRecommendation = (recommendation: Recommendation) => {
+        setPrompt(recommendation.prompt);
+        setRecommendationSkill(recommendationSkillOf(recommendation));
+        setComposerNonce((current) => current + 1);
         setFocusRequest((current) => current + 1);
     };
     const hasTurns = generationTurns.length > 0;
@@ -91,8 +107,9 @@ export function DansView() {
             return;
         }
 
-        setVariant(nextVariant);
         setPrompt("");
+        setRecommendationSkill(null);
+        router.replace(indexPageHref(INDEX_PAGE_KEYS.dans, [], undefined, undefined, nextVariant));
     };
 
     useEffect(() => {
@@ -151,7 +168,7 @@ export function DansView() {
                 conversationTitleFromPrompt(request.prompt),
                 request.projectId,
             );
-            router.replace(indexPageHref(INDEX_PAGE_KEYS.dans, [], undefined, session.id));
+            router.replace(indexPageHref(INDEX_PAGE_KEYS.dans, [], undefined, session.id, variant));
             await refreshConversationLists();
             const task = await startComposerGeneration(queryClient, session.id, request, mediaMode, capsuleKind);
 
@@ -164,28 +181,28 @@ export function DansView() {
         }
     };
 
+    // 文档结果写入会话记录，刷新后仍可在该会话里回看与下载。
     const generateDocument = async (request: AiChatComposerRequest) => {
         try {
+            const session = await createConversationSession(
+                conversationTitleFromPrompt(request.prompt),
+                request.projectId,
+                request.modelId,
+            );
+
+            await refreshConversationLists();
             const document = await generateDansDocument({
                 modelId: request.modelId,
                 prompt: request.prompt,
+                sessionId: session.id,
             });
 
-            setDocuments((current) => [document, ...current]);
+            await refreshConversationLists();
+            router.replace(indexPageHref(INDEX_PAGE_KEYS.dans, [], undefined, session.id, variant));
             MessagePlugin.success(`文档已生成：${document.name}`);
         } catch (error) {
             MessagePlugin.error(consoleErrorMessage(error, "文档生成失败，请稍后重试。"));
             throw error;
-        }
-    };
-
-    const downloadDocument = async (document: GeneratedDocument) => {
-        try {
-            const url = await getWorkspaceAssetDownloadUrl(document.storageFileId);
-
-            window.open(url, "_blank", "noopener");
-        } catch (error) {
-            MessagePlugin.error(consoleErrorMessage(error, "文档下载失败，请稍后重试。"));
         }
     };
 
@@ -202,10 +219,6 @@ export function DansView() {
             return;
         }
 
-        if (request.capsule) {
-            throw new Error("当前输入框仅支持图片、视频和音频生成。");
-        }
-
         try {
             const session = await createConversationSession(
                 conversationTitleFromPrompt(request.prompt),
@@ -217,17 +230,20 @@ export function DansView() {
 
             const assetIds = request.files.length > 0 ? await uploadConversationAssets(request.files) : [];
             const run = await startConversationRun({
+                answerMode: variant,
                 assetIds,
                 content: request.prompt,
                 maxOutputTokens: CONVERSATION_DEFAULT_MAX_OUTPUT_TOKENS,
                 modelId: request.modelId,
                 reasoning: request.reasoning,
                 sessionId: session.id,
+                skillId: request.skillId,
                 temperature: CONVERSATION_DEFAULT_TEMPERATURE,
+                toolIds: request.toolIds,
             });
 
             setPrompt("");
-            router.push(indexPageHref(INDEX_PAGE_KEYS.conversation, [session.id], run.id));
+            router.push(indexPageHref(INDEX_PAGE_KEYS.conversation, [session.id], run.id, undefined, variant));
         } catch (error) {
             MessagePlugin.error(consoleErrorMessage(error, error instanceof Error ? error.message : "发送失败。"));
             throw error;
@@ -293,10 +309,13 @@ export function DansView() {
                                 <button
                                     className={styles.recommendation}
                                     key={recommendation.prompt}
-                                    onClick={() => fillRecommendation(recommendation.prompt)}
+                                    onClick={() => fillRecommendation(recommendation)}
                                     type="button"
                                 >
                                     <Layers2 className={styles.recommendationIcon} size={16} strokeWidth={1.8} />
+                                    {recommendation.skillLabel ? (
+                                        <span className={styles.recommendationSkill}>{recommendation.skillLabel}</span>
+                                    ) : null}
                                     {recommendation.title ? (
                                         <span className={styles.recommendationTitle}>{recommendation.title}</span>
                                     ) : null}
@@ -307,37 +326,11 @@ export function DansView() {
                     </div>
                 ) : null}
 
-                {documents.length > 0 ? (
-                    <div className="flex w-full flex-col gap-2" data-testid="dans-documents">
-                        {documents.map((document) => (
-                            <div
-                                className="flex min-w-0 items-center justify-between gap-2 rounded-lg border border-[var(--td-component-stroke)] bg-[var(--td-bg-color-container)] px-3 py-2"
-                                key={document.assetId}
-                            >
-                                <span className="inline-flex min-w-0 items-center gap-2 text-sm">
-                                    <FileText className="shrink-0" size={16} strokeWidth={1.8} />
-                                    <span className="truncate">{document.name}</span>
-                                    <span className="shrink-0 text-xs text-[var(--td-text-color-placeholder)]">
-                                        {formatBytes(document.size)}
-                                    </span>
-                                </span>
-                                <Button
-                                    onClick={() => void downloadDocument(document)}
-                                    size="small"
-                                    theme="primary"
-                                    variant="text"
-                                >
-                                    下载
-                                </Button>
-                            </div>
-                        ))}
-                    </div>
-                ) : null}
-
                 <div className={styles.composerSlot}>
                     <AiChatComposer
                         focusRequest={focusRequest}
-                        key={variant}
+                        initialSkill={recommendationSkill}
+                        key={`${variant}-${composerNonce}`}
                         onProjectChange={setProject}
                         onSubmit={handleSubmit}
                         onValueChange={setPrompt}

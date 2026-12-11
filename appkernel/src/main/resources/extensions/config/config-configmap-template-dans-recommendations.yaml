@@ -16,12 +16,16 @@ data:
     ]
   work: |
     [
+      {"prompt": "帮我写一份调研报告", "skillId": "document", "skillLabel": "云文档", "skillKind": "document"},
+      {"prompt": "做一段短剧剧情视频", "skillId": "video", "skillLabel": "视频生成", "skillKind": "video"},
+      {"prompt": "帮我做一个季度数据汇总表", "skillId": "table", "skillLabel": "表格生成", "skillKind": "skill"},
+      {"prompt": "制作一张 UI 页面设计图", "skillId": "image", "skillLabel": "图片生成", "skillKind": "image"},
+      {"prompt": "把这份会议记录整理成纪要与待办", "skillId": "meeting", "skillLabel": "会议纪要", "skillKind": "skill"},
+      {"prompt": "帮我起草一份周报，分为进展、风险和下周计划", "skillId": "weekly", "skillLabel": "周报总结", "skillKind": "skill"},
+      {"prompt": "将这段中文翻译成地道的商务英语，并润色。", "skillId": "translate", "skillLabel": "翻译", "skillKind": "skill"},
       {"prompt": "帮我整理一份标准化的产品需求文档（PRD）目录结构。"},
       {"prompt": "将以下会议记录提炼成 3 个核心结论和对应的待办事项（Action Items）。"},
       {"prompt": "帮我写一段 Python 脚本，用于批量重命名文件夹里的图片。"},
       {"prompt": "做一份关于“个人年度财务规划”的思维导图大纲。"},
-      {"prompt": "请将这段中文翻译成地道的商务英语，并润色。"},
-      {"prompt": "帮我起草一份周报模板，分为进展、风险和下周计划。"},
-      {"prompt": "把这份需求拆成可执行的任务清单，并标注优先级。"},
-      {"prompt": "帮我设计一场 30 分钟的新人入职培训提纲。"}
+      {"prompt": "把这份需求拆成可执行的任务清单，并标注优先级。"}
     ]

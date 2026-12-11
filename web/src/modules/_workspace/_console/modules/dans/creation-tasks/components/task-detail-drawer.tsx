@@ -3,6 +3,7 @@
 import { type ReactNode, useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
+import { DownloadIcon } from "tdesign-icons-react";
 import { Alert, Button, Drawer, Empty, Skeleton, Tag, Tooltip } from "tdesign-react";
 
 import { useCopyToClipboard } from "@/hooks/ui/use-copy-to-clipboard";
@@ -446,8 +447,15 @@ function ArchivedFileCard({ file }: { file: GenerationTaskArchivedFile }) {
                     {
                         label: "结果文件",
                         value: urlQuery.data ? (
-                            <Button loading={downloading} onClick={() => void saveFile()} size="small" variant="text">
-                                下载
+                            <Button
+                                icon={<DownloadIcon />}
+                                loading={downloading}
+                                onClick={() => void saveFile()}
+                                size="small"
+                                theme="primary"
+                                variant="outline"
+                            >
+                                下载文件
                             </Button>
                         ) : undefined,
                     },

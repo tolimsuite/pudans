@@ -5,6 +5,7 @@ export const INDEX_LEGACY_PAGE_PARAM = "page";
 export const INDEX_SESSION_PARAM = "session";
 export const INDEX_ACTIVE_SESSION_PARAM = "active";
 export const INDEX_RUN_PARAM = "run";
+export const INDEX_VIEW_PARAM = "view";
 
 export const INDEX_PAGE_KEYS = {
     create: "create",
@@ -102,6 +103,7 @@ export function indexPageHref(
     sessionIds: readonly string[] = [],
     runId?: string,
     activeSessionId?: string,
+    view?: "chat" | "work",
 ): string {
     const params = new URLSearchParams();
 
@@ -117,6 +119,9 @@ export function indexPageHref(
     }
     if (activeSessionId) {
         params.set(INDEX_ACTIVE_SESSION_PARAM, activeSessionId);
+    }
+    if (view === "work") {
+        params.set(INDEX_VIEW_PARAM, view);
     }
 
     const search = params.toString();
