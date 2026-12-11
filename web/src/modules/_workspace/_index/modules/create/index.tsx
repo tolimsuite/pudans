@@ -39,7 +39,7 @@ import {
     creationParameterDefinitions,
     safeCreationSettings,
 } from "../../composables/_creation-parameters";
-import { CreateFeed } from "./components/create-feed";
+import { CreateFeed, type TemplateScope } from "./components/create-feed";
 import {
     CREATE_CATEGORY_QUERY_KEY,
     CREATE_MEDIA_FILTERS,
@@ -141,6 +141,7 @@ export function CreateView() {
     const [activeSection, setActiveSection] = useState<CreateSection>(CREATE_SECTIONS.discover);
     const [activeCategory, setActiveCategory] = useState<string | null>(null);
     const [activeMediaType, setActiveMediaType] = useState<CreateMediaFilter>("ALL");
+    const [templateScope, setTemplateScope] = useState<TemplateScope>("public");
     const [templatePreset, setTemplatePreset] = useState<ComposerTemplatePreset | null>(null);
     const remixPreset = useRemixPreset();
     const creationReference = useCreationReference();
@@ -153,7 +154,7 @@ export function CreateView() {
         queryFn: getCreationCatalog,
     });
     const categoryQuery = useQuery({
-        enabled: activeSection === CREATE_SECTIONS.templates,
+        enabled: activeSection === CREATE_SECTIONS.templates && templateScope === "public",
         queryFn: listPublicCategories,
         queryKey: CREATE_CATEGORY_QUERY_KEY,
     });
@@ -311,6 +312,7 @@ export function CreateView() {
                                 setActiveSection(section);
                                 setActiveCategory(null);
                                 setActiveMediaType("ALL");
+                                setTemplateScope("public");
                             }
                         }}
                         value={activeSection}
@@ -333,7 +335,31 @@ export function CreateView() {
                         ))}
                     </div>
                 ) : null}
-                {activeSection === CREATE_SECTIONS.templates && categories.length > 0 ? (
+                {activeSection === CREATE_SECTIONS.templates ? (
+                    <div aria-label="模板范围" className={styles.filters} role="group">
+                        <Button
+                            aria-pressed={templateScope === "public"}
+                            className={`${styles.filter} ${templateScope === "public" ? styles.filterActive : ""}`}
+                            onClick={() => setTemplateScope("public")}
+                            shape="round"
+                            size="small"
+                            variant="text"
+                        >
+                            公开模板
+                        </Button>
+                        <Button
+                            aria-pressed={templateScope === "mine"}
+                            className={`${styles.filter} ${templateScope === "mine" ? styles.filterActive : ""}`}
+                            onClick={() => setTemplateScope("mine")}
+                            shape="round"
+                            size="small"
+                            variant="text"
+                        >
+                            我的模板
+                        </Button>
+                    </div>
+                ) : null}
+                {activeSection === CREATE_SECTIONS.templates && templateScope === "public" && categories.length > 0 ? (
                     <div aria-label="内容分类" className={styles.filters} role="group">
                         <Button
                             aria-pressed={activeCategory === null}
@@ -360,7 +386,7 @@ export function CreateView() {
                         ))}
                     </div>
                 ) : null}
-                {activeSection === CREATE_SECTIONS.templates && categoryNotice ? (
+                {activeSection === CREATE_SECTIONS.templates && templateScope === "public" && categoryNotice ? (
                     <div className={styles.categoryNotice} role="status">
                         {categoryNotice}
                     </div>
@@ -373,6 +399,7 @@ export function CreateView() {
                         modelsByMediaMode={modelsByMediaMode}
                         onUseTemplate={setTemplatePreset}
                         section={activeSection}
+                        templateScope={templateScope}
                     />
                 </div>
             </div>

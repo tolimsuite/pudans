@@ -107,6 +107,22 @@ class SelfServiceRoleTemplateRulesTest {
         assertDenied(CREATION_CONTENT_TEMPLATE, roleName, HttpMethod.POST, API_PREFIX + "/works/work-a/publish");
         assertAllowed(CREATION_CONTENT_TEMPLATE, roleName, HttpMethod.GET, API_PREFIX + "/templates/-/feed");
         assertAllowed(CREATION_CONTENT_TEMPLATE, roleName, HttpMethod.GET, API_PREFIX + "/templates/template-a/view");
+        assertAllowed(CREATION_CONTENT_TEMPLATE, roleName, HttpMethod.POST, API_PREFIX + "/templates");
+        assertAllowed(
+                CREATION_CONTENT_TEMPLATE,
+                roleName,
+                HttpMethod.POST,
+                API_PREFIX + "/templates/template-a/edit");
+        assertAllowed(
+                CREATION_CONTENT_TEMPLATE,
+                roleName,
+                HttpMethod.POST,
+                API_PREFIX + "/templates/template-a/self-archive");
+        assertDenied(
+                CREATION_CONTENT_TEMPLATE,
+                roleName,
+                HttpMethod.POST,
+                API_PREFIX + "/templates/template-a/archive");
         assertAllowed(CREATION_CONTENT_TEMPLATE, roleName, HttpMethod.GET, API_PREFIX + "/activities/-/feed");
         assertAllowed(
                 CREATION_CONTENT_TEMPLATE,

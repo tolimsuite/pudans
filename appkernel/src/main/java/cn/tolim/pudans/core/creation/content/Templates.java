@@ -3,8 +3,10 @@ package cn.tolim.pudans.core.creation.content;
 import cn.tolim.pudans.contract.creation.CreationValues;
 import cn.tolim.pudans.contract.creation.GenerationTask;
 import cn.tolim.pudans.contract.creation.Template;
+import cn.tolim.pudans.contract.creation.dto.DraftCreateRequest;
 import cn.tolim.pudans.contract.creation.dto.TemplateFeed;
 import cn.tolim.pudans.contract.creation.dto.TemplateDraftRequest;
+import cn.tolim.pudans.contract.creation.dto.TemplateOwnerUpdateRequest;
 import cn.tolim.pudans.contract.creation.dto.TemplateReviewRequest;
 import cn.tolim.pudans.contract.creation.dto.TemplateUpdateRequest;
 import cn.tolim.pudans.core.creation.archive.Assets;
@@ -54,6 +56,8 @@ public class Templates {
             CreationValues.CONTENT_STATUS_REJECTED,
             CreationValues.CONTENT_STATUS_PUBLISHED,
             CreationValues.CONTENT_STATUS_ARCHIVED);
+
+    private static final Set<String> DIRECT_CREATE_MEDIA_TYPES = Set.of("image", "video");
 
     private static final GeneratedResultGuard.Messages RESULT_MESSAGES =
             new GeneratedResultGuard.Messages(
@@ -240,6 +244,53 @@ public class Templates {
                                 identity, task, request, title, categoryKey, schema))));
     }
 
+    // 直接创建模板只接受真实资产封面，不接受客户端推导的生成来源。
+    public Mono<Template> create(RequestIdentity identity, DraftCreateRequest request) {
+        return Mono.defer(() -> createDeferred(identity, request));
+    }
+
+    private Mono<Template> createDeferred(RequestIdentity identity, DraftCreateRequest request) {
+        if (request == null) {
+            return Mono.error(new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "template-create-body-required",
+                    "模板内容不能为空。"));
+        }
+        if (!StringUtils.hasText(request.title())) {
+            return Mono.error(new ApiException(
+                    HttpStatus.BAD_REQUEST, "template-title-required", "模板标题不能为空。"));
+        }
+        var title = request.title().trim();
+        if (title.length() > TITLE_MAX_LENGTH) {
+            return Mono.error(new ApiException(
+                    HttpStatus.BAD_REQUEST, "template-title-too-long", "模板标题不能超过 512 个字符。"));
+        }
+        var mediaType = directMediaType(request.mediaType());
+        if (!StringUtils.hasText(request.prompt())) {
+            return Mono.error(new ApiException(
+                    HttpStatus.BAD_REQUEST, "template-prompt-required", "模板提示词不能为空。"));
+        }
+        var prompt = request.prompt().trim();
+        if (request.coverAssetId() == null) {
+            return Mono.error(new ApiException(
+                    HttpStatus.BAD_REQUEST, "template-cover-asset-required", "必须选择模板封面资产。"));
+        }
+        var categoryKey = ContentCategories.normalize(request.categoryKey());
+        return categories
+                .validate(categoryKey)
+                .then(Mono.defer(() -> assets.require(identity, request.coverAssetId())))
+                .flatMap(cover -> {
+                    if (!mediaType.equals(cover.kind())) {
+                        return Mono.error(new ApiException(
+                                HttpStatus.BAD_REQUEST,
+                                "template-cover-kind-mismatch",
+                                "封面资产类型必须与模板媒体类型一致。"));
+                    }
+                    return templates.insert(create(
+                            identity, request, title, mediaType, prompt, categoryKey));
+                });
+    }
+
     // 提交人和工作区必须同时匹配，跨归属统一隐藏。
     public Mono<Template> submit(RequestIdentity identity, UUID templateId) {
         return requireOwned(identity, templateId).flatMap(template -> {
@@ -325,22 +376,12 @@ public class Templates {
 
     // 发布中的模板必须先下架，避免归档后仍暴露公开内容。
     public Mono<Template> archive(UUID templateId) {
-        return require(templateId).flatMap(template -> {
-            if (CreationValues.CONTENT_STATUS_PUBLISHED.equals(template.status())) {
-                return Mono.error(
-                        reviewConflict("template-published-archive-conflict", "请先下架模板再归档。"));
-            }
-            if (CreationValues.CONTENT_STATUS_ARCHIVED.equals(template.status())) {
-                return Mono.error(
-                        reviewConflict("template-already-archived", "模板已经归档。"));
-            }
-            return templates.updateStatus(
-                    template.id(),
-                    CreationValues.CONTENT_STATUS_ARCHIVED,
-                    CreationValues.VISIBILITY_PRIVATE,
-                    null,
-                    now());
-        });
+        return require(templateId).flatMap(this::archive);
+    }
+
+    // 作者归档只校验本人的模板，避免复用管理端全局归档权限。
+    public Mono<Template> archiveOwned(RequestIdentity identity, UUID templateId) {
+        return requireOwned(identity, templateId).flatMap(this::archive);
     }
 
     // 换分类先校验分类存在，避免写入悬空 category_key。
@@ -413,6 +454,82 @@ public class Templates {
                 });
     }
 
+    // 作者只能编辑草稿或驳回模板，且不能改变媒体类型和参数能力声明。
+    public Mono<Template> editOwned(
+            RequestIdentity identity, UUID templateId, TemplateOwnerUpdateRequest request) {
+        if (request == null) {
+            return Mono.error(new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "template-edit-body-required",
+                    "模板编辑内容不能为空。"));
+        }
+        var title = ContentText.normalizeNullable(request.title());
+        if (request.title() != null && title == null) {
+            return Mono.error(new ApiException(
+                    HttpStatus.BAD_REQUEST, "template-title-required", "模板标题不能为空。"));
+        }
+        if (title != null && title.length() > TITLE_MAX_LENGTH) {
+            return Mono.error(new ApiException(
+                    HttpStatus.BAD_REQUEST, "template-title-too-long", "模板标题不能超过 512 个字符。"));
+        }
+        var prompt = StringUtils.hasText(request.prompt()) ? request.prompt().trim() : null;
+        if (request.prompt() != null && prompt == null) {
+            return Mono.error(new ApiException(
+                    HttpStatus.BAD_REQUEST, "template-prompt-required", "模板提示词不能为空。"));
+        }
+        var categoryKey = request.categoryKey() == null
+                ? null
+                : ContentCategories.normalize(request.categoryKey());
+        var validation = request.categoryKey() == null || categoryKey == null
+                ? Mono.<Void>empty()
+                : categories.validate(categoryKey);
+        return validation
+                .then(Mono.defer(() -> requireOwned(identity, templateId)))
+                .flatMap(template -> {
+                    if (!CreationValues.CONTENT_STATUS_DRAFT.equals(template.status())
+                            && !CreationValues.CONTENT_STATUS_REJECTED.equals(template.status())) {
+                        return Mono.error(reviewConflict(
+                                "template-not-editable", "只有草稿或已驳回模板可以编辑。"));
+                    }
+                    return validateOwnerCover(identity, template, request.coverAssetId())
+                            .map(coverAssetId -> {
+                                var updated = new Template(
+                                        template.id(),
+                                        template.ownerId(),
+                                        template.workspaceId(),
+                                        template.name(),
+                                        title == null ? template.title() : title,
+                                        request.description() == null
+                                                ? template.description()
+                                                : ContentText.normalizeNullable(request.description()),
+                                        template.mediaType(),
+                                        request.categoryKey() == null
+                                                ? template.categoryKey()
+                                                : categoryKey,
+                                        prompt == null ? template.prompt() : prompt,
+                                        request.settings() == null
+                                                ? template.settings()
+                                                : request.settings(),
+                                        template.parameterSchema(),
+                                        coverAssetId,
+                                        request.tags() == null
+                                                ? template.tags()
+                                                : ContentText.normalizedTags(request.tags()),
+                                        template.metadata(),
+                                        template.status(),
+                                        template.visibility(),
+                                        template.publishedAt(),
+                                        template.createdAt(),
+                                        now());
+                                return updated;
+                            })
+                            .flatMap(updated -> templates
+                                    .updateOwnedContent(updated, updated.updatedAt())
+                                    .switchIfEmpty(Mono.error(reviewConflict(
+                                            "template-not-editable", "模板状态已变更，无法编辑。"))));
+                });
+    }
+
     // 前台模板操作要求同空间归属，越权按不存在处理。
     private Mono<Template> requireOwned(RequestIdentity identity, UUID templateId) {
         return templates
@@ -432,6 +549,53 @@ public class Templates {
 
     private static ApiException reviewConflict(String code, String message) {
         return new ApiException(HttpStatus.CONFLICT, code, message);
+    }
+
+    // 直接创建的媒体类型只允许图片与视频。
+    private static String directMediaType(String mediaType) {
+        if (!StringUtils.hasText(mediaType)) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST, "template-media-type-invalid", "模板媒体类型必须为图片或视频。");
+        }
+        var normalized = mediaType.trim().toLowerCase(Locale.ROOT);
+        if (!DIRECT_CREATE_MEDIA_TYPES.contains(normalized)) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST, "template-media-type-invalid", "模板媒体类型必须为图片或视频。");
+        }
+        return normalized;
+    }
+
+    // 未提交封面时保留原资产，提交后必须仍是同类型有效资产。
+    private Mono<UUID> validateOwnerCover(
+            RequestIdentity identity, Template template, UUID requestedCoverAssetId) {
+        if (requestedCoverAssetId == null) {
+            return Mono.just(template.coverAssetId());
+        }
+        return assets
+                .require(identity, requestedCoverAssetId)
+                .flatMap(cover -> template.mediaType().equals(cover.kind())
+                        ? Mono.just(requestedCoverAssetId)
+                        : Mono.error(new ApiException(
+                                HttpStatus.BAD_REQUEST,
+                                "template-cover-kind-mismatch",
+                                "封面资产类型必须与模板媒体类型一致。")));
+    }
+
+    // 管理端与作者归档共用同一状态机，只保留归属校验差异。
+    private Mono<Template> archive(Template template) {
+        if (CreationValues.CONTENT_STATUS_PUBLISHED.equals(template.status())) {
+            return Mono.error(
+                    reviewConflict("template-published-archive-conflict", "请先下架模板再归档。"));
+        }
+        if (CreationValues.CONTENT_STATUS_ARCHIVED.equals(template.status())) {
+            return Mono.error(reviewConflict("template-already-archived", "模板已经归档。"));
+        }
+        return templates.updateStatus(
+                template.id(),
+                CreationValues.CONTENT_STATUS_ARCHIVED,
+                CreationValues.VISIBILITY_PRIVATE,
+                null,
+                now());
     }
 
     // 审核意见去空白，空串按未填写处理。
@@ -572,6 +736,37 @@ public class Templates {
                 request.resultAssetId(),
                 ContentText.normalizedTags(request.tags()),
                 Map.copyOf(metadata),
+                CreationValues.CONTENT_STATUS_DRAFT,
+                CreationValues.VISIBILITY_PRIVATE,
+                null,
+                now,
+                now);
+    }
+
+    // 直接创建不写入生成来源，元数据保持为空。
+    private Template create(
+            RequestIdentity identity,
+            DraftCreateRequest request,
+            String title,
+            String mediaType,
+            String prompt,
+            String categoryKey) {
+        var now = now();
+        return new Template(
+                UUID.randomUUID(),
+                identity.ownerId(),
+                identity.workspaceId(),
+                "template-" + UUID.randomUUID(),
+                title,
+                ContentText.normalizeNullable(request.description()),
+                mediaType,
+                categoryKey,
+                prompt,
+                request.settings() == null ? Map.of() : request.settings(),
+                request.parameterSchema() == null ? Map.of() : request.parameterSchema(),
+                request.coverAssetId(),
+                ContentText.normalizedTags(request.tags()),
+                Map.of(),
                 CreationValues.CONTENT_STATUS_DRAFT,
                 CreationValues.VISIBILITY_PRIVATE,
                 null,

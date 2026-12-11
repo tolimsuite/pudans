@@ -19,7 +19,9 @@ import cn.tolim.pudans.contract.creation.Work;
 import cn.tolim.pudans.contract.creation.dto.ExploreFeed;
 import cn.tolim.pudans.contract.creation.dto.ExploreItem;
 import cn.tolim.pudans.contract.creation.dto.TemplateFeed;
+import cn.tolim.pudans.contract.creation.dto.DraftCreateRequest;
 import cn.tolim.pudans.contract.creation.dto.TemplateDraftRequest;
+import cn.tolim.pudans.contract.creation.dto.TemplateOwnerUpdateRequest;
 import cn.tolim.pudans.contract.creation.dto.TemplateUpdateRequest;
 import cn.tolim.pudans.contract.creation.dto.WorkDetail;
 import cn.tolim.pudans.contract.creation.dto.WorkInteractionResult;
@@ -609,6 +611,98 @@ class ContentEndpointTest {
         verify(audits).record(
                 any(),
                 eq("CREATE_TEMPLATE_DRAFT"),
+                eq("Template"),
+                eq(template.id().toString()),
+                anyMap());
+    }
+
+    @Test
+    void createsATemplateDirectlyAndRecordsAnAudit() {
+        var template = template(UUID.randomUUID());
+        var request = new DraftCreateRequest(
+                "Poster template",
+                "description",
+                "image",
+                "poster prompt",
+                Map.of("ratio", "1:1"),
+                Map.of(),
+                UUID.randomUUID(),
+                "image-design",
+                List.of("poster"));
+        when(identity.resolve(any())).thenReturn(Mono.just(ALICE));
+        when(templates.create(ALICE, request)).thenReturn(Mono.just(template));
+
+        client.post()
+                .uri("/templates")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(request)
+                .exchange()
+                .expectStatus()
+                .isCreated()
+                .expectBody()
+                .jsonPath("$.id")
+                .isEqualTo(template.id().toString());
+
+        verify(audits).record(
+                any(),
+                eq("CREATE_TEMPLATE"),
+                eq("Template"),
+                eq(template.id().toString()),
+                anyMap());
+    }
+
+    @Test
+    void editsAnOwnedTemplateAndRecordsAnAudit() {
+        var templateId = UUID.randomUUID();
+        var template = template(templateId);
+        var request = new TemplateOwnerUpdateRequest(
+                "New title",
+                "New description",
+                List.of("poster"),
+                "image-design",
+                UUID.randomUUID(),
+                "New prompt",
+                Map.of("ratio", "16:9"));
+        when(identity.resolve(any())).thenReturn(Mono.just(ALICE));
+        when(templates.editOwned(ALICE, templateId, request)).thenReturn(Mono.just(template));
+
+        client.post()
+                .uri("/templates/{id}/edit", templateId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(request)
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .jsonPath("$.id")
+                .isEqualTo(templateId.toString());
+
+        verify(audits).record(
+                any(),
+                eq("EDIT_TEMPLATE_DRAFT"),
+                eq("Template"),
+                eq(templateId.toString()),
+                anyMap());
+    }
+
+    @Test
+    void archivesAnOwnedTemplateAndRecordsAnAudit() {
+        var template = template(UUID.randomUUID());
+        when(identity.resolve(any())).thenReturn(Mono.just(ALICE));
+        when(templates.archiveOwned(ALICE, template.id())).thenReturn(Mono.just(template));
+
+        client.post()
+                .uri("/templates/{id}/self-archive", template.id())
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .jsonPath("$.id")
+                .isEqualTo(template.id().toString());
+
+        verify(audits).record(
+                any(),
+                eq("ARCHIVE_TEMPLATE"),
                 eq("Template"),
                 eq(template.id().toString()),
                 anyMap());

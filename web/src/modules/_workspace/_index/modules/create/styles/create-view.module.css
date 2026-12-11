@@ -488,6 +488,29 @@
     white-space: nowrap;
 }
 
+.templateMineReviewNote {
+    position: relative;
+    z-index: 2;
+    margin: 0;
+    padding: 8px 10px;
+    border-radius: 8px;
+    color: var(--td-warning-color);
+    background: color-mix(in srgb, var(--td-warning-color) 8%, transparent);
+    font-size: 12px;
+    line-height: 18px;
+    pointer-events: none;
+}
+
+.templateMineActions {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding-top: 2px;
+}
+
 .templatePreview {
     display: flex;
     flex-direction: column;
@@ -1247,5 +1270,11 @@
     .cardAdminEdit:global(.t-button) {
         opacity: 1;
         pointer-events: auto;
+    }
+
+    .generationTileHover {
+        opacity: 1;
+        pointer-events: auto;
+        transform: translateY(0);
     }
 }

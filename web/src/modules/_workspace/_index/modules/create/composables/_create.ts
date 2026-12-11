@@ -16,6 +16,8 @@ export const CREATE_MY_PUBLISHED_WORKS_QUERY_KEY = ["index", "creation", "my-pub
 
 export const CREATE_RESULT_ASSETS_QUERY_KEY = ["index", "assets", "creation-results"] as const;
 
+export const CREATE_MY_TEMPLATES_QUERY_KEY = ["index", "creation", "templates", "mine"] as const;
+
 export const CREATE_MEDIA_FILTERS = [
     { key: "ALL", label: "全部" },
     { key: "VIDEO", label: "视频" },

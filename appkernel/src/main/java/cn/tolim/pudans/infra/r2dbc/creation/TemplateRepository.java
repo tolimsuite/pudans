@@ -180,6 +180,28 @@ public class TemplateRepository {
                 created_at, updated_at
             """;
 
+    private static final String UPDATE_OWNED_CONTENT_SQL = """
+            UPDATE creation_templates
+               SET title = :title,
+                   description = :description,
+                   category_key = :categoryKey,
+                   prompt = :prompt,
+                   settings_jsonb = CAST(:settings AS jsonb),
+                   cover_asset_id = CAST(:coverAssetId AS uuid),
+                   tags_jsonb = CAST(:tags AS jsonb),
+                   updated_at = :updatedAt
+             WHERE id = :id
+               AND owner_id = :ownerId
+               AND workspace_id = :workspaceId
+               AND status IN (:draftStatus, :rejectedStatus)
+            RETURNING id, owner_id, workspace_id, name, title, description, media_type, category_key,
+                prompt, settings_jsonb::text AS settings_json,
+                parameter_schema_jsonb::text AS parameter_schema_json, cover_asset_id,
+                tags_jsonb::text AS tags_json, metadata_jsonb::text AS metadata_json,
+                status, visibility, published_at,
+                created_at, updated_at
+            """;
+
     private final DatabaseClient databaseClient;
 
     public Mono<Template> findById(UUID id) {
@@ -351,6 +373,27 @@ public class TemplateRepository {
                 .bind("publishedStatus", CreationValues.CONTENT_STATUS_PUBLISHED)
                 .bind("approvedStatus", CreationValues.CONTENT_STATUS_APPROVED)
                 .bind("archivedStatus", CreationValues.CONTENT_STATUS_ARCHIVED);
+        return spec.bind("updatedAt", CreationRows.offset(updatedAt))
+                .map((row, metadata) -> map(row))
+                .one();
+    }
+
+    // 作者编辑同时约束归属与可编辑状态，避免并发状态变化被覆盖。
+    public Mono<Template> updateOwnedContent(Template template, Instant updatedAt) {
+        var spec = databaseClient
+                .sql(UPDATE_OWNED_CONTENT_SQL)
+                .bind("id", template.id())
+                .bind("ownerId", template.ownerId())
+                .bind("workspaceId", template.workspaceId())
+                .bind("title", template.title())
+                .bind("prompt", template.prompt())
+                .bind("settings", CreationRows.jsonObject(template.settings()))
+                .bind("tags", CreationRows.jsonList(template.tags()))
+                .bind("draftStatus", CreationValues.CONTENT_STATUS_DRAFT)
+                .bind("rejectedStatus", CreationValues.CONTENT_STATUS_REJECTED);
+        spec = bindNullable(spec, "description", template.description(), String.class);
+        spec = bindNullable(spec, "categoryKey", template.categoryKey(), String.class);
+        spec = bindNullable(spec, "coverAssetId", template.coverAssetId(), UUID.class);
         return spec.bind("updatedAt", CreationRows.offset(updatedAt))
                 .map((row, metadata) -> map(row))
                 .one();
