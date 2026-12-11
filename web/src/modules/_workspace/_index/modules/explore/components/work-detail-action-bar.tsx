@@ -1,6 +1,15 @@
 "use client";
 
-import { BrowseIcon, DeleteIcon, EditIcon, HeartIcon, ImageIcon, ShareIcon, UploadIcon } from "tdesign-icons-react";
+import {
+    BrowseIcon,
+    DeleteIcon,
+    EditIcon,
+    FileIcon,
+    HeartIcon,
+    ImageIcon,
+    ShareIcon,
+    UploadIcon,
+} from "tdesign-icons-react";
 import { Button, Space } from "tdesign-react";
 
 import { formatCount } from "@/modules/_workspace/_console/composables/_format";
@@ -17,6 +26,7 @@ type WorkDetailActionBarProps = {
     onDelete?: () => void;
     onLike?: () => void;
     onPublish?: () => void;
+    onPublishTemplate?: () => void;
     onRemix: () => void;
     onRename?: () => void;
     onShare?: () => void;
@@ -38,6 +48,7 @@ export function WorkDetailActionBar({
     onDelete,
     onLike,
     onPublish,
+    onPublishTemplate,
     onRemix,
     onRename,
     onShare,
@@ -111,6 +122,11 @@ export function WorkDetailActionBar({
                         {onShare ? (
                             <Button icon={<ShareIcon />} onClick={onShare} theme="default" variant="outline">
                                 分享
+                            </Button>
+                        ) : null}
+                        {onPublishTemplate ? (
+                            <Button icon={<FileIcon />} onClick={onPublishTemplate} theme="default" variant="outline">
+                                发布为模板
                             </Button>
                         ) : null}
                         {onDelete ? (

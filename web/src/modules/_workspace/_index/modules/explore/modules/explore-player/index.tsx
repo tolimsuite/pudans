@@ -19,6 +19,7 @@ import {
 import { Loading, Tag } from "tdesign-react";
 
 import { confirmGlobalDialog } from "@/components/ui";
+import { localShareWarning, shareCountWarning, shareLink, shareSuccessMessage } from "@/composables/share";
 import { useCopyToClipboard } from "@/hooks/ui/use-copy-to-clipboard";
 import { useMessagePrompt } from "@/hooks/ui/use-message-prompt";
 import { consoleErrorMessage } from "@/modules/_workspace/_console/composables/_errors";
@@ -193,8 +194,20 @@ export function ExplorePlayerView({ name }: ExplorePlayerViewProps) {
     const downloadUrl = playQuery.data?.downloadUrl;
 
     const handleShare = async () => {
-        // 先复制链接再累计次数，复制失败不消耗分享额度。
-        if (!(await copy(window.location.href))) {
+        const { outcome, url } = await shareLink({
+            copy,
+            path: indexExploreWorkHref(name),
+            title,
+        });
+
+        if (outcome === "cancelled") {
+            return;
+        }
+        if (outcome === "local-only") {
+            prompt.warning(localShareWarning(url));
+            return;
+        }
+        if (outcome === "failed") {
             prompt.error("复制分享链接失败，请手动复制浏览器地址。");
             return;
         }
@@ -203,9 +216,9 @@ export function ExplorePlayerView({ name }: ExplorePlayerViewProps) {
             const result = await shareMutation.mutateAsync();
 
             setShareState({ count: result.shareCount, name });
-            prompt.success("分享链接已复制。");
+            prompt.success(shareSuccessMessage(outcome, "member"));
         } catch (error) {
-            prompt.warning(`链接已复制，但分享次数记录失败：${consoleErrorMessage(error)}`);
+            prompt.warning(shareCountWarning(outcome, consoleErrorMessage(error)));
         }
     };
 

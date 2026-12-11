@@ -12,6 +12,7 @@ import { useQuery } from "@tanstack/react-query";
 import { AiImageIcon, ChevronLeftIcon, DownloadIcon, ShareIcon, SoundIcon } from "tdesign-icons-react";
 import { Loading } from "tdesign-react";
 
+import { localShareWarning, shareLink, shareSuccessMessage } from "@/composables/share";
 import { useCopyToClipboard } from "@/hooks/ui/use-copy-to-clipboard";
 import { useMessagePrompt } from "@/hooks/ui/use-message-prompt";
 import { DescriptionGrid } from "@/modules/_workspace/_console/components/description-grid";
@@ -24,7 +25,7 @@ import {
     getComposerBackgroundLabel,
 } from "@/modules/_workspace/_index/components/floating-chat-composer/composer-types";
 import { useWorkspaceAssetUrl } from "@/modules/_workspace/_index/modules/assets/composables/_asset-url";
-import { INDEX_PAGE_KEYS, indexPageHref } from "@/routes/(_workspace)/(_index)/paths";
+import { INDEX_PAGE_KEYS, indexGenerationHref, indexPageHref } from "@/routes/(_workspace)/(_index)/paths";
 import { setRemixPreset } from "@/stores/_workspace/remix-preset-store";
 
 import {
@@ -87,7 +88,7 @@ type GenerationDetailViewProps = {
 
 type GenerationResultFile = ArchivedResult & { fileId: string };
 
-// 详情以任务名重新拉取状态与结果，不依赖列表缓存，分享链接可直接打开。
+// 详情以任务名重新拉取状态与结果，分享链接仅本人登录后可访问。
 export function GenerationDetailView({ name }: GenerationDetailViewProps) {
     const router = useRouter();
     const prompt = useMessagePrompt();
@@ -129,6 +130,23 @@ export function GenerationDetailView({ name }: GenerationDetailViewProps) {
             return;
         }
         prompt.error("复制失败，请手动选择内容后复制。");
+    };
+    const shareDetail = async () => {
+        const { outcome, url } = await shareLink({ copy, path: indexGenerationHref(name), title: "生成详情" });
+
+        if (outcome === "local-only") {
+            prompt.warning(localShareWarning(url));
+            return;
+        }
+        if (outcome === "failed") {
+            prompt.error("复制分享链接失败，请手动复制浏览器地址。");
+            return;
+        }
+        if (outcome === "cancelled") {
+            return;
+        }
+
+        prompt.success(shareSuccessMessage(outcome, "restricted"));
     };
 
     if (loading) {
@@ -262,10 +280,10 @@ export function GenerationDetailView({ name }: GenerationDetailViewProps) {
                             </button>
                         )}
                         <button
-                            aria-label="分享"
+                            aria-label="复制本页链接"
                             className={`${styles.reactionButton} ${styles.reactionLink}`}
-                            onClick={() => void copyText(window.location.href, "详情链接已复制")}
-                            title="分享"
+                            onClick={() => void shareDetail()}
+                            title="复制本页链接（仅本人或管理员可访问）"
                             type="button"
                         >
                             <ShareIcon size={17} />

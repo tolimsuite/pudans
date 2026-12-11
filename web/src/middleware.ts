@@ -90,5 +90,5 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-    matcher: ["/((?!_next|favicon.ico|brand/|login-bg.mp4|api/dans/chat|apis|login).*)"],
+    matcher: ["/((?!_next|favicon.ico|brand/|login-bg.mp4|api/dans/chat|apis|actuator|login).*)"],
 };

@@ -857,7 +857,11 @@
 .modalPanel {
     position: relative;
     display: grid;
+    grid-template-areas:
+        "stage info"
+        "footer footer";
     grid-template-columns: minmax(0, 1.6fr) minmax(340px, 0.9fr);
+    grid-template-rows: minmax(0, 1fr) auto;
     width: min(1180px, 100%);
     height: min(800px, 92dvh);
     overflow: hidden;
@@ -873,6 +877,7 @@
 .modalStage {
     position: relative;
     display: flex;
+    grid-area: stage;
     min-width: 0;
     min-height: 0;
     align-items: stretch;
@@ -1038,6 +1043,7 @@
 
 .modalInfo {
     display: flex;
+    grid-area: info;
     min-width: 0;
     min-height: 0;
     flex-direction: column;
@@ -1223,6 +1229,8 @@
 
 .modalFooter {
     display: flex;
+    grid-area: footer;
+    min-width: 0;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
@@ -1304,8 +1312,12 @@
     }
 
     .modalPanel {
+        grid-template-areas:
+            "stage"
+            "info"
+            "footer";
         grid-template-columns: minmax(0, 1fr);
-        grid-template-rows: minmax(240px, 46dvh) minmax(0, 1fr);
+        grid-template-rows: minmax(240px, 46dvh) minmax(0, 1fr) auto;
         height: 92dvh;
         overflow-y: auto;
     }
@@ -1410,7 +1422,7 @@
     }
 
     .modalPanel {
-        grid-template-rows: minmax(220px, 40dvh) minmax(0, 1fr);
+        grid-template-rows: minmax(220px, 40dvh) minmax(0, 1fr) auto;
     }
 
     .modalInfoScroll {

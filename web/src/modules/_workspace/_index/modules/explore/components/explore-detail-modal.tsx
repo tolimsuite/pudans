@@ -38,6 +38,7 @@ type ExploreDetailModalProps = {
     onDelete?: () => void;
     onLike?: () => void;
     onPublish?: () => void;
+    onPublishTemplate?: () => void;
     onRemix: () => void;
     onRename?: () => void;
     onShare?: () => void;
@@ -60,6 +61,7 @@ export function ExploreDetailModal({
     onDelete,
     onLike,
     onPublish,
+    onPublishTemplate,
     onRemix,
     onRename,
     onShare,
@@ -202,55 +204,56 @@ export function ExploreDetailModal({
                             </div>
                         ) : null}
                     </div>
-
-                    <div className={styles.modalFooter}>
-                        <WorkDetailActionBar
-                            context={context}
-                            isAdmin={isAdmin}
-                            isOwner={isOwner}
-                            liked={liked}
-                            likeCount={likeCount ?? item.likeCount ?? 0}
-                            liking={liking}
-                            onDelete={onDelete}
-                            onLike={onLike}
-                            onPublish={onPublish}
-                            onRemix={onRemix}
-                            onRename={onRename}
-                            onShare={onShare}
-                            onTakedown={onTakedown}
-                            onUnpublish={onUnpublish}
-                            published={published}
-                            publishing={publishing}
-                            unpublishing={unpublishing}
-                            viewCount={item.viewCount ?? 0}
-                        />
-                        {detailHref ? (
-                            <Button
-                                className={styles.detailLink}
-                                href={detailHref}
-                                onClick={(event) => {
-                                    // 保留修饰键打开新标签页，普通点击走站内跳转
-                                    if (
-                                        event.defaultPrevented ||
-                                        event.metaKey ||
-                                        event.ctrlKey ||
-                                        event.shiftKey ||
-                                        event.altKey
-                                    ) {
-                                        return;
-                                    }
-                                    event.preventDefault();
-                                    router.push(detailHref);
-                                }}
-                                size="small"
-                                tag="a"
-                                variant="text"
-                            >
-                                打开完整详情
-                            </Button>
-                        ) : null}
-                    </div>
                 </aside>
+
+                <div className={styles.modalFooter}>
+                    <WorkDetailActionBar
+                        context={context}
+                        isAdmin={isAdmin}
+                        isOwner={isOwner}
+                        liked={liked}
+                        likeCount={likeCount ?? item.likeCount ?? 0}
+                        liking={liking}
+                        onDelete={onDelete}
+                        onLike={onLike}
+                        onPublish={onPublish}
+                        onPublishTemplate={onPublishTemplate}
+                        onRemix={onRemix}
+                        onRename={onRename}
+                        onShare={onShare}
+                        onTakedown={onTakedown}
+                        onUnpublish={onUnpublish}
+                        published={published}
+                        publishing={publishing}
+                        unpublishing={unpublishing}
+                        viewCount={item.viewCount ?? 0}
+                    />
+                    {detailHref ? (
+                        <Button
+                            className={styles.detailLink}
+                            href={detailHref}
+                            onClick={(event) => {
+                                // 保留修饰键打开新标签页，普通点击走站内跳转
+                                if (
+                                    event.defaultPrevented ||
+                                    event.metaKey ||
+                                    event.ctrlKey ||
+                                    event.shiftKey ||
+                                    event.altKey
+                                ) {
+                                    return;
+                                }
+                                event.preventDefault();
+                                router.push(detailHref);
+                            }}
+                            size="small"
+                            tag="a"
+                            variant="text"
+                        >
+                            打开完整详情
+                        </Button>
+                    ) : null}
+                </div>
             </div>
         </GlobalDialog>
     );

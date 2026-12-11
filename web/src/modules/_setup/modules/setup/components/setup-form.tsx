@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 
 import { Button, Form, Input } from "tdesign-react";
 
+import { isLoopbackHostname } from "@/composables/share";
 import { PASSWORD_PATTERN, USERNAME_PATTERN } from "@/constants/validation";
 import { useMessagePrompt } from "@/hooks/ui/use-message-prompt";
 import { markSetupCompleted } from "@/stores/_setup";
@@ -42,7 +43,11 @@ export function SetupForm() {
     useEffect(() => {
         const origin = window.location.origin;
 
-        if (!form.getFieldValue("externalUrl") && EXTERNAL_URL_PATTERN.test(origin)) {
+        if (
+            !form.getFieldValue("externalUrl") &&
+            EXTERNAL_URL_PATTERN.test(origin) &&
+            !isLoopbackHostname(new URL(origin).hostname)
+        ) {
             form.setFieldsValue({ externalUrl: origin });
         }
     }, [form]);
