@@ -4,4 +4,7 @@ public record AiSkillDescriptor(
         String key,
         String label,
         String description,
-        boolean enabled) {}
+        boolean enabled,
+        String kind,
+        String group,
+        String capability) {}

@@ -2,14 +2,17 @@
 
 import { type ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 
+import { useRouter } from "next/navigation";
+
 import { useQuery } from "@tanstack/react-query";
 import { type TdChatSenderParams } from "@tdesign-react/chat";
 import { MessagePlugin, Tag } from "tdesign-react";
 
 import { useSpeechRecognition } from "@/hooks/ai/use-speech-recognition";
-import { useClickOutside } from "@/hooks/ui/use-click-outside";
+import { useSessionToggle } from "@/hooks/utils/use-session-toggle";
 import { listAiCapabilities } from "@/modules/_workspace/_console/modules/dans/composables/_dans";
 import { AI_CAPABILITIES_KEY } from "@/modules/_workspace/_console/modules/dans/composables/_query-keys";
+import { INDEX_PAGE_KEYS, indexPageHref } from "@/routes/(_workspace)/(_index)/paths";
 
 import type { ConversationProject } from "../../composables/_conversation";
 import { CREATION_CATALOG_QUERY_KEY, getCreationCatalog } from "../../modules/create/composables/_generation";
@@ -18,17 +21,21 @@ import { ChatSenderWithSlots } from "../chat-sender-with-slots";
 import { ChatInputAddPanel } from "./chat-input-add-panel";
 import {
     AI_CHAT_CATALOG_QUERY_KEY,
+    AI_SKILLS_QUERY_KEY,
+    type AiSkillItem,
     chatModelChoices,
     creationModeForFeature,
     creationModelsForFeature,
     defaultCreationFeatureParams,
     defaultReasoningChoice,
     getAiChatCatalog,
+    listAiSkills,
     normalizeCreationFeatureParams,
     reasoningChoices,
     resolveCreationModel,
     usesChatModel,
 } from "./chat-input-catalog";
+import { type ChatInputPluginItem, ChatInputPluginPanel } from "./chat-input-plugin-panel";
 import { ChatInputProjectPanel } from "./chat-input-project-panel";
 import { ChatInputSelectionChips } from "./chat-input-selection-chips";
 import { ChatInputSkillPanel } from "./chat-input-skill-panel";
@@ -60,6 +67,34 @@ function mergeVoiceText(base: string, spoken: string): string {
     return /\s$/.test(base) ? `${base}${spoken}` : `${base} ${spoken}`;
 }
 
+const COMPOSER_SKILL_KINDS = new Set<string>(["document", "image", "podcast", "skill", "video"]);
+
+const WEB_TOOL_KEYS = ["web_search"] as const;
+
+const WEB_SEARCH_STORAGE_KEY = "pudans.chat.webSearch";
+
+const THINKING_STORAGE_KEY = "pudans.chat.thinking";
+
+// 技能目录条目转换为输入框技能，未知类型直接忽略，避免渲染不可执行技能。
+function composerSkillFromCatalog(item: AiSkillItem): AiChatComposerSkill[] {
+    if (!item.key || !item.label || !item.kind || !COMPOSER_SKILL_KINDS.has(item.kind)) {
+        return [];
+    }
+    const kind = item.kind as AiChatComposerSkill["kind"];
+
+    return [
+        {
+            capability: item.capability,
+            description: item.description,
+            group: item.group === "shortcut" ? "shortcut" : "skill",
+            id: item.key,
+            kind,
+            label: item.label,
+            skillId: kind === "skill" ? item.key : undefined,
+        },
+    ];
+}
+
 // 浏览器语音错误码需要转成用户可操作的中文提示。
 function voiceErrorMessage(error: string): string {
     if (error === "not-allowed" || error === "service-not-allowed") {
@@ -82,6 +117,7 @@ type AiChatComposerProps = {
     disabled?: boolean;
     focusRequest?: number;
     initialModelId?: string;
+    initialSkill?: AiChatComposerSkill | null;
     onProjectChange?: (project: ConversationProject | null) => void;
     onStop?: () => Promise<void> | void;
     onSubmit: (request: AiChatComposerRequest) => Promise<void> | void;
@@ -98,6 +134,7 @@ export function AiChatComposer({
     disabled = false,
     focusRequest,
     initialModelId,
+    initialSkill,
     onProjectChange,
     onStop,
     onSubmit,
@@ -109,18 +146,36 @@ export function AiChatComposer({
     value: controlledValue,
     variant = "chat",
 }: AiChatComposerProps) {
+    const router = useRouter();
+    const initialSelection = useMemo<AiChatComposerCapsule | null>(
+        () =>
+            initialSkill
+                ? {
+                      id: initialSkill.skillId ?? initialSkill.id,
+                      kind: initialSkill.kind,
+                      label: initialSkill.label,
+                      skillId: initialSkill.skillId,
+                  }
+                : null,
+        [initialSkill],
+    );
     const [internalValue, setInternalValue] = useState("");
     const [files, setFiles] = useState<File[]>([]);
     const [submitting, setSubmitting] = useState(false);
     const [stopping, setStopping] = useState(false);
-    const [activeTool, setActiveTool] = useState<AiChatComposerTool>("chat");
-    const [capsule, setCapsule] = useState<AiChatComposerCapsule | null>(null);
-    const [selections, setSelections] = useState<AiChatComposerCapsule[]>([]);
+    const [activeTool, setActiveTool] = useState<AiChatComposerTool>(
+        initialSelection ? (AI_CHAT_TOOL_FEATURE[initialSelection.kind] ?? "chat") : "chat",
+    );
+    const [capsule, setCapsule] = useState<AiChatComposerCapsule | null>(initialSelection);
+    const [selections, setSelections] = useState<AiChatComposerCapsule[]>(initialSelection ? [initialSelection] : []);
     const [featureParams, setFeatureParams] = useState<AiChatComposerFeatureParams>({});
     const [panel, setPanel] = useState<AiChatComposerPanel>(null);
+    const [skillPanelOpen, setSkillPanelOpen] = useState(false);
+    const [thinkingEnabled, setThinkingEnabled] = useSessionToggle(THINKING_STORAGE_KEY);
     const [selectedChatModelId, setSelectedChatModelId] = useState<string>();
     const [internalProject, setInternalProject] = useState<ConversationProject | null>(null);
     const [reasoning, setReasoning] = useState<string>();
+    const [enabledToolKeys, setEnabledToolKeys] = useState<string[]>([]);
 
     const chatModelId = selectedChatModelId ?? initialModelId;
 
@@ -134,6 +189,73 @@ export function AiChatComposer({
         queryKey: AI_CAPABILITIES_KEY,
         staleTime: 30_000,
     });
+    const skillsCatalogQuery = useQuery({
+        queryFn: listAiSkills,
+        queryKey: AI_SKILLS_QUERY_KEY,
+        staleTime: 60_000,
+    });
+    const composerSkills = useMemo(
+        () => (skillsCatalogQuery.data ?? []).flatMap(composerSkillFromCatalog),
+        [skillsCatalogQuery.data],
+    );
+    const availableToolKeys = useMemo(() => {
+        const keys = new Set<string>();
+        for (const tool of chatCatalogQuery.data?.tools ?? []) {
+            if (tool.enabled && tool.key) {
+                keys.add(tool.key);
+            }
+        }
+
+        return keys;
+    }, [chatCatalogQuery.data]);
+    const webToolKeys = useMemo(() => WEB_TOOL_KEYS.filter((key) => availableToolKeys.has(key)), [availableToolKeys]);
+    const webSearchAvailable = webToolKeys.length > 0;
+    const [webSearchEnabled, setWebSearchEnabled] = useSessionToggle(WEB_SEARCH_STORAGE_KEY);
+    const toggleWebSearch = () => setWebSearchEnabled((current) => !current);
+    const pluginItems = useMemo<ChatInputPluginItem[]>(() => {
+        const items: ChatInputPluginItem[] = [];
+        if (webSearchAvailable) {
+            items.push({
+                description: "通过平台联网搜索检索真实网页结果",
+                enabled: webSearchEnabled,
+                key: "web",
+                label: "联网搜索",
+            });
+        }
+        if (availableToolKeys.has("generate_media")) {
+            items.push({
+                description: "在对话中直接创建图片或视频生成任务",
+                enabled: enabledToolKeys.includes("generate_media"),
+                key: "generate_media",
+                label: "图片/视频生成",
+            });
+        }
+
+        return items;
+    }, [availableToolKeys, enabledToolKeys, webSearchAvailable, webSearchEnabled]);
+    const togglePlugin = (key: string) => {
+        if (key === "web") {
+            toggleWebSearch();
+            return;
+        }
+
+        setEnabledToolKeys((current) =>
+            current.includes(key) ? current.filter((item) => item !== key) : [...current, key],
+        );
+    };
+    const resolveToolIds = () => {
+        const keys = [
+            ...(webSearchEnabled && webSearchAvailable ? [...webToolKeys] : []),
+            ...enabledToolKeys.filter((key) => availableToolKeys.has(key)),
+        ];
+        const unique = [...new Set(keys)];
+
+        return unique.length > 0 ? unique : undefined;
+    };
+    const openToolManagement = () => {
+        setPanel(null);
+        router.push(indexPageHref(INDEX_PAGE_KEYS.aiTools));
+    };
     const enabledCapabilities = useMemo(() => {
         const keys = new Set<string>();
         for (const capability of capabilitiesQuery.data ?? []) {
@@ -194,6 +316,12 @@ export function AiChatComposer({
             ? reasoning
             : defaultReasoningChoice(currentReasoningOptions)
         : undefined;
+    const thinkingAvailable =
+        variant === "work" &&
+        creationMode === null &&
+        Boolean(selectedChatModel?.supportsReasoning) &&
+        currentReasoningOptions.length > 0;
+    const effectiveThinkingEnabled = thinkingEnabled && thinkingAvailable;
     const normalizedFeatureParams = useMemo(
         () =>
             effectiveCapsule && creationMode && creationModels.length > 0
@@ -207,7 +335,6 @@ export function AiChatComposer({
     );
     const senderRef = useRef<HTMLElement>(null);
     const selectionSequenceRef = useRef(0);
-    const composerRef = useClickOutside<HTMLElement>(() => setPanel(null), panel === "skills");
     const fileInputRef = useRef<HTMLInputElement>(null);
     const voiceBaseRef = useRef("");
     const project = controlledProject === undefined ? internalProject : controlledProject;
@@ -352,7 +479,8 @@ export function AiChatComposer({
                 modelId: model.id,
             };
             runChatModelId = model.id;
-            runReasoning = activeReasoning;
+            runReasoning =
+                variant === "work" ? (effectiveThinkingEnabled ? activeReasoning : undefined) : activeReasoning;
         }
 
         setSubmitting(true);
@@ -360,6 +488,7 @@ export function AiChatComposer({
         try {
             setFeatureParams(normalizedParams);
             await onSubmit({
+                answerMode: variant === "work" ? "work" : "chat",
                 capsule: activeCapsule,
                 files,
                 modelId: runChatModelId,
@@ -367,7 +496,9 @@ export function AiChatComposer({
                 projectId: project?.id,
                 prompt,
                 reasoning: runReasoning,
+                skillId: activeCapsule?.skillId,
                 skills: visibleSelections,
+                toolIds: variant === "work" ? resolveToolIds() : undefined,
             });
             updateValue("");
             setFiles([]);
@@ -452,12 +583,6 @@ export function AiChatComposer({
         applySelectionChange(nextSelections, capsule?.id === id ? (nextSelections.at(-1) ?? null) : undefined);
     };
 
-    const appendSelection = (feature: AiChatComposerCapsule) => {
-        const selection = createSelection(feature);
-        applySelectionChange([...selections, selection], selection);
-        focusInput();
-    };
-
     const toggleFeature = (feature: AiChatComposerCapsule, closePanel = true) => {
         const selected = selections.some((selection) => selection.kind === feature.kind);
         const selection = createSelection(feature);
@@ -502,9 +627,12 @@ export function AiChatComposer({
         });
     };
 
-    const handleSelectMenuItem = (item: AiChatComposerSkill) => {
-        appendSelection({ id: item.id, kind: item.kind, label: item.label });
-        setPanel(null);
+    // 技能以文本前缀写入输入框，重复选择时替换已有前缀。
+    const handleSelectToolbarSkill = (item: AiChatComposerSkill) => {
+        const content = value.replace(/^\[技能：[^\]]*\]\s*/, "");
+        updateValue(`[技能：${item.label}] ${content}`);
+        setSkillPanelOpen(false);
+        focusInput();
     };
 
     const handleVoice = () => {
@@ -525,17 +653,18 @@ export function AiChatComposer({
     const togglePanel = (nextPanel: Exclude<AiChatComposerPanel, null>) => {
         setPanel((currentPanel) => (currentPanel === nextPanel ? null : nextPanel));
     };
-    const inlinePanel = variant === "work" && (panel === "skills" || panel === "project");
+    const inlinePanel = variant === "work" && (panel === "project" || panel === "plugins");
     const panelContent = panel ? (
         <>
-            {panel === "skills" ? (
-                <ChatInputSkillPanel
-                    enabledCapabilities={enabledCapabilities}
-                    onSelect={handleSelectMenuItem}
-                    selectedKinds={visibleSelections.map((selection) => selection.kind)}
+            {panel === "plugins" ? (
+                <ChatInputPluginPanel
+                    items={pluginItems}
+                    onAdd={openToolManagement}
+                    onManage={openToolManagement}
+                    onToggle={togglePlugin}
                 />
             ) : panel === "add" ? (
-                <ChatInputAddPanel onSelect={handleAddAction} />
+                <ChatInputAddPanel onClose={() => setPanel(null)} onSelect={handleAddAction} />
             ) : (
                 <ChatInputProjectPanel
                     activeProjectId={project?.id}
@@ -550,7 +679,10 @@ export function AiChatComposer({
         error: chatCatalogQuery.isError,
         loading: chatCatalogQuery.isLoading,
         models: chatModels,
-        onChange: setSelectedChatModelId,
+        onChange: (modelId: string) => {
+            setSelectedChatModelId(modelId);
+            setThinkingEnabled(false);
+        },
         onOpen: () => {
             if (chatCatalogQuery.isStale) {
                 void chatCatalogQuery.refetch();
@@ -572,6 +704,16 @@ export function AiChatComposer({
             void creationCatalogQuery.refetch();
         },
     };
+    const skillPanel =
+        variant === "work" ? (
+            <ChatInputSkillPanel
+                enabledCapabilities={enabledCapabilities}
+                error={skillsCatalogQuery.isError}
+                loading={skillsCatalogQuery.isPending}
+                onSelect={handleSelectToolbarSkill}
+                skills={composerSkills}
+            />
+        ) : null;
     const toolbar = (
         <ChatInputToolbar
             activeTool={effectiveActiveTool}
@@ -584,16 +726,30 @@ export function AiChatComposer({
             hasValue={value.trim().length > 0}
             onFeatureParamsChange={setFeatureParams}
             onSend={() => submit(value)}
+            onSkillPanelOpenChange={(open) => {
+                if (open) {
+                    setPanel(null);
+                }
+                setSkillPanelOpen(open);
+            }}
             onStop={handleStop}
             onToggleAddPanel={() => togglePanel("add")}
-            onToggleSkillsPanel={() => togglePanel("skills")}
+            onTogglePluginsPanel={() => togglePanel("plugins")}
+            onToggleThinking={() => setThinkingEnabled((current) => !current)}
+            onToggleWebSearch={toggleWebSearch}
             onToolChange={handleToolChange}
             onVoice={handleVoice}
             panel={panel}
             running={running}
+            skillPanel={skillPanel}
+            skillPanelOpen={skillPanelOpen}
             stopping={stopping}
+            thinkingAvailable={thinkingAvailable}
+            thinkingEnabled={effectiveThinkingEnabled}
             variant={variant}
             voiceListening={speech.listening}
+            webSearchAvailable={webSearchAvailable}
+            webSearchEnabled={webSearchEnabled && webSearchAvailable}
         />
     );
     const statusLabel = running ? "Pudans AI 正在生成回复..." : submittingLabel;
@@ -603,7 +759,6 @@ export function AiChatComposer({
             aria-busy={running || submitting}
             aria-label="AI 对话输入框"
             className={`${styles.composer} ${styles.theme}`}
-            ref={composerRef}
             onKeyDown={(event) => {
                 if (event.key === "Escape" && panel) {
                     event.preventDefault();

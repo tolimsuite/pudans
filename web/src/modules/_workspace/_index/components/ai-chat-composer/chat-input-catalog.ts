@@ -5,7 +5,7 @@ import type {
     AiCreationModel,
     AiModelCatalogItem,
 } from "@pudans-dev/api-client";
-import { apiClient } from "@pudans-dev/api-client";
+import { apiClient, axiosInstance } from "@pudans-dev/api-client";
 
 import { AI_CHAT_CATALOG_QUERY_KEY } from "@/modules/_workspace/_console/modules/dans/composables/_query-keys";
 
@@ -22,8 +22,27 @@ export { creationParameterDefinitions };
 
 export { AI_CHAT_CATALOG_QUERY_KEY };
 
+const API_ROOT = "/apis/api.pudans.tolim.cn/v1alpha1";
+
+export const AI_SKILLS_QUERY_KEY = ["ai", "catalog", "skills"] as const;
+
+export type AiSkillItem = {
+    capability?: string;
+    description?: string;
+    enabled?: boolean;
+    group?: string;
+    key: string;
+    kind?: string;
+    label: string;
+};
+
 export async function getAiChatCatalog(): Promise<AiChatCatalog> {
     return (await apiClient.aiCatalog.getAiChatCatalog()).data;
+}
+
+// 技能目录由后端注册表提供，前端只负责按分组渲染。
+export async function listAiSkills(): Promise<AiSkillItem[]> {
+    return (await axiosInstance.get<AiSkillItem[]>(`${API_ROOT}/catalogs/-/skills`)).data;
 }
 
 export type AiChatComposerCreationMode = "audio" | "image" | "video";

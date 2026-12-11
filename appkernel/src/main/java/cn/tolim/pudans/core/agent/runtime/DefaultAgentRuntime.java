@@ -29,6 +29,9 @@ import dev.langchain4j.agent.tool.ToolExecutionRequest;
 import dev.langchain4j.agent.tool.ToolSpecification;
 import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.ChatMessage;
+import dev.langchain4j.data.message.Content;
+import dev.langchain4j.data.message.ImageContent;
+import dev.langchain4j.data.message.TextContent;
 import dev.langchain4j.data.message.ToolExecutionResultMessage;
 import dev.langchain4j.data.message.UserMessage;
 import dev.langchain4j.model.anthropic.AnthropicTokenUsage;
@@ -95,6 +98,10 @@ public class DefaultAgentRuntime implements AgentRuntime {
 
     private static final int MAX_ITERATIONS = 10;
 
+    private static final int MAX_TOOL_LOOPS = 3;
+
+    private static final Duration RUN_TIMEOUT = Duration.ofSeconds(90);
+
     private static final int MAX_HISTORY_MESSAGES = 200;
 
     private static final int FALLBACK_HISTORY_TOKEN_BUDGET = 8_000;
@@ -136,6 +143,8 @@ public class DefaultAgentRuntime implements AgentRuntime {
 
     private final AgentMemoryContext memoryContext;
 
+    private final AgentAttachments attachments;
+
     private final AgentRuntimeStore records;
 
     private final AiUsageRecords usageRecords;
@@ -143,6 +152,8 @@ public class DefaultAgentRuntime implements AgentRuntime {
     private final Map<UUID, ActiveExecution> activeRuns = new ConcurrentHashMap<>();
 
     private Clock clock = Clock.systemUTC();
+
+    private Duration runTimeout = RUN_TIMEOUT;
 
     @Override
     public Mono<Void> start(AgentRunContext context) {
@@ -245,20 +256,25 @@ public class DefaultAgentRuntime implements AgentRuntime {
         return routes.resolve(context.workspaceId(), context.modelId()).flatMap(route -> memoryContext
                 .recall(context.ownerId(), context.workspaceId(), context.prompt())
                 .flatMap(remembered -> history(context, historyTokenBudget(route)).flatMap(history -> {
-                    var outputTokens = context.effectiveMaxOutputTokens(route.model().maxOutputTokens());
-                    var model = modelFactory.create(
-                            route, context.reasoning(), context.temperature(), outputTokens);
-                    return reserve(context, route.model(), outputTokens)
-                            .flatMap(reservation -> markStarted(context, reservation.id())
-                                    .onErrorResume(error -> releaseReservation(reservation.id())
-                                            .then(Mono.error(error)))
-                                    .thenReturn(active(
-                                            context,
-                                            route,
-                                            remembered,
-                                            reservation,
-                                            model,
-                                            history)));
+                    var imagesAllowed = AgentChatModelFactory.allowsImages(route.model());
+                    return images(context, imagesAllowed).flatMap(images -> {
+                        var outputTokens = context.effectiveMaxOutputTokens(route.model().maxOutputTokens());
+                        var model = modelFactory.create(
+                                route, context.reasoning(), context.temperature(), outputTokens);
+                        return reserve(context, route.model(), outputTokens)
+                                .flatMap(reservation -> markStarted(context, reservation.id())
+                                        .onErrorResume(error -> releaseReservation(reservation.id())
+                                                .then(Mono.error(error)))
+                                        .thenReturn(active(
+                                                context,
+                                                route,
+                                                remembered,
+                                                reservation,
+                                                model,
+                                                history,
+                                                imagesAllowed,
+                                                images)));
+                    });
                 })));
     }
 
@@ -269,7 +285,9 @@ public class DefaultAgentRuntime implements AgentRuntime {
             String rememberedContext,
             ReservedQuota reservation,
             StreamingChatModel model,
-            List<ChatMessage> history) {
+            List<ChatMessage> history,
+            boolean imagesAllowed,
+            List<ImageContent> images) {
         var toolContext = new AgentToolContext(
                 context.runId(),
                 context.sessionId(),
@@ -281,10 +299,64 @@ public class DefaultAgentRuntime implements AgentRuntime {
         active.messages.add(
                 dev.langchain4j.data.message.SystemMessage.from(
                         systemPrompt(
-                                context.projectContext(), rememberedContext, route, context.toolIds())));
+                                context.projectContext(),
+                                rememberedContext,
+                                route,
+                                context.toolIds(),
+                                context.skill())));
         active.messages.addAll(history);
-        active.messages.add(UserMessage.from(context.prompt()));
+        active.messages.add(UserMessage.from(userContents(context, imagesAllowed, images)));
         return active;
+    }
+
+    // 仅在存在图片附件且模型可接收图片时读取，避免无谓的存储调用。
+    private Mono<List<ImageContent>> images(AgentRunContext context, boolean imagesAllowed) {
+        if (!imagesAllowed || context.attachments().stream().noneMatch(AgentAttachment::image)) {
+            return Mono.just(List.of());
+        }
+        return attachments.images(context.attachments());
+    }
+
+    // 附件正文附在用户提示词之后，图片作为多模态内容追加在文本之后。
+    private static List<Content> userContents(
+            AgentRunContext context, boolean imagesAllowed, List<ImageContent> images) {
+        var text = new StringBuilder(context.prompt());
+        for (var attachment : context.attachments()) {
+            if (!attachment.image() && StringUtils.hasText(attachment.text())) {
+                text.append("\n\n--- 附件「")
+                        .append(attachment.name())
+                        .append("」---\n")
+                        .append(attachment.text());
+            }
+        }
+        appendImageNotice(context, imagesAllowed, images, text);
+        var contents = new ArrayList<Content>(images.size() + 1);
+        contents.add(TextContent.from(text.toString()));
+        contents.addAll(images);
+        return List.copyOf(contents);
+    }
+
+    // 图片未附加时明确告知模型，避免模型假设自己已经看到了图片。
+    private static void appendImageNotice(
+            AgentRunContext context,
+            boolean imagesAllowed,
+            List<ImageContent> images,
+            StringBuilder text) {
+        var total = (int) context.attachments().stream().filter(AgentAttachment::image).count();
+        if (total == 0) {
+            return;
+        }
+        if (!imagesAllowed) {
+            text.append("\n\n（本次上传了 ")
+                    .append(total)
+                    .append(" 张图片，但当前模型不支持图片输入，未附加。）");
+        } else if (images.size() < total) {
+            text.append("\n\n（本次上传了 ")
+                    .append(total)
+                    .append(" 张图片，仅附加了 ")
+                    .append(images.size())
+                    .append(" 张。）");
+        }
     }
 
     // 历史消息按模型上下文的固定比例做 token 预算裁剪，配置缺失时用保守预算。
@@ -332,12 +404,45 @@ public class DefaultAgentRuntime implements AgentRuntime {
         return List.copyOf(selected);
     }
 
-    // 历史记录只回放真实文本，跳过工具调用等无法还原为聊天消息的内容。
+    // 历史记录回放真实文本与已提取的附件正文，跳过工具调用等无法还原的内容。
     private static String historyText(AgentMessageEntity message) {
         var content = message.toContract().content();
-        var value = content == null ? null : content.get("text");
+        if (content == null) {
+            return null;
+        }
+        var text = content.get("text") instanceof String value && StringUtils.hasText(value)
+                ? value
+                : null;
+        var attachments = attachmentHistory(content.get("attachments"));
+        if (text == null && attachments.isEmpty()) {
+            return null;
+        }
+        var history = new StringBuilder(text == null ? "" : text);
+        for (var attachment : attachments) {
+            history.append("\n\n--- 附件「")
+                    .append(attachment.name())
+                    .append("」---\n")
+                    .append(attachment.text());
+        }
+        return history.toString();
+    }
 
-        return value instanceof String text && StringUtils.hasText(text) ? text : null;
+    private static List<HistoryAttachment> attachmentHistory(Object raw) {
+        if (!(raw instanceof List<?> items)) {
+            return List.of();
+        }
+        var attachments = new ArrayList<HistoryAttachment>();
+        for (var item : items) {
+            if (item instanceof Map<?, ?> map
+                    && map.get("text") instanceof String text
+                    && StringUtils.hasText(text)) {
+                var name = map.get("name") instanceof String value && StringUtils.hasText(value)
+                        ? value
+                        : "附件";
+                attachments.add(new HistoryAttachment(name, text));
+            }
+        }
+        return List.copyOf(attachments);
     }
 
     private static ChatMessage historyMessage(HistoryText item) {
@@ -357,9 +462,16 @@ public class DefaultAgentRuntime implements AgentRuntime {
 
     private record HistoryText(String role, String text) {}
 
+    private record HistoryAttachment(String name, String text) {}
+
     private Mono<ReservedQuota> reserve(AgentRunContext context, AiModel model, int outputTokens) {
+        var inputChars = context.prompt().length()
+                + context.attachments().stream()
+                        .filter(attachment -> !attachment.image())
+                        .mapToInt(attachment -> attachment.text() == null ? 0 : attachment.text().length())
+                        .sum();
         var inputTokens = BigDecimal.valueOf(
-                Math.max(1L, (context.prompt().length() + 3L) / 4L));
+                Math.max(1L, (inputChars + 3L) / 4L));
         var usage = new AiPricing.TokenUsage(
                 inputTokens, BigDecimal.ZERO, BigDecimal.valueOf(Math.max(1, outputTokens)));
         return pricing
@@ -408,8 +520,20 @@ public class DefaultAgentRuntime implements AgentRuntime {
             return;
         }
         active.launchPending.set(false);
+        var execution = execute(active);
+        if (workMode(active.context)) {
+            var remaining = remainingRunTime(active);
+            if (remaining.isZero() || remaining.isNegative()) {
+                active.looping.set(false);
+                fail(active, runTimeoutError(null)).subscribe();
+                return;
+            }
+            execution = execution
+                    .timeout(remaining)
+                    .onErrorMap(TimeoutException.class, DefaultAgentRuntime::runTimeoutError);
+        }
         try {
-            var subscription = execute(active)
+            var subscription = execution
                     .doFinally(ignored -> {
                         active.looping.set(false);
                         if (active.launchPending.getAndSet(false)
@@ -432,6 +556,19 @@ public class DefaultAgentRuntime implements AgentRuntime {
             log.error("启动 Agent 运行失败：run={}", active.context.runId(), error);
             fail(active, error).subscribe();
         }
+    }
+
+    private Duration remainingRunTime(ActiveExecution active) {
+        var elapsedNanos = Math.max(0L, System.nanoTime() - active.startedAtNanos);
+        return runTimeout.minusNanos(elapsedNanos);
+    }
+
+    private static ApiException runTimeoutError(Throwable cause) {
+        return new ApiException(
+                HttpStatus.GATEWAY_TIMEOUT,
+                "agent-run-timeout",
+                "Agent 执行超过 90 秒，已中止任务。",
+                cause);
     }
 
     // 每次模型调用都是一轮 ReAct 推理；工具审批会暂停在等待态。
@@ -467,7 +604,7 @@ public class DefaultAgentRuntime implements AgentRuntime {
                         capabilities.isEnabled(WebTools.SEARCH),
                         capabilities.isEnabled(WebTools.FETCH))
                 .flatMap(enabled -> {
-            var selectedTools = active.context.toolIds();
+            var selectedTools = workMode(active.context) ? active.context.toolIds() : List.<String>of();
             var tools = new ArrayList<ToolSpecification>();
             if (enabled.getT1() && selectedTools.contains(GenerateMediaTool.NAME)) {
                 tools.add(mediaTool.specification());
@@ -541,7 +678,8 @@ public class DefaultAgentRuntime implements AgentRuntime {
     private Mono<Void> publishReasoning(ActiveExecution active, ReplyState reply, String delta) {
         if (!StringUtils.hasText(delta)
                 || active.cancelled.get()
-                || active.terminal.get()) {
+                || active.terminal.get()
+                || !reasoningVisible(active.context)) {
             return Mono.empty();
         }
         return events.publish(
@@ -568,6 +706,12 @@ public class DefaultAgentRuntime implements AgentRuntime {
         active.finalResult.set(response);
         var requests = normalizedRequests(message.toolExecutionRequests());
         // 只允许运行请求显式启用的工具，避免模型自行触发未授权能力。
+        if (!requests.isEmpty() && !workMode(active.context)) {
+            return Mono.error(new ApiException(
+                    HttpStatus.CONFLICT,
+                    "agent-tool-not-selected",
+                    "本次运行未启用工具调用。"));
+        }
         if (requests.stream().anyMatch(request -> !active.context.toolIds().contains(request.name()))) {
             return Mono.error(new ApiException(
                     HttpStatus.CONFLICT,
@@ -582,6 +726,15 @@ public class DefaultAgentRuntime implements AgentRuntime {
                 .build();
         active.messages.add(assistant);
         if (!requests.isEmpty()) {
+            if (active.toolRounds.incrementAndGet() > MAX_TOOL_LOOPS) {
+                return finish(
+                        active,
+                        AgentRunEvents.RUN_FAILED,
+                        FAILED,
+                        "agent-max-tool-loops",
+                        "Agent 思考次数过多，已中止任务。",
+                        Map.of("maxToolLoops", MAX_TOOL_LOOPS));
+            }
             return handleToolRequests(active, reply, message.text(), requests);
         }
         return persistAssistant(active, message).flatMap(messageId -> {
@@ -596,7 +749,7 @@ public class DefaultAgentRuntime implements AgentRuntime {
     private Mono<Void> persistResult(ActiveExecution active, AiMessage message, UUID messageId) {
         var data = new LinkedHashMap<String, Object>();
         data.put("text", message.text());
-        data.put("toolCalls", List.of());
+        data.put("toolCalls", List.copyOf(active.toolCallRecords));
         data.put("usage", usage(active.finalResult.get()));
         data.put("messageId", messageId);
         recordMemory(active, message.text());
@@ -664,6 +817,7 @@ public class DefaultAgentRuntime implements AgentRuntime {
 
     private Mono<UUID> startToolCall(
             ActiveExecution active, String replyId, ToolExecutionRequest request) {
+        rememberToolCall(active, request, "started", null);
         return ensureToolCall(active, request.id(), request.name())
                 .flatMap(toolCallId -> events
                         .publish(
@@ -705,6 +859,7 @@ public class DefaultAgentRuntime implements AgentRuntime {
                 .text(outcome.text())
                 .isError(outcome.error())
                 .build());
+        rememberToolCall(active, request, outcome.state(), outcome.text());
         return finishToolCall(active, request.id(), outcome.state())
                 .then(events.publish(
                         active.context.runId(),
@@ -753,6 +908,7 @@ public class DefaultAgentRuntime implements AgentRuntime {
                 .text("工具调用被拒绝。")
                 .isError(true)
                 .build());
+        rememberToolCall(active, request, "denied", "工具调用被拒绝。");
         return finishToolCall(active, request.id(), "denied")
                 .then(events.publish(
                         active.context.runId(),
@@ -767,7 +923,11 @@ public class DefaultAgentRuntime implements AgentRuntime {
 
     // 把真实路由身份写入系统提示，避免模型自称其他厂商。
     private static String systemPrompt(
-            String projectContext, String rememberedContext, AgentModelRoute route, List<String> toolIds) {
+            String projectContext,
+            String rememberedContext,
+            AgentModelRoute route,
+            List<String> toolIds,
+            AgentSkill skill) {
         var model = route.model();
         var displayName = StringUtils.hasText(model.displayName())
                 ? model.displayName()
@@ -782,6 +942,9 @@ public class DefaultAgentRuntime implements AgentRuntime {
         var prompt = SYSTEM_PROMPT + "\n" + identity;
         if (toolIds.isEmpty()) {
             prompt += "\n本轮未启用任何工具，请直接回答，不要请求或调用工具。";
+        }
+        if (skill != null && StringUtils.hasText(skill.instructions())) {
+            prompt += "\n\n当前技能「" + skill.label() + "」的要求：\n" + skill.instructions();
         }
         if (StringUtils.hasText(projectContext)) {
             prompt += "\n\n" + projectContext;
@@ -915,8 +1078,8 @@ public class DefaultAgentRuntime implements AgentRuntime {
         var entity = AgentMessageEntity.assistantMessage(
                 active.context.sessionId(),
                 active.context.runId(),
-                assistantContent(message),
-                List.of(),
+                assistantContent(active.context, message),
+                List.copyOf(active.toolCallRecords),
                 usage(active.finalResult.get()),
                 now());
         return records.insertMessage(entity).flatMap(saved -> requireRun(active.context.runId())
@@ -994,7 +1157,9 @@ public class DefaultAgentRuntime implements AgentRuntime {
 
     private Mono<Void> fail(ActiveExecution active, Throwable error) {
         var code = error instanceof ApiException api ? api.getCode() : "agent-runtime-failed";
-        var message = StringUtils.hasText(error.getMessage()) ? error.getMessage() : "Agent 运行时失败。";
+        var message = error instanceof ApiException api && StringUtils.hasText(api.getReason())
+                ? api.getReason()
+                : StringUtils.hasText(error.getMessage()) ? error.getMessage() : "Agent 运行时失败。";
         return finish(
                 active,
                 AgentRunEvents.RUN_FAILED,
@@ -1145,11 +1310,33 @@ public class DefaultAgentRuntime implements AgentRuntime {
                 "state", "pending");
     }
 
-    private static Map<String, Object> assistantContent(AiMessage message) {
+    // 保存工具参数、结果和状态，刷新会话后仍能还原工具卡片。
+    private static void rememberToolCall(
+            ActiveExecution active,
+            ToolExecutionRequest request,
+            String state,
+            String result) {
+        var record = new LinkedHashMap<>(toolCall(request));
+        record.put("state", state);
+        if (StringUtils.hasText(result)) {
+            record.put("result", result);
+        }
+        record.put("ext", Map.of("state", state));
+        var persisted = Collections.unmodifiableMap(record);
+        for (var index = 0; index < active.toolCallRecords.size(); index++) {
+            if (request.id().equals(active.toolCallRecords.get(index).get("id"))) {
+                active.toolCallRecords.set(index, persisted);
+                return;
+            }
+        }
+        active.toolCallRecords.add(persisted);
+    }
+
+    private static Map<String, Object> assistantContent(AgentRunContext context, AiMessage message) {
         var content = new LinkedHashMap<String, Object>();
         content.put("type", "text");
         content.put("text", message.text() == null ? "" : message.text());
-        if (StringUtils.hasText(message.thinking())) {
+        if (StringUtils.hasText(message.thinking()) && reasoningVisible(context)) {
             content.put("thinking", map(
                     "title", "思考过程",
                     "text", message.thinking()));
@@ -1240,6 +1427,14 @@ public class DefaultAgentRuntime implements AgentRuntime {
                 || CANCELLED.equals(status);
     }
 
+    private static boolean workMode(AgentRunContext context) {
+        return "work".equalsIgnoreCase(context.answerMode());
+    }
+
+    private static boolean reasoningVisible(AgentRunContext context) {
+        return !workMode(context) || StringUtils.hasText(context.reasoning());
+    }
+
     private static void dispose(ActiveExecution active) {
         active.subscription.dispose();
     }
@@ -1250,6 +1445,10 @@ public class DefaultAgentRuntime implements AgentRuntime {
 
     void setClock(Clock clock) {
         this.clock = clock;
+    }
+
+    void setRunTimeout(Duration runTimeout) {
+        this.runTimeout = runTimeout;
     }
 
     private record ReservedQuota(UUID id, BigDecimal credits) {}
@@ -1287,11 +1486,15 @@ public class DefaultAgentRuntime implements AgentRuntime {
 
         private final BigDecimal reservedCredits;
 
+        private final long startedAtNanos = System.nanoTime();
+
         private final List<ChatMessage> messages = new CopyOnWriteArrayList<>();
 
         private final Object approvalLock = new Object();
 
         private final AtomicInteger iterations = new AtomicInteger();
+
+        private final AtomicInteger toolRounds = new AtomicInteger();
 
         private final AtomicInteger approvalsInFlight = new AtomicInteger();
 
@@ -1312,6 +1515,8 @@ public class DefaultAgentRuntime implements AgentRuntime {
         private final AtomicBoolean launchPending = new AtomicBoolean();
 
         private final Map<String, UUID> toolCallIds = new ConcurrentHashMap<>();
+
+        private final List<Map<String, Object>> toolCallRecords = new CopyOnWriteArrayList<>();
 
         private final Map<UUID, PendingApproval> pendingApprovals = new ConcurrentHashMap<>();
 

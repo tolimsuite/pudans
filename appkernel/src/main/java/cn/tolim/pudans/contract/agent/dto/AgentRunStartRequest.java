@@ -12,4 +12,5 @@ public record AgentRunStartRequest(
         List<String> toolIds,
         List<UUID> assetIds,
         Double temperature,
-        Integer maxOutputTokens) {}
+        Integer maxOutputTokens,
+        String skillId) {}

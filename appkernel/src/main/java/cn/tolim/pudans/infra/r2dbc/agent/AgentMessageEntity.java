@@ -81,13 +81,25 @@ public class AgentMessageEntity {
             List<Map<String, Object>> toolCalls,
             Map<String, Object> usage,
             OffsetDateTime now) {
+        return assistantMessage(sessionId, runId, content, List.of(), toolCalls, usage, now);
+    }
+
+    // 带结果附件的助手消息用于在会话内持久化生成产物。
+    public static AgentMessageEntity assistantMessage(
+            UUID sessionId,
+            UUID runId,
+            Map<String, Object> content,
+            List<UUID> assetIds,
+            List<Map<String, Object>> toolCalls,
+            Map<String, Object> usage,
+            OffsetDateTime now) {
         var entity = new AgentMessageEntity();
         entity.setId(UUID.randomUUID());
         entity.setSessionId(sessionId);
         entity.setRunId(runId);
         entity.setRole("assistant");
         entity.setContentJson(JsonUtils.objectToJson(content == null ? Map.of() : content));
-        entity.setAssetIdsJson("[]");
+        entity.setAssetIdsJson(JsonUtils.objectToJson(assetIds == null ? List.of() : assetIds));
         entity.setToolCallsJson(JsonUtils.objectToJson(toolCalls == null ? List.of() : toolCalls));
         entity.setUsageJson(JsonUtils.objectToJson(usage == null ? Map.of() : usage));
         entity.setCreatedAt(now);
