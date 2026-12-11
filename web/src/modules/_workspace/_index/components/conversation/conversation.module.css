@@ -302,6 +302,16 @@
     font: var(--td-font-body-small);
 }
 
+.toolLoading {
+    display: flex;
+    align-items: center;
+    padding: 4px 2px;
+}
+
+.messageAlert {
+    margin-top: 8px;
+}
+
 .sessionFailureNotice {
     align-items: center;
     margin-top: 4px;
@@ -567,6 +577,11 @@
     align-items: center;
     gap: 2px;
     padding-top: 2px;
+}
+
+.actionTrigger {
+    display: inline-flex;
+    align-items: center;
 }
 
 .activityPanel {

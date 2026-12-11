@@ -19,6 +19,7 @@ import {
     INDEX_PAGE_KEYS,
     INDEX_RUN_PARAM,
     INDEX_SESSION_PARAM,
+    INDEX_VIEW_PARAM,
     indexPageHref,
 } from "@/routes/(_workspace)/(_index)/paths";
 
@@ -47,6 +48,7 @@ import {
     conversationSessionQueryKey,
     createConversationSession,
     decideConversationApproval,
+    deleteConversationMessage,
     deleteConversationSession,
     getConversationRunStatus,
     getConversationSession,
@@ -77,10 +79,13 @@ const CONVERSATION_MESSAGES_STALE_TIME = 30_000;
 export type ConversationSubmissionPhase = "creating" | "starting" | "uploading";
 
 export type ConversationSendInput = {
+    answerMode?: "chat" | "work";
     files: File[];
     modelId?: string;
     prompt: string;
     reasoning?: string;
+    skillId?: string;
+    toolIds?: string[];
 };
 
 export function useConversationController() {
@@ -94,6 +99,7 @@ export function useConversationController() {
             ? requestedActiveSessionId
             : (openSessionIds[0] ?? null);
     const requestedRunId = searchParams.get(INDEX_RUN_PARAM);
+    const requestedView = searchParams.get(INDEX_VIEW_PARAM) === "work" ? ("work" as const) : undefined;
     const activeSessionQuery = useQuery({
         enabled: Boolean(activeSessionId),
         queryFn: () => getConversationSession(activeSessionId ?? ""),
@@ -128,6 +134,7 @@ export function useConversationController() {
         [persistedMessages],
     );
     const activeLiveRun = activeSessionId ? liveRuns[activeSessionId] : undefined;
+    const composerVariant = requestedView ?? activeLiveRun?.answerMode ?? "chat";
     const messages = useMemo(() => {
         const timeline = persistedMessages.map(conversationMessageFromAgent);
 
@@ -155,11 +162,20 @@ export function useConversationController() {
 
     useEffect(() => {
         if (openSessionIds.length > 1 && activeSessionId) {
-            router.replace(indexPageHref(INDEX_PAGE_KEYS.conversation, [activeSessionId], undefined, activeSessionId), {
-                scroll: false,
-            });
+            router.replace(
+                indexPageHref(
+                    INDEX_PAGE_KEYS.conversation,
+                    [activeSessionId],
+                    undefined,
+                    activeSessionId,
+                    requestedView,
+                ),
+                {
+                    scroll: false,
+                },
+            );
         }
-    }, [activeSessionId, openSessionIds.length, router]);
+    }, [activeSessionId, openSessionIds.length, requestedView, router]);
 
     useEffect(
         () => () => {
@@ -207,6 +223,7 @@ export function useConversationController() {
                 setLiveRuns((current) => ({
                     ...current,
                     [activeSessionId]: {
+                        answerMode: "chat",
                         contents: [],
                         errorMessage:
                             error instanceof Error ? `无法恢复会话运行：${error.message}` : "无法恢复会话运行。",
@@ -231,6 +248,7 @@ export function useConversationController() {
                 sessionId ? [sessionId] : [],
                 undefined,
                 sessionId ?? undefined,
+                requestedView,
             ),
             { scroll: false },
         );
@@ -307,7 +325,15 @@ export function useConversationController() {
         return true;
     };
 
-    const send = async ({ files, modelId, prompt, reasoning }: ConversationSendInput): Promise<void> => {
+    const send = async ({
+        answerMode,
+        files,
+        modelId,
+        prompt,
+        reasoning,
+        skillId,
+        toolIds,
+    }: ConversationSendInput): Promise<void> => {
         const content = prompt.trim();
 
         if (!content) {
@@ -374,11 +400,14 @@ export function useConversationController() {
             setSubmissionPhase(sessionId, "starting");
             runAttempted = true;
             const run = await startConversationRun({
+                answerMode: answerMode ?? requestedView ?? "chat",
                 assetIds,
                 content,
                 modelId,
                 reasoning,
                 sessionId,
+                skillId,
+                toolIds,
             });
             runCreated = true;
             const liveRun = createConversationLiveRun(run);
@@ -769,12 +798,23 @@ export function useConversationController() {
     watchRunRef.current = watchRun;
     refreshSessionRef.current = refreshSession;
 
+    const deleteMessage = async (messageId: string): Promise<void> => {
+        if (!activeSessionId) {
+            throw new Error("会话尚未创建。");
+        }
+
+        await deleteConversationMessage(activeSessionId, messageId);
+        refreshSession(activeSessionId);
+    };
+
     return {
         activePhase,
         activeSession: activeSessionQuery.data,
         activeSessionError: activeSessionQuery.error,
         activeSessionId,
+        composerVariant,
         decideApproval,
+        deleteMessage,
         hasOlder: Boolean(messagesQuery.hasNextPage),
         generationTasks,
         isFetchingOlder: messagesQuery.isFetchingNextPage,

@@ -27,6 +27,7 @@ type ConversationThreadProps = {
     isLoading: boolean;
     messages: ConversationTimelineMessage[];
     onApproval: (approvalId: string, toolCallId: string, decision: "approve" | "reject") => Promise<void>;
+    onDeleteMessage: (messageId: string) => void;
     onLoadOlder: () => Promise<unknown>;
     onOpenActivity: (content: ActivityContent) => void;
     onReplay: (prompt: string) => void;
@@ -46,6 +47,7 @@ export function ConversationThread({
     isLoading,
     messages,
     onApproval,
+    onDeleteMessage,
     onLoadOlder,
     onOpenActivity,
     onReplay,
@@ -224,6 +226,7 @@ export function ConversationThread({
                                 key={entry.message.id}
                                 message={entry.message}
                                 onApproval={onApproval}
+                                onDelete={() => onDeleteMessage(entry.message.id)}
                                 onOpenActivity={onOpenActivity}
                                 onReplay={() => {
                                     if (previousPrompt) {

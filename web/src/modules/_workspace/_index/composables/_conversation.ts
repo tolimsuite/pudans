@@ -52,6 +52,14 @@ export type ConversationAssetView = {
     ancestors: Asset[];
 };
 
+// 删除会话内的一条消息。
+export async function deleteConversationMessage(sessionId: string, messageId: string): Promise<void> {
+    await axiosInstance.delete(
+        `${API_ROOT}/agentsessions/${encodeURIComponent(sessionId)}/messages/${encodeURIComponent(messageId)}`,
+        { headers: csrfHeaders() },
+    );
+}
+
 export function conversationSessionQueryKey(sessionId: string) {
     return [...CONVERSATION_QUERY_ROOT, "session", sessionId] as const;
 }

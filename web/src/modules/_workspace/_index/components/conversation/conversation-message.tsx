@@ -4,11 +4,10 @@ import dynamic from "next/dynamic";
 
 import type { ActivityContent, TdChatMessageActionHandlers } from "@tdesign-react/chat";
 import { Sparkles } from "lucide-react";
-import { Avatar } from "tdesign-react";
+import { Alert, Avatar, Loading } from "tdesign-react";
 
 import { ConversationActivityInline } from "./conversation-activity-inline";
 import { ConversationAttachments } from "./conversation-attachments";
-import { ConversationErrorNotice } from "./conversation-error-notice";
 import { ConversationMessageActions } from "./conversation-message-actions";
 import { ConversationToolCall } from "./conversation-tool-call";
 import type { ConversationTimelineMessage } from "./conversation-types";
@@ -26,6 +25,7 @@ type ConversationMessageProps = {
     canReplay: boolean;
     message: ConversationTimelineMessage;
     onApproval: (approvalId: string, toolCallId: string, decision: "approve" | "reject") => Promise<void>;
+    onDelete: () => void;
     onOpenActivity: (content: ActivityContent) => void;
     onReplay: () => void;
     onSendPrompt: (prompt: string) => void;
@@ -36,6 +36,7 @@ export function ConversationMessage({
     canReplay,
     message,
     onApproval,
+    onDelete,
     onOpenActivity,
     onReplay,
     onSendPrompt,
@@ -44,10 +45,12 @@ export function ConversationMessage({
     const assistant = message.role === "assistant";
     const user = message.role === "user";
     const copyText = assistant ? messageText(message) : "";
-    const displayContents =
-        assistant && message.status === "error" && message.contents.length === 0 && message.errorMessage
-            ? [{ data: message.errorMessage, type: "text" as const }]
-            : message.contents;
+    const displayContents = message.contents;
+    const streaming = message.status === "pending" || message.status === "streaming";
+    const hasResponseText = message.contents.some(
+        (content) => (content.type === "markdown" || content.type === "text") && content.data.trim().length > 0,
+    );
+    const activeToolIndex = streaming && !hasResponseText ? lastStartedToolIndex(message.contents) : -1;
     const handleActions: TdChatMessageActionHandlers = {
         searchItem: (data) => {
             if (data.content.url) {
@@ -98,6 +101,21 @@ export function ConversationMessage({
                 {assistant
                     ? message.contents.map((content, index) => {
                           if (content.type === "toolcall") {
+                              if (index === activeToolIndex) {
+                                  return (
+                                      <div
+                                          className={styles.toolLoading}
+                                          key={`${message.id}-tool-${index}`}
+                                          slot={`toolcall-${index}`}
+                                      >
+                                          <Loading
+                                              size="small"
+                                              text={`正在调用工具：${toolLabel(content.data.toolCallName)}...`}
+                                          />
+                                      </div>
+                                  );
+                              }
+
                               return (
                                   <div key={`${message.id}-tool-${index}`} slot={`toolcall-${index}`}>
                                       <ConversationToolCall content={content} onApproval={onApproval} />
@@ -121,7 +139,12 @@ export function ConversationMessage({
                     : null}
                 {assistant && copyText && (message.status === "complete" || message.status === "stop") ? (
                     <div slot="actionbar">
-                        <ConversationMessageActions canReplay={canReplay} onReplay={onReplay} text={copyText} />
+                        <ConversationMessageActions
+                            canReplay={canReplay}
+                            onDelete={onDelete}
+                            onReplay={onReplay}
+                            text={copyText}
+                        />
                     </div>
                 ) : null}
             </ChatMessage>
@@ -130,9 +153,40 @@ export function ConversationMessage({
                     <ConversationAttachments assetIds={message.assetIds} />
                 </div>
             ) : null}
-            {message.status === "error" && message.errorMessage && message.contents.length > 0 ? (
-                <ConversationErrorNotice>{message.errorMessage}</ConversationErrorNotice>
+            {message.status === "error" && message.errorMessage ? (
+                <Alert className={styles.messageAlert} message={message.errorMessage} theme="error" />
             ) : null}
         </div>
     );
+}
+
+const TOOL_LABELS: Record<string, string> = {
+    generate_media: "生成内容",
+    web_fetch: "读取网页",
+    web_search: "联网搜索",
+};
+
+function toolLabel(name: string | undefined): string {
+    if (!name) {
+        return "工具";
+    }
+
+    return TOOL_LABELS[name] ?? name;
+}
+
+function lastStartedToolIndex(contents: ConversationTimelineMessage["contents"]): number {
+    for (let index = contents.length - 1; index >= 0; index -= 1) {
+        const content = contents[index];
+
+        if (content.type !== "toolcall") {
+            continue;
+        }
+        const ext = content.ext as { state?: string } | undefined;
+
+        if (ext?.state === "started" || ext?.state === "approved") {
+            return index;
+        }
+    }
+
+    return -1;
 }

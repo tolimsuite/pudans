@@ -59,6 +59,17 @@ public class AgentSessions {
 
     private Clock clock = Clock.systemUTC();
 
+    // 只允许删除归属会话内的消息，未命中时返回 404。
+    public Mono<Void> deleteMessage(RequestIdentity identity, UUID sessionId, UUID messageId) {
+        return require(identity, sessionId)
+                .flatMap(session -> records.deleteMessage(messageId, sessionId))
+                .flatMap(deleted -> deleted
+                        ? Mono.empty()
+                        : Mono.error(new ApiException(
+                                HttpStatus.NOT_FOUND, "agent-message-not-found", "消息不存在。")))
+                .then();
+    }
+
     // 列出当前用户在工作区内的会话。
     public Mono<AgentSessionPage> list(RequestIdentity identity, int limit) {
         var pageSize = normalizeLimit(limit);

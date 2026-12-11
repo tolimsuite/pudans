@@ -6,6 +6,7 @@ import type { ActivityContent } from "@tdesign-react/chat";
 import { ShareIcon } from "tdesign-icons-react";
 import { Button, MessagePlugin } from "tdesign-react";
 
+import { confirmGlobalDialog } from "@/components/ui/global-dialog";
 import { consoleErrorMessage } from "@/modules/_workspace/_console/composables/_errors";
 import { useConsoleSession } from "@/modules/_workspace/_console/composables/_session";
 
@@ -25,6 +26,8 @@ type ConversationShellProps = {
 export function ConversationShell({ controller }: ConversationShellProps) {
     const sessionQuery = useConsoleSession();
     const shareConversation = useConversationShare();
+    // 运行记录保留工作态，从历史入口恢复旧会话时仍显示工作工具栏。
+    const composerVariant = controller.composerVariant;
     const viewerName = sessionQuery.data?.username || sessionQuery.data?.displayName || "当前用户";
     const [selectedActivity, setSelectedActivity] = useState<{
         content: ActivityContent;
@@ -62,18 +65,37 @@ export function ConversationShell({ controller }: ConversationShellProps) {
         });
     };
 
+    const requestDeleteMessage = (messageId: string) => {
+        confirmGlobalDialog({
+            confirmText: "删除",
+            content: "删除后该消息会从会话记录中移除，操作不可恢复。",
+            danger: true,
+            onConfirm: () => {
+                void controller.deleteMessage(messageId).catch((error: unknown) => {
+                    MessagePlugin.error(
+                        consoleErrorMessage(error, error instanceof Error ? error.message : "删除消息失败。"),
+                    );
+                });
+            },
+            title: "删除消息",
+        });
+    };
+
     const submitComposer = async (request: AiChatComposerRequest) => {
         try {
-            if (request.capsule) {
+            if (request.capsule && request.capsule.kind !== "skill") {
                 await controller.startGeneration(request);
                 return;
             }
 
             await controller.send({
+                answerMode: request.answerMode ?? composerVariant,
                 files: request.files,
                 modelId: request.modelId,
                 prompt: request.prompt,
                 reasoning: request.reasoning,
+                skillId: request.skillId,
+                toolIds: request.toolIds,
             });
         } catch (error) {
             MessagePlugin.error(
@@ -126,6 +148,7 @@ export function ConversationShell({ controller }: ConversationShellProps) {
                         isLoading={controller.isLoadingMessages}
                         messages={controller.messages}
                         onApproval={decideApproval}
+                        onDeleteMessage={requestDeleteMessage}
                         onLoadOlder={controller.loadOlder}
                         onOpenActivity={(content) => {
                             setDismissedActivity(null);
@@ -163,7 +186,7 @@ export function ConversationShell({ controller }: ConversationShellProps) {
                                 onStop={controller.stop}
                                 running={controller.running}
                                 submittingLabel={controller.submissionLabel}
-                                variant="chat"
+                                variant={composerVariant}
                             />
                             <p className={styles.disclaimer}>内容由 AI 生成，请仔细甄别</p>
                         </div>
