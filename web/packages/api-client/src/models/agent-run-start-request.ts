@@ -22,6 +22,7 @@ export interface AgentRunStartRequest {
     'modelId'?: string;
     'reasoning'?: string;
     'sessionId'?: string;
+    'skillId'?: string;
     'temperature'?: number;
     'toolIds'?: Array<string>;
 }

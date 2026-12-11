@@ -5,6 +5,7 @@ import cn.tolim.pudans.contract.agent.AgentProject;
 import cn.tolim.pudans.contract.agent.AgentRun;
 import cn.tolim.pudans.contract.agent.dto.AgentApprovalDecisionRequest;
 import cn.tolim.pudans.contract.agent.dto.AgentRunStartRequest;
+import cn.tolim.pudans.contract.creation.Asset;
 import cn.tolim.pudans.core.creation.archive.Assets;
 import cn.tolim.pudans.infra.contract.utils.JsonUtils;
 import cn.tolim.pudans.infra.exception.ApiException;
@@ -24,6 +25,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -54,6 +56,10 @@ public class AgentRuns {
 
     private final Assets assets;
 
+    private final AgentAttachments attachments;
+
+    private final AgentCapabilities capabilities;
+
     private final AgentProjects projects;
 
     private final ObjectProvider<AgentRuntime> runtimes;
@@ -81,65 +87,130 @@ public class AgentRuns {
         if (runtime == null) {
             return Mono.error(runtimeMissing());
         }
-        return sessions.require(identity, request.sessionId()).flatMap(session -> {
-            var now = now();
-            var requestedAssetIds = request.assetIds() == null
-                    ? List.<UUID>of()
-                    : request.assetIds().stream().filter(Objects::nonNull).distinct().toList();
-            return Flux.fromIterable(requestedAssetIds)
-                    .concatMap(assetId -> assets.require(identity, assetId).map(asset -> asset.id()))
-                    .collectList()
-                    .flatMap(assetIds -> {
-                        var message = AgentMessageEntity.userMessage(
-                                session.getId(),
-                                null,
-                                Map.of("type", "text", "text", request.content().trim()),
-                                assetIds,
-                                now);
-                        return records
-                                .insertMessage(message)
-                                .flatMap(saved -> {
-                                    var run = AgentRunEntity.queued(
-                                            session.getId(),
-                                            saved.getId(),
-                                            modelId(request, session),
-                                            request.answerMode(),
-                                            request.reasoning(),
-                                            request.toolIds(),
-                                            now);
-                                    saved.setRunId(run.getId());
-                                    return records
-                                            .updateMessageRun(saved.getId(), run.getId())
-                                            .then(records.insertRun(run));
-                                })
-                                .flatMap(run -> sessions
-                                        .touch(identity, session.getId(), now.toInstant())
-                                        .then(events.publish(
-                                                run.getId(),
-                                                run.getSessionId(),
-                                                AgentRunEvents.RUN_QUEUED,
-                                                Map.of("status", QUEUED)))
-                                        .thenReturn(run));
-                    })
-                    .flatMap(run -> projectContext(identity, session.getProjectId())
-                            .flatMap(context -> runtime
-                                    .start(new AgentRunContext(
-                                            run.getId(),
-                                            run.getSessionId(),
-                                            identity.ownerId(),
-                                            identity.workspaceId(),
-                                            run.getModelId(),
-                                            run.getAnswerMode(),
-                                            run.getReasoning(),
-                                            request.toolIds() == null ? List.of() : request.toolIds(),
-                                            roles(roles),
-                                            request.content().trim(),
-                                            request.temperature(),
-                                            request.maxOutputTokens(),
-                                            context))
-                                    .onErrorResume(error -> markFailed(run, error))
-                                    .thenReturn(run.toContract())));
-        });
+        return resolveSkill(request.skillId())
+                .flatMap(skill -> sessions.require(identity, request.sessionId()).flatMap(session -> {
+                    var now = now();
+                    var requestedAssetIds = request.assetIds() == null
+                            ? List.<UUID>of()
+                            : request.assetIds().stream().filter(Objects::nonNull).distinct().toList();
+                    return Flux.fromIterable(requestedAssetIds)
+                            .concatMap(assetId -> assets.require(identity, assetId))
+                            .collectList()
+                            .flatMap(resolved -> attachments
+                                    .read(resolved)
+                                    .flatMap(agentAttachments -> startRun(
+                                            identity,
+                                            roles,
+                                            request,
+                                            runtime,
+                                            session,
+                                            resolved,
+                                            agentAttachments,
+                                            skill.orElse(null),
+                                            now)));
+                }));
+    }
+
+    // 未知技能直接拒绝，避免运行进入模型后才失败。
+    private Mono<Optional<AgentSkill>> resolveSkill(String skillId) {
+        if (!StringUtils.hasText(skillId)) {
+            return Mono.just(Optional.empty());
+        }
+        var found = capabilities.find(skillId);
+        return found.isPresent()
+                ? Mono.just(found)
+                : Mono.error(new ApiException(
+                        HttpStatus.BAD_REQUEST, "agent-skill-unknown", "技能不存在或已停用。"));
+    }
+
+    // 附件提取完成后写入用户消息与排队运行，再交给运行时执行。
+    private Mono<AgentRun> startRun(
+            RequestIdentity identity,
+            Collection<String> roles,
+            AgentRunStartRequest request,
+            AgentRuntime runtime,
+            AgentSessionEntity session,
+            List<Asset> resolved,
+            List<AgentAttachment> agentAttachments,
+            AgentSkill skill,
+            OffsetDateTime now) {
+        var assetIds = resolved.stream().map(Asset::id).toList();
+        var toolIds = "work".equalsIgnoreCase(request.answerMode())
+                ? (request.toolIds() == null ? List.<String>of() : request.toolIds())
+                : List.<String>of();
+        var message = AgentMessageEntity.userMessage(
+                session.getId(),
+                null,
+                userContent(request.content().trim(), agentAttachments),
+                assetIds,
+                now);
+        return records
+                .insertMessage(message)
+                .flatMap(saved -> {
+                    var run = AgentRunEntity.queued(
+                            session.getId(),
+                            saved.getId(),
+                            modelId(request, session),
+                            request.answerMode(),
+                            request.reasoning(),
+                            toolIds,
+                            now);
+                    saved.setRunId(run.getId());
+                    return records
+                            .updateMessageRun(saved.getId(), run.getId())
+                            .then(records.insertRun(run));
+                })
+                .flatMap(run -> sessions
+                        .touch(identity, session.getId(), now.toInstant())
+                        .then(events.publish(
+                                run.getId(),
+                                run.getSessionId(),
+                                AgentRunEvents.RUN_QUEUED,
+                                Map.of("status", QUEUED)))
+                        .thenReturn(run))
+                .flatMap(run -> projectContext(identity, session.getProjectId())
+                        .flatMap(context -> runtime
+                                .start(new AgentRunContext(
+                                        run.getId(),
+                                        run.getSessionId(),
+                                        identity.ownerId(),
+                                        identity.workspaceId(),
+                                        run.getModelId(),
+                                        run.getAnswerMode(),
+                                        run.getReasoning(),
+                                        toolIds,
+                                        roles(roles),
+                                        request.content().trim(),
+                                        request.temperature(),
+                                        request.maxOutputTokens(),
+                                        context,
+                                        agentAttachments,
+                                        skill))
+                                .onErrorResume(error -> markFailed(run, error))
+                                .thenReturn(run.toContract())));
+    }
+
+    // 附件文本随用户消息保存，后续轮次仍可作为上下文回放。
+    private static Map<String, Object> userContent(String text, List<AgentAttachment> attachments) {
+        var content = new LinkedHashMap<String, Object>();
+        content.put("type", "text");
+        content.put("text", text);
+        var stored = attachments.stream()
+                .filter(attachment -> StringUtils.hasText(attachment.text()))
+                .map(AgentRuns::attachmentContent)
+                .toList();
+        if (!stored.isEmpty()) {
+            content.put("attachments", stored);
+        }
+        return content;
+    }
+
+    private static Map<String, Object> attachmentContent(AgentAttachment attachment) {
+        var value = new LinkedHashMap<String, Object>();
+        value.put("name", attachment.name());
+        value.put("kind", attachment.kind());
+        value.put("text", attachment.text());
+        return value;
     }
 
     // 按归属读取运行状态。
@@ -287,7 +358,9 @@ public class AgentRuns {
                 null,
                 null,
                 null,
-                "");
+                "",
+                List.of(),
+                null);
     }
 
     // 会话绑定项目时，把项目名称、描述与资料清单注入运行上下文。

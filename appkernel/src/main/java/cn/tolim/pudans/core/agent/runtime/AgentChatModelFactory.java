@@ -27,6 +27,14 @@ public class AgentChatModelFactory {
 
     private static final String FEATURE_DETAILS = "features";
 
+    private static final String MODALITIES = "modalities";
+
+    private static final String INPUT_MODALITIES = "input";
+
+    private static final String VISION_FEATURE = "vision";
+
+    private static final String IMAGE_MODALITY = "image";
+
     private static final ChatCompletionsProfile STANDARD_CHAT = new StandardChatCompletionsProfile();
 
     private final AiProtocols protocols;
@@ -154,6 +162,33 @@ public class AgentChatModelFactory {
         }
         var features = values.get(FEATURE_DETAILS);
         return features instanceof List<?> list && list.contains(feature);
+    }
+
+    // 未声明多模态能力时按可尝试处理，只有显式声明仅文本输入时才跳过图片。
+    static boolean allowsImages(AiModel model) {
+        if (supports(model, VISION_FEATURE)) {
+            return true;
+        }
+        var details = model.capabilities() == null ? null : model.capabilities().get("chat");
+        if (!(details instanceof Map<?, ?> values)) {
+            return true;
+        }
+        var inputs = inputModalities(values);
+        if (inputs.contains(IMAGE_MODALITY)) {
+            return true;
+        }
+        var features = values.get(FEATURE_DETAILS);
+        if (features instanceof List<?> list && !list.isEmpty()) {
+            return false;
+        }
+        return inputs.isEmpty();
+    }
+
+    private static List<?> inputModalities(Map<?, ?> details) {
+        return details.get(MODALITIES) instanceof Map<?, ?> modalities
+                        && modalities.get(INPUT_MODALITIES) instanceof List<?> input
+                ? input
+                : List.of();
     }
 
     private static int timeoutMs(cn.tolim.pudans.contract.ai.AiChannel channel) {

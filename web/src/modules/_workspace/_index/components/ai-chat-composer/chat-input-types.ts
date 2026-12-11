@@ -4,9 +4,10 @@ export type AiChatComposerCapsule = {
     id: string;
     kind: AiChatComposerFeatureKind;
     label: string;
+    skillId?: string;
 };
 
-export type AiChatComposerFeatureKind = "document" | "image" | "podcast" | "video";
+export type AiChatComposerFeatureKind = "document" | "image" | "podcast" | "skill" | "video";
 
 export type AiChatComposerFeatureParams = {
     audio?: boolean;
@@ -22,9 +23,10 @@ export type AiChatComposerFeatureParams = {
     voice?: string;
 };
 
-export type AiChatComposerPanel = "add" | "project" | "skills" | null;
+export type AiChatComposerPanel = "add" | "plugins" | "project" | null;
 
 export type AiChatComposerRequest = {
+    answerMode?: "chat" | "work";
     capsule: AiChatComposerCapsule | null;
     files: File[];
     modelId?: string;
@@ -32,16 +34,21 @@ export type AiChatComposerRequest = {
     projectId?: string;
     prompt: string;
     reasoning?: string;
+    skillId?: string;
     skills: AiChatComposerCapsule[];
+    toolIds?: string[];
 };
 
 export type AiChatComposerVariant = "chat" | "work";
 
 export type AiChatComposerSkill = {
+    capability?: string;
     description?: string;
+    group?: "shortcut" | "skill";
     id: string;
     kind: AiChatComposerFeatureKind;
     label: string;
+    skillId?: string;
 };
 
 export type AiChatComposerTool = "audio" | "chat" | "image" | "project" | "video";
@@ -50,6 +57,7 @@ export const AI_CHAT_FEATURE_PLACEHOLDERS: Record<AiChatComposerFeatureKind, str
     document: "描述你需要的文档，例如：产品需求文档",
     image: "描述你想要的图片",
     podcast: "输入播客主题或上传文稿",
+    skill: "描述你的需求，选中的技能会按你的要求输出",
     video: "描述你想要的视频",
 };
 

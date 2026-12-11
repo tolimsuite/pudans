@@ -6,14 +6,17 @@ import {
     Boxes,
     ChevronRight,
     FolderOpen,
+    Globe,
     Image,
+    Lightbulb,
     MessageCircle,
     Mic,
+    Plug,
     Plus,
     Square,
     SquarePlay,
 } from "lucide-react";
-import { Button } from "tdesign-react";
+import { Button, Popup } from "tdesign-react";
 
 import styles from "../../styles/ai-chat-composer.module.css";
 import {
@@ -22,6 +25,7 @@ import {
     hasFeatureParams,
 } from "./chat-input-feature-params";
 import { ChatInputModelMenu, type ChatInputModelMenuProps } from "./chat-input-model-menu";
+import { ChatInputToolbarToggle } from "./chat-input-toolbar-toggle";
 import type {
     AiChatComposerCapsule,
     AiChatComposerFeatureParams,
@@ -46,10 +50,10 @@ const TOOL_OPTIONS: ReadonlyArray<{
 const WORK_ACTIONS: ReadonlyArray<{
     icon: React.ReactNode;
     label: string;
-    value: "project" | "skills";
+    value: "plugins" | "project";
 }> = [
     { icon: <FolderOpen size={17} strokeWidth={1.8} />, label: "项目", value: "project" },
-    { icon: <Boxes size={17} strokeWidth={1.8} />, label: "技能", value: "skills" },
+    { icon: <Plug size={17} strokeWidth={1.8} />, label: "插件", value: "plugins" },
 ];
 
 type ChatInputToolbarProps = {
@@ -63,16 +67,25 @@ type ChatInputToolbarProps = {
     hasValue: boolean;
     onFeatureParamsChange: (next: AiChatComposerFeatureParams) => void;
     onSend: () => void;
+    onSkillPanelOpenChange: (open: boolean) => void;
     onStop: () => void;
     onToggleAddPanel: () => void;
-    onToggleSkillsPanel: () => void;
+    onTogglePluginsPanel: () => void;
+    onToggleThinking: () => void;
+    onToggleWebSearch: () => void;
     onToolChange: (tool: AiChatComposerTool) => void;
     onVoice: () => void;
     panel: AiChatComposerPanel;
     running: boolean;
+    skillPanel: React.ReactNode;
+    skillPanelOpen: boolean;
     stopping: boolean;
+    thinkingAvailable: boolean;
+    thinkingEnabled: boolean;
     variant: AiChatComposerVariant;
     voiceListening: boolean;
+    webSearchAvailable: boolean;
+    webSearchEnabled: boolean;
 };
 
 export function ChatInputToolbar({
@@ -86,16 +99,25 @@ export function ChatInputToolbar({
     hasValue,
     onFeatureParamsChange,
     onSend,
+    onSkillPanelOpenChange,
     onStop,
     onToggleAddPanel,
-    onToggleSkillsPanel,
+    onTogglePluginsPanel,
+    onToggleThinking,
+    onToggleWebSearch,
     onToolChange,
     onVoice,
     panel,
     running,
+    skillPanel,
+    skillPanelOpen,
     stopping,
+    thinkingAvailable,
+    thinkingEnabled,
     variant,
     voiceListening,
+    webSearchAvailable,
+    webSearchEnabled,
 }: ChatInputToolbarProps) {
     const showFeatureParams = capsule !== null && hasFeatureParams(capsule.kind);
     const actionLabel = running ? "停止生成" : hasValue ? "发送消息" : voiceListening ? "停止语音输入" : "语音输入";
@@ -110,6 +132,7 @@ export function ChatInputToolbar({
                 aria-expanded={panel === "add"}
                 aria-label="添加文件"
                 className={`${styles.addButton} ${panel === "add" ? styles.addButtonActive : ""}`}
+                data-ai-chat-add-trigger="true"
                 onClick={onToggleAddPanel}
                 type="button"
                 variant="text"
@@ -122,17 +145,17 @@ export function ChatInputToolbar({
             {variant === "work" ? (
                 <div className={styles.workToolbarMain}>
                     {WORK_ACTIONS.map((action) => {
-                        const skillsOpen = action.value === "skills" && panel === "skills";
+                        const actionOpen = action.value === "plugins" && panel === "plugins";
 
                         return (
                             <Button
-                                aria-expanded={action.value === "skills" ? panel === "skills" : undefined}
-                                className={`${styles.workToolButton} ${skillsOpen ? styles.workToolButtonOpen : ""}`}
+                                aria-expanded={action.value === "plugins" ? panel === "plugins" : undefined}
+                                className={`${styles.workToolButton} ${actionOpen ? styles.workToolButtonOpen : ""}`}
                                 data-ai-chat-project-trigger={action.value === "project" ? "true" : undefined}
                                 key={action.value}
                                 onClick={() => {
-                                    if (action.value === "skills") {
-                                        onToggleSkillsPanel();
+                                    if (action.value === "plugins") {
+                                        onTogglePluginsPanel();
                                         return;
                                     }
 
@@ -171,6 +194,62 @@ export function ChatInputToolbar({
             )}
 
             <div className={styles.toolbarEnd}>
+                {variant === "work" ? (
+                    <>
+                        <Popup
+                            attach="body"
+                            content={skillPanel}
+                            destroyOnClose
+                            onVisibleChange={onSkillPanelOpenChange}
+                            overlayInnerStyle={{ padding: 0, width: "min(560px, calc(100vw - 32px))" }}
+                            placement="top-right"
+                            trigger="click"
+                            visible={skillPanelOpen}
+                        >
+                            <Button
+                                aria-expanded={skillPanelOpen}
+                                aria-label="选择技能"
+                                className={`${styles.workToolButton} ${skillPanelOpen ? styles.workToolButtonOpen : ""}`}
+                                title="选择技能"
+                                type="button"
+                                variant="text"
+                            >
+                                <Boxes size={16} strokeWidth={1.8} />
+                                技能
+                            </Button>
+                        </Popup>
+                        <ChatInputToolbarToggle
+                            active={webSearchEnabled}
+                            ariaLabel={webSearchEnabled ? "关闭联网搜索" : "开启联网搜索"}
+                            disabled={!webSearchAvailable}
+                            icon={<Globe size={16} strokeWidth={1.8} />}
+                            label="联网"
+                            onClick={onToggleWebSearch}
+                            title={
+                                webSearchAvailable
+                                    ? webSearchEnabled
+                                        ? "联网搜索已开启"
+                                        : "开启联网搜索"
+                                    : "联网搜索服务未配置"
+                            }
+                        />
+                        <ChatInputToolbarToggle
+                            active={thinkingEnabled}
+                            ariaLabel={thinkingEnabled ? "关闭深度思考" : "开启深度思考"}
+                            disabled={!thinkingAvailable}
+                            icon={<Lightbulb size={16} strokeWidth={1.8} />}
+                            label="深度思考"
+                            onClick={onToggleThinking}
+                            title={
+                                thinkingAvailable
+                                    ? thinkingEnabled
+                                        ? "深度思考已开启"
+                                        : "开启深度思考"
+                                    : "当前模型不支持深度思考"
+                            }
+                        />
+                    </>
+                ) : null}
                 {showFeatureParams && capsule ? (
                     <ChatInputFeatureParams
                         catalog={featureCatalog}
