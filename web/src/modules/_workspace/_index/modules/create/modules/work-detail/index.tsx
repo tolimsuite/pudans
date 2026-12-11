@@ -22,7 +22,7 @@ import {
 import { Loading, Tag } from "tdesign-react";
 
 import { confirmGlobalDialog } from "@/components/ui";
-import { shareLink } from "@/composables/share";
+import { localShareWarning, shareCountWarning, shareLink, shareSuccessMessage } from "@/composables/share";
 import { useCopyToClipboard } from "@/hooks/ui/use-copy-to-clipboard";
 import { useMessagePrompt } from "@/hooks/ui/use-message-prompt";
 import { consoleErrorMessage } from "@/modules/_workspace/_console/composables/_errors";
@@ -251,6 +251,7 @@ export function WorkDetailView({ name }: WorkDetailViewProps) {
     const aiGenerated = work ? hasAiGenerationEvidence(work.metadata) : false;
     const description = work?.description?.trim() || "暂无作品简介。";
     const downloadUrl = playQuery.data?.downloadUrl;
+    const publiclyPublishedWork = work?.status === "published" && work?.visibility === "public";
 
     const copyPrompt = async () => {
         if (!promptText) {
@@ -274,25 +275,24 @@ export function WorkDetailView({ name }: WorkDetailViewProps) {
         setSharing(true);
 
         try {
-            const shareUrl = window.location.href;
-            const outcome = await shareLink({ copy, title, url: shareUrl });
+            const { outcome, url } = await shareLink({ copy, path: indexWorkHref(name), title });
 
             if (outcome === "cancelled") {
+                return;
+            }
+            if (outcome === "local-only") {
+                prompt.warning(localShareWarning(url));
                 return;
             }
             if (outcome === "failed") {
                 prompt.error("复制分享链接失败，请手动复制浏览器地址。");
                 return;
             }
-            const sharedNatively = outcome === "shared";
-
             try {
                 await shareMutation.mutateAsync();
-                prompt.success(sharedNatively ? "分享成功。" : "分享链接已复制。");
+                prompt.success(shareSuccessMessage(outcome, publiclyPublishedWork ? "member" : "restricted"));
             } catch (error) {
-                prompt.warning(
-                    `${sharedNatively ? "分享成功" : "链接已复制"}，但分享次数记录失败：${consoleErrorMessage(error)}`,
-                );
+                prompt.warning(shareCountWarning(outcome, consoleErrorMessage(error)));
             }
         } finally {
             setSharing(false);

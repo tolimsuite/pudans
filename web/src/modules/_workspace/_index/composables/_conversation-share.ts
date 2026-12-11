@@ -2,7 +2,7 @@
 
 import { useCallback } from "react";
 
-import { shareLink } from "@/composables/share";
+import { localShareWarning, shareLink } from "@/composables/share";
 import { useCopyToClipboard } from "@/hooks/ui/use-copy-to-clipboard";
 import { useMessagePrompt } from "@/hooks/ui/use-message-prompt";
 import { consoleErrorMessage } from "@/modules/_workspace/_console/composables/_errors";
@@ -17,10 +17,13 @@ export function useConversationShare() {
         async (sessionId: string, title: string): Promise<boolean> => {
             try {
                 const path = await shareConversationSession(sessionId);
-                const url = new URL(path, window.location.origin).toString();
-                const outcome = await shareLink({ copy, title, url });
+                const { outcome, url } = await shareLink({ copy, path, title });
 
                 if (outcome === "cancelled") {
+                    return false;
+                }
+                if (outcome === "local-only") {
+                    prompt.warning(localShareWarning(url));
                     return false;
                 }
                 if (outcome === "failed") {

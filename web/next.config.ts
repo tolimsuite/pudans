@@ -16,6 +16,7 @@ const nextConfig: NextConfig = {
     transpilePackages: ["@pudans-dev/api-client"],
     async rewrites() {
         return [
+            { source: "/actuator/globalinfo", destination: `${apiOrigin}/actuator/globalinfo` },
             { source: "/apis/:path*", destination: `${apiOrigin}/apis/:path*` },
             { source: "/login", destination: `${apiOrigin}/login` },
             { source: "/login/:path*", destination: `${apiOrigin}/login/:path*` },
