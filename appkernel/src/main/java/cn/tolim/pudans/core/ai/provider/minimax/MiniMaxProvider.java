@@ -74,7 +74,6 @@ public class MiniMaxProvider implements AiProvider {
             AiProviderCapabilityCode.REASONING,
             AiProviderCapabilityCode.TOOLS,
             AiProviderCapabilityCode.VISION,
-            AiProviderCapabilityCode.WEB_SEARCH,
             AiProviderCapabilityCode.FILES,
             AiProviderCapabilityCode.IMAGE,
             AiProviderCapabilityCode.VIDEO);

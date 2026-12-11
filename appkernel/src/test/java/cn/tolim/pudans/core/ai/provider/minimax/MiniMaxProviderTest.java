@@ -72,7 +72,6 @@ class MiniMaxProviderTest {
                         "reasoning:available",
                         "tools:available",
                         "vision:available",
-                        "web-search:available",
                         "files:available",
                         "image:available",
                         "video:available");

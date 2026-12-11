@@ -145,6 +145,13 @@ npm run dev
 | `PUDANS_REDIS_DATABASE` | `0` | Redis 数据库 |
 | `PUDANS_WORK_DIR` | `~/.pudans` | 日志与运行时工作目录 |
 | `PUDANS_WEBHOOK_KEYSTORE_PASSWORD` | 必填 | 保护工作目录中 Webhook 密钥库的密码 |
+| `PUDANS_WEB_SEARCH_ENABLED` | `false` | 启用平台联网搜索工具 |
+| `PUDANS_WEB_SEARCH_BASE_URL` | 空 | SearXNG 服务地址；需在 `search.formats` 中启用 `json` |
+| `PUDANS_WEB_SEARCH_TIMEOUT` | `10s` | 单次搜索超时 |
+| `PUDANS_WEB_FETCH_CONNECT_TIMEOUT` | `5s` | 网页抓取连接超时 |
+| `PUDANS_WEB_FETCH_RESPONSE_TIMEOUT` | `10s` | 网页抓取响应超时 |
+| `PUDANS_WEB_FETCH_MAX_BYTES` | `2MB` | 网页抓取最大响应体积 |
+| `PUDANS_WEB_FETCH_USER_AGENT` | `Pudans-WebFetch/1.0` | 网页抓取 User-Agent |
 | `PUDANS_API_ORIGIN` | `http://localhost:8090` | Next.js rewrites 与服务端接口调用使用的后端地址 |
 | `FEISHU_ENABLED` | `false` | 是否启用飞书登录与资料同步 |
 | `FEISHU_APP_ID` / `FEISHU_APP_SECRET` | 空 | 飞书 OAuth 凭据 |
@@ -153,6 +160,8 @@ npm run dev
 | `WEBAUTHN_ORIGINS` | `http://localhost:8090` | 允许的 WebAuthn 来源 |
 
 </details>
+
+联网搜索与网页抓取是平台级工具，所有对话模型共用。联网搜索使用独立的 SearXNG 服务，通过 `PUDANS_WEB_SEARCH_BASE_URL` 配置；网页抓取由后端直接提供，不依赖任何 AI 渠道。
 
 使用 `--spring.profiles.active=dev` 可启用本地开发配置（`application-dev.yaml`），其中会开启 Basic Auth 与调试日志。
 

@@ -1,14 +1,12 @@
 package cn.tolim.pudans.core.agent.tool;
 
-import cn.tolim.pudans.contract.ai.dto.AiFetchRequest;
-import cn.tolim.pudans.contract.ai.dto.AiSearchRequest;
-import cn.tolim.pudans.contract.ai.dto.AiSearchResult;
-import cn.tolim.pudans.core.ai.gateway.AiChannels;
-import cn.tolim.pudans.core.ai.provider.deepseek.DeepSeekGateway;
 import cn.tolim.pudans.infra.exception.ApiException;
 import dev.langchain4j.agent.tool.ToolSpecification;
 import dev.langchain4j.model.chat.request.json.JsonIntegerSchema;
 import dev.langchain4j.model.chat.request.json.JsonObjectSchema;
+import dev.langchain4j.web.search.WebSearchOrganicResult;
+import dev.langchain4j.web.search.WebSearchRequest;
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -27,8 +25,6 @@ public class WebTools {
 
     public static final String FETCH = "web_fetch";
 
-    private static final String PROVIDER = "deepseek";
-
     private static final int DEFAULT_SEARCH_COUNT = 5;
 
     private static final int MAX_SEARCH_COUNT = 10;
@@ -39,16 +35,16 @@ public class WebTools {
 
     private static final int MAX_FETCH_CHARS = 20_000;
 
-    private final AiChannels channels;
+    private final WebSearchGateway searchGateway;
 
-    private final DeepSeekGateway gateway;
+    private final WebFetcher webFetcher;
 
     // 向聊天模型声明真实的联网搜索参数。
     public ToolSpecification searchSpecification() {
         return ToolSpecification.builder()
                 .name(SEARCH)
                 .description(
-                        "Search the live web through the configured DeepSeek search API. "
+                        "Search the live web through the platform search service. "
                                 + "Returns real result titles, URLs and summaries.")
                 .parameters(JsonObjectSchema.builder()
                         .addStringProperty("query", "Search query, up to 128 characters.")
@@ -67,7 +63,7 @@ public class WebTools {
         return ToolSpecification.builder()
                 .name(FETCH)
                 .description(
-                        "Fetch a public HTTP or HTTPS page through the configured DeepSeek fetch API. "
+                        "Fetch a public HTTP or HTTPS page through the platform web fetch service. "
                                 + "Returns the real page title and text content.")
                 .parameters(JsonObjectSchema.builder()
                         .addStringProperty("url", "Public HTTP or HTTPS page URL.")
@@ -76,7 +72,7 @@ public class WebTools {
                 .build();
     }
 
-    // 使用真实搜索渠道执行工具并把结果返回给模型。
+    // 使用平台搜索服务执行工具并把结果返回给模型。
     public Mono<Map<String, Object>> search(
             AgentToolContext toolContext, Map<String, Object> arguments) {
         return Mono.defer(() -> {
@@ -91,17 +87,16 @@ public class WebTools {
                 return Mono.error(invalid("搜索内容不能超过 128 个字符。"));
             }
             var count = integer(arguments, "count", DEFAULT_SEARCH_COUNT, 1, MAX_SEARCH_COUNT);
-            return Mono.just(count)
-                    .flatMap(value -> channels.resolveActiveProvider(PROVIDER)
-                            .flatMap(resolved -> gateway.search(
-                                    resolved.channel(),
-                                    resolved.credentials(),
-                                    new AiSearchRequest(query, value, query, "", false)))
-                            .map(response -> summary(query, response.results())));
+            var request = WebSearchRequest.builder()
+                    .searchTerms(query)
+                    .maxResults(count)
+                    .safeSearch(true)
+                    .build();
+            return searchGateway.search(request).map(response -> summary(query, response.results()));
         });
     }
 
-    // 使用真实抓取渠道执行工具并把正文返回给模型。
+    // 使用平台抓取服务读取网页并把正文返回给模型。
     public Mono<Map<String, Object>> fetch(
             AgentToolContext toolContext, Map<String, Object> arguments) {
         return Mono.defer(() -> {
@@ -112,43 +107,38 @@ public class WebTools {
             if (!StringUtils.hasText(url)) {
                 return Mono.error(invalid("网页地址不能为空。"));
             }
-            return channels.resolveActiveProvider(PROVIDER)
-                    .flatMap(resolved -> gateway.fetch(
-                            resolved.channel(), resolved.credentials(), new AiFetchRequest(url)))
-                    .map(response -> {
-                        var result = new LinkedHashMap<String, Object>();
-                        result.put("url", url);
-                        result.put("title", text(response.title()));
-                        result.put("content", bounded(response.content(), MAX_FETCH_CHARS));
-                        return Map.copyOf(result);
-                    });
+            return webFetcher.fetch(url).map(page -> {
+                var result = new LinkedHashMap<String, Object>();
+                result.put("url", url);
+                result.put("title", text(page.title()));
+                result.put("content", bounded(page.content(), MAX_FETCH_CHARS));
+                return Map.copyOf(result);
+            });
         });
     }
 
     private static Map<String, Object> summary(
-            String query, List<AiSearchResult> values) {
+            String query, List<WebSearchOrganicResult> values) {
         var results = new ArrayList<Map<String, Object>>();
         for (var value : values) {
             var result = new LinkedHashMap<String, Object>();
             result.put("title", text(value.title()));
-            result.put("url", text(value.url()));
-            result.put("siteName", text(value.siteName()));
-            result.put(
-                    "summary",
-                    bounded(
-                            StringUtils.hasText(value.summary())
-                                    ? value.summary()
-                                    : value.snippet(),
-                            MAX_SUMMARY_CHARS));
-            if (value.date() != null) {
-                result.put("date", value.date().toString());
-            }
+            result.put("url", value.url() == null ? "" : value.url().toString());
+            result.put("siteName", siteName(value.url()));
+            var summary = StringUtils.hasText(value.snippet())
+                    ? value.snippet()
+                    : value.content();
+            result.put("summary", bounded(summary, MAX_SUMMARY_CHARS));
             results.add(Map.copyOf(result));
         }
         var payload = new LinkedHashMap<String, Object>();
         payload.put("query", query);
         payload.put("results", List.copyOf(results));
         return Map.copyOf(payload);
+    }
+
+    private static String siteName(URI url) {
+        return url == null || !StringUtils.hasText(url.getHost()) ? "" : url.getHost();
     }
 
     private static String text(String value) {

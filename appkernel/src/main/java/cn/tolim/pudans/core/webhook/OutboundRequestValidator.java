@@ -98,41 +98,46 @@ public class OutboundRequestValidator {
     }
 
     // 解析并校验 URL 结构，空值直接拒绝。
-    private static URI parse(String url) {
+    private static URI parse(String url, String subject) {
         if (!StringUtils.hasText(url)) {
-            throw new IllegalArgumentException("Webhook URL 不能为空。");
+            throw new IllegalArgumentException(subject + " 不能为空。");
         }
         try {
             return new URI(url.trim());
         } catch (Exception e) {
-            throw new IllegalArgumentException("Webhook URL 不是有效的 URI。", e);
+            throw new IllegalArgumentException(subject + " 不是有效的 URI。", e);
         }
     }
 
     // 校验目标仅使用 HTTP(S) 且解析到可路由地址。
     public void validate(String url) {
-        var uri = parse(url);
+        validate(url, "Webhook URL");
+    }
+
+    // 按调用方语义复用同一套出站地址校验。
+    public void validate(String url, String subject) {
+        var uri = parse(url, subject);
         var scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
         if (!"http".equals(scheme) && !"https".equals(scheme)) {
-            throw new IllegalArgumentException("Webhook URL 仅允许使用 HTTP 和 HTTPS。");
+            throw new IllegalArgumentException(subject + " 仅允许使用 HTTP 和 HTTPS。");
         }
         var host = uri.getHost();
         if (!StringUtils.hasText(host)) {
-            throw new IllegalArgumentException("Webhook URL 必须包含主机名。");
+            throw new IllegalArgumentException(subject + " 必须包含主机名。");
         }
         if (isForbiddenHost(host)) {
-            throw new IllegalArgumentException("不允许使用 Webhook 目标 [" + host + "]。");
+            throw new IllegalArgumentException("不允许使用 " + subject + " 目标 [" + host + "]。");
         }
         InetAddress[] addresses;
         try {
             addresses = InetAddress.getAllByName(host);
         } catch (UnknownHostException e) {
-            throw new IllegalArgumentException("无法解析 Webhook 主机 [" + host + "]。", e);
+            throw new IllegalArgumentException("无法解析 " + subject + " 主机 [" + host + "]。", e);
         }
         for (var address : addresses) {
             if (isBlocked(address)) {
                 throw new IllegalArgumentException(
-                        "Webhook 目标 [" + host + "] 解析到不可路由的地址。");
+                        subject + " 目标 [" + host + "] 解析到不可路由的地址。");
             }
         }
     }

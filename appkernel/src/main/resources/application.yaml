@@ -76,6 +76,15 @@ pudans:
     response-timeout: 20s
     reservation-ttl: 15m
     default-timeout-ms: 30000
+    web-search:
+      enabled: ${PUDANS_WEB_SEARCH_ENABLED:false}
+      base-url: ${PUDANS_WEB_SEARCH_BASE_URL:}
+      timeout: ${PUDANS_WEB_SEARCH_TIMEOUT:10s}
+    web-fetch:
+      connect-timeout: ${PUDANS_WEB_FETCH_CONNECT_TIMEOUT:5s}
+      response-timeout: ${PUDANS_WEB_FETCH_RESPONSE_TIMEOUT:10s}
+      max-bytes: ${PUDANS_WEB_FETCH_MAX_BYTES:2MB}
+      user-agent: ${PUDANS_WEB_FETCH_USER_AGENT:Pudans-WebFetch/1.0}
   sandbox:
     enabled: ${PUDANS_SANDBOX_ENABLED:${AGENTRUN_SANDBOX_ENABLED:false}}
     provider: ${PUDANS_SANDBOX_PROVIDER:${AGENTRUN_SANDBOX_PROVIDER:agentrun}}

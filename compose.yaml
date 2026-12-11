@@ -28,6 +28,16 @@ services:
       start_period: 5s
     restart: unless-stopped
 
+  searxng:
+    build:
+      context: ./deploy/searxng
+    image: pudans-searxng:2026.12.6
+    environment:
+      SEARXNG_BASE_URL: "http://searxng:8080/"
+      SEARXNG_SECRET: "${PUDANS_WEBHOOK_KEYSTORE_PASSWORD}-searxng"
+      SEARXNG_SETTINGS_PATH: /usr/local/searxng/pudans-settings.yml
+    restart: unless-stopped
+
   api:
     build:
       context: .
@@ -40,6 +50,13 @@ services:
       PUDANS_REDIS_PORT: "6379"
       PUDANS_WORK_DIR: /data/pudans
       PUDANS_WEBHOOK_KEYSTORE_PASSWORD: "${PUDANS_WEBHOOK_KEYSTORE_PASSWORD:?set PUDANS_WEBHOOK_KEYSTORE_PASSWORD, for example with openssl rand -hex 32}"
+      PUDANS_WEB_SEARCH_ENABLED: "${PUDANS_WEB_SEARCH_ENABLED:-true}"
+      PUDANS_WEB_SEARCH_BASE_URL: "${PUDANS_WEB_SEARCH_BASE_URL:-http://searxng:8080}"
+      PUDANS_WEB_SEARCH_TIMEOUT: "${PUDANS_WEB_SEARCH_TIMEOUT:-10s}"
+      PUDANS_WEB_FETCH_CONNECT_TIMEOUT: "${PUDANS_WEB_FETCH_CONNECT_TIMEOUT:-5s}"
+      PUDANS_WEB_FETCH_RESPONSE_TIMEOUT: "${PUDANS_WEB_FETCH_RESPONSE_TIMEOUT:-10s}"
+      PUDANS_WEB_FETCH_MAX_BYTES: "${PUDANS_WEB_FETCH_MAX_BYTES:-2MB}"
+      PUDANS_WEB_FETCH_USER_AGENT: "${PUDANS_WEB_FETCH_USER_AGENT:-Pudans-WebFetch/1.0}"
       WEBAUTHN_RP_ID: localhost
       WEBAUTHN_ORIGINS: "http://localhost:3000,http://localhost:8090"
     volumes:
@@ -49,6 +66,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      searxng:
+        condition: service_started
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8090/actuator/health"]
       interval: 10s
