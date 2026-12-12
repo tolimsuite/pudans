@@ -39,6 +39,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
 
 @Component
 @RequiredArgsConstructor
@@ -342,7 +343,8 @@ public class MiniMaxMediaGenerationGateway implements MediaGenerationGateway {
         return findInputAsset(assetId, identity)
                 .flatMap(asset -> storageTransfer
                         .readBytes(asset.storageFileId(), MAX_INPUT_BYTES)
-                        .map(bytes -> dataUrl(asset.contentType(), bytes)));
+                        .publishOn(Schedulers.boundedElastic())
+                        .map(bytes -> imageDataUrl(asset.contentType(), bytes)));
     }
 
     private Mono<cn.tolim.pudans.contract.creation.Asset> findInputAsset(
@@ -411,13 +413,26 @@ public class MiniMaxMediaGenerationGateway implements MediaGenerationGateway {
                                 "参考素材仅支持图片、视频或音频。")
                         .flatMap(MiniMaxMediaGenerationGateway::validateReferenceInputs);
             }
-            case EDIT, CONTINUE -> {
+            case EDIT -> {
+                if (ids.isEmpty()) {
+                    yield Mono.error(localFailure(
+                            "generation-reference-count-invalid",
+                            "视频编辑需要且仅需要一段输入视频，可附加图片或音频。"));
+                }
+                yield inputAssets(
+                                request,
+                                ids,
+                                Set.of(KIND_IMAGE, KIND_VIDEO, KIND_AUDIO),
+                                "视频编辑仅支持图片、视频或音频输入。")
+                        .flatMap(MiniMaxMediaGenerationGateway::validateEditInputs);
+            }
+            case CONTINUE -> {
                 if (ids.size() != 1) {
                     yield Mono.error(localFailure(
                             "generation-reference-count-invalid",
-                            "视频编辑与续写需要且仅需要一段输入视频。"));
+                            "视频续写需要且仅需要一段输入视频。"));
                 }
-                yield inputAssets(request, ids, Set.of(KIND_VIDEO), "视频编辑与续写只支持视频输入。");
+                yield inputAssets(request, ids, Set.of(KIND_VIDEO), "视频续写只支持视频输入。");
             }
             case MOTION -> {
                 if (ids.size() != 2) {
@@ -496,7 +511,8 @@ public class MiniMaxMediaGenerationGateway implements MediaGenerationGateway {
         }
         return storageTransfer
                 .readBytes(asset.storageFileId(), MAX_INPUT_BYTES)
-                .map(bytes -> new InputAsset(KIND_IMAGE, dataUrl(contentType, bytes)));
+                .publishOn(Schedulers.boundedElastic())
+                .map(bytes -> new InputAsset(KIND_IMAGE, imageDataUrl(contentType, bytes)));
     }
 
     // 视频与音频必须使用供应商可访问的短期直链，缺失时明确失败。
@@ -554,6 +570,15 @@ public class MiniMaxMediaGenerationGateway implements MediaGenerationGateway {
                             + " 段。"));
         }
         return Mono.just(inputs);
+    }
+
+    private static Mono<List<InputAsset>> validateEditInputs(List<InputAsset> inputs) {
+        if (countKind(inputs, KIND_VIDEO) != 1) {
+            return Mono.error(localFailure(
+                    "generation-reference-count-invalid",
+                    "视频编辑需要且仅需要一段输入视频，可附加图片或音频。"));
+        }
+        return validateReferenceInputs(inputs);
     }
 
     private static Mono<List<InputAsset>> validateMotionInputs(List<InputAsset> inputs) {
@@ -762,6 +787,11 @@ public class MiniMaxMediaGenerationGateway implements MediaGenerationGateway {
     private static String dataUrl(String contentType, byte[] bytes) {
         var type = StringUtils.hasText(contentType) ? contentType : "image/png";
         return "data:" + type + ";base64," + Base64.getEncoder().encodeToString(bytes);
+    }
+
+    private static String imageDataUrl(String contentType, byte[] bytes) {
+        var normalized = InputImageNormalizer.normalize(contentType, bytes);
+        return dataUrl(normalized.contentType(), normalized.bytes());
     }
 
     private static String imageContentType(String url, String outputFormat) {
