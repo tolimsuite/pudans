@@ -103,6 +103,39 @@ Compose 使用以下命名卷保存状态：
 
 Web 镜像在构建时会把 `PUDANS_API_ORIGIN=http://api:8090` 写入 Next.js rewrites，Compose 也会在运行时设置同一个值供服务端接口调用使用。
 
+### 代码变更后刷新 Docker 环境
+
+只要本次变更影响运行时（`web/`、`appkernel/` 或随 JAR 打包的配置），完成代码和测试后必须刷新本地 Docker 业务容器，让运行环境加载最新代码。不能只改源码或只跑测试就结束。
+
+Web：
+
+```bash
+docker compose build web
+docker compose up -d --no-deps --force-recreate web
+```
+
+API：
+
+```bash
+# 先确认 gradle.properties 已提升到更高的新版本
+./gradlew build
+docker compose build api
+docker compose up -d --no-deps --force-recreate api
+```
+
+刷新只针对 `pudans-web` / `pudans-api` 业务容器。不要用 `docker compose down` 刷新代码，也不要重建 PostgreSQL、Redis、SearXNG，或重启 Docker Desktop / Docker 引擎。
+
+每次刷新后至少验证：
+
+```bash
+curl -fsS http://localhost:8090/actuator/health
+curl -fsS -o /dev/null http://localhost:3000/sign-in
+```
+
+涉及分享功能时，再确认 `http://localhost:3000/s/not-a-token` 返回 200，匿名接口 `http://localhost:3000/apis/api.pudans.tolim.cn/v1alpha1/publicshares/not-a-real-token` 返回 404（不是 401）。
+
+纯文档或不影响运行时的 `api-docs/` 变更不需要刷新容器。该要求对后续每次运行时变更持续生效；后端打包仍必须使用更高版本并写入 JAR 更新记录。
+
 ### 从源码运行
 
 环境要求：JDK 25、Node.js 24、可访问的 PostgreSQL 与 Redis。

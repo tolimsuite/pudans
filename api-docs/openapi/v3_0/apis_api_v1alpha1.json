@@ -563,6 +563,48 @@
         ]
       }
     },
+    "/apis/api.pudans.tolim.cn/v1alpha1/agentsessions/{name}/-/context": {
+      "get": {
+        "description": "Get the context composition and token usage of a conversation session.",
+        "operationId": "getAgentSessionContext",
+        "responses": {
+          "default": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentSessionContextView"
+                }
+              }
+            },
+            "description": "default response"
+          }
+        },
+        "tags": [
+          "AgentSessionV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/agentsessions/{name}/-/compact": {
+      "post": {
+        "description": "Compress older conversation messages into a summary and return the new context usage.",
+        "operationId": "compactAgentSession",
+        "responses": {
+          "default": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentSessionContextView"
+                }
+              }
+            },
+            "description": "default response"
+          }
+        },
+        "tags": [
+          "AgentSessionV1alpha1"
+        ]
+      }
+    },
     "/apis/api.pudans.tolim.cn/v1alpha1/agentsessions/{name}/messages/{messageId}": {
       "delete": {
         "description": "Delete one message from an owned conversation session.",
@@ -4789,10 +4831,10 @@
         "operationId": "getAiCreationCatalog",
         "parameters": [
           {
-            "description": "Required generation operation code; only models declaring that mode in their capability schema are returned.",
+            "description": "Optional generation operation code; omit to return the complete creation catalog in one response.",
             "in": "query",
             "name": "mode",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -5841,6 +5883,41 @@
               }
             },
             "description": "default response"
+          }
+        },
+        "tags": [
+          "GenerationTaskV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/generationtasks/-/results": {
+      "get": {
+        "description": "Get archived results for up to 50 owned generation tasks.",
+        "operationId": "listGenerationTaskResults",
+        "parameters": [
+          {
+            "description": "Comma-separated task identifiers; at most 50.",
+            "in": "query",
+            "name": "ids",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/GenerationTaskResultView"
+                  }
+                }
+              }
+            },
+            "description": "Task results"
           }
         },
         "tags": [
@@ -13623,6 +13700,40 @@
         ]
       }
     },
+    "/apis/api.pudans.tolim.cn/v1alpha1/works/{name}/thumbnail": {
+      "get": {
+        "description": "Get a downscaled thumbnail for a public published work or an owned work.",
+        "operationId": "getWorkThumbnail",
+        "parameters": [
+          {
+            "description": "Target width in pixels (64-1024, default 480).",
+            "in": "query",
+            "name": "w",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            },
+            "description": "Thumbnail image"
+          }
+        },
+        "tags": [
+          "CreationContentV1alpha1"
+        ]
+      }
+    },
     "/apis/api.pudans.tolim.cn/v1alpha1/works/{name}/view": {
       "get": {
         "description": "View a public published work or a work owned by the current identity.",
@@ -13755,6 +13866,37 @@
               }
             },
             "description": "Template draft"
+          }
+        },
+        "tags": [
+          "CreationContentV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/templates/-/publish": {
+      "post": {
+        "description": "Publish a template from an owned succeeded generation result.",
+        "operationId": "publishTemplateFromResult",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TemplateDraftRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/Template"
+                }
+              }
+            },
+            "description": "Published template"
           }
         },
         "tags": [
@@ -14123,6 +14265,207 @@
         },
         "tags": [
           "ActivityV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/shares": {
+      "post": {
+        "description": "Create a time-limited private share link for an owned work or succeeded generation result.",
+        "operationId": "createShare",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShareCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareCreation"
+                }
+              }
+            },
+            "description": "Share created"
+          }
+        },
+        "tags": [
+          "ShareV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/shares/-/mine": {
+      "get": {
+        "description": "List private shares created by the current identity.",
+        "operationId": "listOwnedShares",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ShareView"
+                  }
+                }
+              }
+            },
+            "description": "Owned shares"
+          }
+        },
+        "tags": [
+          "ShareV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/shares/{name}": {
+      "delete": {
+        "description": "Revoke a private share owned by the current identity. Repeated revocation is idempotent.",
+        "operationId": "revokeShare",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Share revoked"
+          }
+        },
+        "tags": [
+          "ShareV1alpha1"
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/publicshares/{token}": {
+      "get": {
+        "description": "Read a private share anonymously when the token is valid and not expired.",
+        "operationId": "getPublicShare",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicShareView"
+                }
+              }
+            },
+            "description": "Public share"
+          },
+          "404": {
+            "description": "Share or resource is unavailable"
+          },
+          "410": {
+            "description": "Share link expired"
+          },
+          "429": {
+            "description": "Public share rate limit exceeded"
+          }
+        },
+        "tags": [
+          "ShareV1alpha1"
+        ],
+        "security": [
+          {}
+        ]
+      }
+    },
+    "/apis/api.pudans.tolim.cn/v1alpha1/publicshares/{token}/media": {
+      "get": {
+        "description": "Stream the media referenced by an anonymous private share.",
+        "operationId": "getPublicShareMedia",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            },
+            "description": "Share media"
+          },
+          "404": {
+            "description": "Share or resource is unavailable"
+          },
+          "410": {
+            "description": "Share link expired"
+          },
+          "429": {
+            "description": "Public share rate limit exceeded"
+          }
+        },
+        "tags": [
+          "ShareV1alpha1"
+        ],
+        "security": [
+          {}
+        ]
+      },
+      "head": {
+        "description": "Return media headers for an anonymous private share without the response body.",
+        "operationId": "headPublicShareMedia",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Share media headers"
+          },
+          "404": {
+            "description": "Share or resource is unavailable"
+          },
+          "410": {
+            "description": "Share link expired"
+          },
+          "429": {
+            "description": "Public share rate limit exceeded"
+          }
+        },
+        "tags": [
+          "ShareV1alpha1"
+        ],
+        "security": [
+          {}
         ]
       }
     }
@@ -14874,6 +15217,56 @@
           },
           "workspaceId": {
             "type": "string"
+          }
+        }
+      },
+      "AgentSessionContextPart": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "tokens": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "AgentSessionContextView": {
+        "type": "object",
+        "properties": {
+          "contextWindow": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "lastRunId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "modelId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "modelName": {
+            "type": "string"
+          },
+          "parts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentSessionContextPart"
+            }
+          },
+          "ratio": {
+            "type": "number",
+            "format": "double"
+          },
+          "usedTokens": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -15639,7 +16032,11 @@
             "format": "int32"
           },
           "visibility": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "private",
+              "public"
+            ]
           }
         }
       },
@@ -26102,6 +26499,9 @@
         "properties": {
           "categoryKey": {
             "type": "string"
+          },
+          "visibility": {
+            "type": "string"
           }
         }
       },
@@ -26481,6 +26881,12 @@
           "likeCount": {
             "type": "integer",
             "format": "int64"
+          },
+          "liked": {
+            "type": "boolean"
+          },
+          "favorited": {
+            "type": "boolean"
           }
         }
       },
@@ -26506,6 +26912,159 @@
           "generatedAt": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "ShareCreateRequest": {
+        "type": "object",
+        "properties": {
+          "resourceType": {
+            "type": "string",
+            "enum": [
+              "work",
+              "generation"
+            ]
+          },
+          "resourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ttlHours": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 720
+          }
+        },
+        "required": [
+          "resourceType",
+          "resourceId"
+        ]
+      },
+      "ShareCreation": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "token": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "token",
+          "url",
+          "expiresAt"
+        ]
+      },
+      "ShareView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "resourceType": {
+            "type": "string",
+            "enum": [
+              "work",
+              "generation"
+            ]
+          },
+          "resourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "revoked": {
+            "type": "boolean"
+          },
+          "expired": {
+            "type": "boolean"
+          },
+          "accessCount": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "PublicShareMedia": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "contentType": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "width": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "height": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "durationMs": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "PublicShareView": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "modelName": {
+            "type": "string"
+          },
+          "parameters": {
+            "type": "object",
+            "additionalProperties": {}
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "authorName": {
+            "type": "string"
+          },
+          "media": {
+            "$ref": "#/components/schemas/PublicShareMedia"
           }
         }
       }
