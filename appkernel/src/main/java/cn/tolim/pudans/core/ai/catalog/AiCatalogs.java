@@ -133,6 +133,16 @@ public class AiCatalogs {
                     "generation-mode-required",
                     "必须指定生成模式。"));
         }
+        return creationCatalog(mode, workspaceId);
+    }
+
+    // 聚合目录不按操作过滤，供创作页一次读取完整目录。
+    public Mono<AiCreationCatalog> creationAll(String workspaceId) {
+        return creationCatalog(null, workspaceId);
+    }
+
+    private Mono<AiCreationCatalog> creationCatalog(
+            GenerationTask.Operation mode, String workspaceId) {
         var now = Instant.now(clock);
         return capabilities.disabledKeys().flatMap(disabled -> creationDefaults(workspaceId)
                 .flatMap(defaultsByMode -> Mono.zip(

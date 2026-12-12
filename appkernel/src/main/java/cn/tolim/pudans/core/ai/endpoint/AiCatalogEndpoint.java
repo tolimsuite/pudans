@@ -15,12 +15,14 @@ import cn.tolim.pudans.contract.ai.dto.AiUnderstandingCatalog;
 import cn.tolim.pudans.contract.creation.GenerationTask;
 import cn.tolim.pudans.core.ai.AiSupport;
 import cn.tolim.pudans.core.ai.catalog.AiCatalogs;
+import cn.tolim.pudans.core.ai.catalog.AiCreationCatalogCache;
 import cn.tolim.pudans.extension.contract.endpoint.CustomEndpoint;
 import cn.tolim.pudans.infra.exception.ApiException;
 import cn.tolim.pudans.infra.utils.ReactiveRequestIdentity;
 import io.swagger.v3.oas.annotations.enums.ParameterIn;
 import lombok.RequiredArgsConstructor;
 import org.springdoc.webflux.core.fn.SpringdocRouteBuilder;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.server.RouterFunction;
@@ -35,6 +37,8 @@ public class AiCatalogEndpoint implements CustomEndpoint {
     private static final String TAG = "AiCatalogV1alpha1";
 
     private final AiCatalogs catalogs;
+
+    private final AiCreationCatalogCache creationCatalogCache;
 
     private final ReactiveRequestIdentity identity;
 
@@ -62,9 +66,9 @@ public class AiCatalogEndpoint implements CustomEndpoint {
                         .parameter(parameterBuilder()
                                 .in(ParameterIn.QUERY)
                                 .name("mode")
-                                .required(true)
-                                .description("Required generation operation code; only models "
-                                        + "declaring that mode in their capability schema are returned.")
+                                .required(false)
+                                .description("Optional generation operation code; omit to return "
+                                        + "the complete creation catalog in one response.")
                                 .implementation(String.class))
                         .response(responseBuilder().implementation(AiCreationCatalog.class)))
                 .GET("/catalogs/-/chat", this::chat, builder -> builder.operationId("getAiChatCatalog")
@@ -113,13 +117,38 @@ public class AiCatalogEndpoint implements CustomEndpoint {
         var mode = mode(request);
         return identity
                 .resolve(request)
-                .flatMap(owner -> catalogs.creation(mode, owner.workspaceId()))
-                .flatMap(result -> ServerResponse.ok().bodyValue(result));
+                .flatMap(owner -> creationCatalogCache
+                        .get(
+                                owner.workspaceId(),
+                                mode,
+                                () -> mode == null
+                                        ? catalogs.creationAll(owner.workspaceId())
+                                        : catalogs.creation(mode, owner.workspaceId()))
+                        .flatMap(cached -> response(request, cached)));
+    }
+
+    private static Mono<ServerResponse> response(
+            ServerRequest request, AiCreationCatalogCache.CachedCatalog cached) {
+        var etag = cached.etag();
+        if (AiCreationCatalogCache.matches(request.headers().firstHeader(HttpHeaders.IF_NONE_MATCH), etag)) {
+            return ServerResponse.status(HttpStatus.NOT_MODIFIED)
+                    .eTag(etag)
+                    .header(HttpHeaders.CACHE_CONTROL, "private, max-age=60")
+                    .build();
+        }
+        return ServerResponse.ok()
+                .eTag(etag)
+                .header(HttpHeaders.CACHE_CONTROL, "private, max-age=60")
+                .bodyValue(cached.catalog());
     }
 
     private static GenerationTask.Operation mode(ServerRequest request) {
+        var query = request.queryParam("mode");
+        if (query.isEmpty()) {
+            return null;
+        }
         var value = AiSupport.requiredText(
-                request.queryParam("mode").orElse(null),
+                query.get(),
                 "generation-mode-required",
                 "必须指定生成模式。");
         try {
