@@ -23,4 +23,6 @@ public record ExploreItem(
         Instant createdAt,
         String ownerId,
         long viewCount,
-        long likeCount) {}
+        long likeCount,
+        boolean liked,
+        boolean favorited) {}

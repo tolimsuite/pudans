@@ -2,6 +2,7 @@ package cn.tolim.pudans.core.creation.content;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.eq;
@@ -34,11 +35,14 @@ import cn.tolim.pudans.infra.utils.RequestIdentity;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.IntStream;
+import javax.imageio.ImageIO;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -79,10 +83,18 @@ class WorksTest {
     @Mock
     Assets assetArchive;
 
+    @Mock
+    WorkViewCounters viewCounters;
+
+    @Mock
+    WorkInteractionGuard interactionGuard;
+
     private Works service;
 
     @BeforeEach
     void setUp() {
+        var downloadUrls = new StorageDownloadUrlCache(storageTransfer);
+        downloadUrls.setClock(Clock.fixed(NOW, ZoneOffset.UTC));
         service = new Works(
                 works,
                 interactions,
@@ -91,11 +103,20 @@ class WorksTest {
                 categories,
                 accounts,
                 generationTasks,
-                assetArchive);
+                assetArchive,
+                downloadUrls,
+                viewCounters,
+                interactionGuard);
         service.setClock(Clock.fixed(NOW, ZoneOffset.UTC));
         lenient().when(accounts.getUser(anyString())).thenReturn(Mono.empty());
         lenient().when(storageTransfer.downloadUrl(anyString(), isNull())).thenReturn(Mono.empty());
         lenient().when(categories.validate(any())).thenReturn(Mono.empty());
+        lenient().when(interactions.states(anyString(), any())).thenReturn(Mono.just(Map.of()));
+        lenient()
+                .when(viewCounters.record(any(), any(), any()))
+                .thenAnswer(invocation -> Mono.just(invocation.getArgument(1, Work.class).viewCount()));
+        lenient().when(interactionGuard.allowInteraction(anyString(), anyString())).thenReturn(Mono.just(true));
+        lenient().when(interactionGuard.claimShare(any(UUID.class), anyString())).thenReturn(Mono.just(true));
     }
 
     @Test
@@ -116,8 +137,8 @@ class WorksTest {
     @Test
     void allowsTheOwnerToViewADraftWithoutIncrementingPublicViews() {
         var workId = UUID.randomUUID();
-        when(works.findById(workId)).thenReturn(Mono.just(work(
-                workId, "alice", "workspace-a", "draft", "private", null, 4, 5)));
+        var work = work(workId, "alice", "workspace-a", "draft", "private", null, 4, 5);
+        when(works.findById(workId)).thenReturn(Mono.just(work));
         when(interactions.exists(workId, "alice", CreationValues.INTERACTION_LIKE))
                 .thenReturn(Mono.just(true));
         when(interactions.exists(workId, "alice", CreationValues.INTERACTION_FAVORITE))
@@ -133,7 +154,78 @@ class WorksTest {
                 })
                 .verifyComplete();
 
-        verify(interactions, never()).incrementView(any());
+        verify(viewCounters).record(ALICE, work, NOW);
+    }
+
+    @Test
+    void doesNotCountAnOwnersViewOfAPublicWork() {
+        var workId = UUID.randomUUID();
+        var work = work(workId, "alice", "workspace-a", "published", "public", NOW, 4, 5);
+        when(works.findById(workId)).thenReturn(Mono.just(work));
+        when(interactions.exists(workId, "alice", CreationValues.INTERACTION_LIKE))
+                .thenReturn(Mono.just(false));
+        when(interactions.exists(workId, "alice", CreationValues.INTERACTION_FAVORITE))
+                .thenReturn(Mono.just(false));
+        when(interactions.isFollowing("alice", "alice")).thenReturn(Mono.just(false));
+
+        StepVerifier.create(service.view(ALICE, workId))
+                .assertNext(detail -> assertThat(detail.viewCount()).isEqualTo(4))
+                .verifyComplete();
+
+        verify(viewCounters).record(ALICE, work, NOW);
+    }
+
+    @Test
+    void recordsAUniqueViewForANonOwner() {
+        var workId = UUID.randomUUID();
+        var work = work(workId, "bob", "workspace-b", "published", "public", NOW, 4, 5);
+        when(works.findById(workId)).thenReturn(Mono.just(work));
+        when(viewCounters.record(ALICE, work, NOW))
+                .thenReturn(Mono.just(8L));
+        when(interactions.exists(workId, "alice", CreationValues.INTERACTION_LIKE))
+                .thenReturn(Mono.just(false));
+        when(interactions.exists(workId, "alice", CreationValues.INTERACTION_FAVORITE))
+                .thenReturn(Mono.just(false));
+        when(interactions.isFollowing("alice", "bob")).thenReturn(Mono.just(false));
+
+        StepVerifier.create(service.view(ALICE, workId))
+                .assertNext(detail -> assertThat(detail.viewCount()).isEqualTo(8))
+                .verifyComplete();
+    }
+
+    @Test
+    void rendersADownscaledPublicThumbnail() {
+        var workId = UUID.randomUUID();
+        var assetId = UUID.randomUUID();
+        var work = work(workId, "bob", "workspace-b", "published", "public", NOW, 0, 0, assetId);
+        when(works.findById(workId)).thenReturn(Mono.just(work));
+        when(assets.findById(assetId)).thenReturn(Mono.just(asset(assetId, "bob", "workspace-b", "file-1")));
+        when(storageTransfer.readBytes(eq("file-1"), anyInt())).thenReturn(Mono.just(png(200, 100)));
+
+        StepVerifier.create(service.thumbnail(ALICE, workId, 100))
+                .assertNext(thumbnail -> {
+                    assertThat(thumbnail.contentType()).isEqualTo("image/png");
+                    assertThat(thumbnail.publicCache()).isTrue();
+                    var image = readImage(thumbnail.bytes());
+                    assertThat(image.getWidth()).isEqualTo(100);
+                    assertThat(image.getHeight()).isEqualTo(50);
+                })
+                .verifyComplete();
+    }
+
+    @Test
+    void rejectsAThumbnailWhenTheWorkHasNoImageAsset() {
+        var workId = UUID.randomUUID();
+        var work = work(workId, "bob", "workspace-b", "published", "public", NOW, 0, 0, null);
+        when(works.findById(workId)).thenReturn(Mono.just(work));
+
+        StepVerifier.create(service.thumbnail(ALICE, workId, 480))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(415);
+                            assertThat(api.getCode()).isEqualTo("work-thumbnail-unsupported");
+                        }))
+                .verify();
     }
 
     @Test
@@ -170,6 +262,120 @@ class WorksTest {
                             .isEqualTo("https://storage.example/thumb-1");
                 })
                 .verifyComplete();
+    }
+
+    @Test
+    void exploreFeedAttachesTheCurrentUsersLikeAndFavoriteState() {
+        var assetId = UUID.randomUUID();
+        var workId = UUID.randomUUID();
+        var row = exploreRow(
+                assetId,
+                "bob",
+                "workspace-b",
+                "video",
+                "generated asset",
+                "succeeded",
+                "file-1",
+                workId,
+                "published work",
+                CreationValues.CONTENT_STATUS_PUBLISHED,
+                CreationValues.VISIBILITY_PUBLIC,
+                NOW,
+                null,
+                0,
+                0,
+                "thumb-1",
+                NOW,
+                null,
+                Map.of(),
+                null,
+                null);
+        when(assets.explore(isNull(), isNull(), eq(21))).thenReturn(Mono.just(List.of(row)));
+        when(interactions.states("alice", List.of(workId)))
+                .thenReturn(Mono.just(Map.of(
+                        workId, new InteractionRepository.WorkInteractions(workId, true, true))));
+
+        StepVerifier.create(service.exploreFeed(ALICE, null, null, null, null))
+                .assertNext(feed -> {
+                    var item = feed.items().getFirst();
+                    assertThat(item.liked()).isTrue();
+                    assertThat(item.favorited()).isTrue();
+                })
+                .verifyComplete();
+    }
+
+    @Test
+    void exploreFeedHidesInteractionStateForTheAuthorsOwnWork() {
+        var assetId = UUID.randomUUID();
+        var workId = UUID.randomUUID();
+        var row = exploreRow(
+                assetId,
+                "alice",
+                "workspace-a",
+                "video",
+                "generated asset",
+                "succeeded",
+                "file-1",
+                workId,
+                "published work",
+                CreationValues.CONTENT_STATUS_PUBLISHED,
+                CreationValues.VISIBILITY_PUBLIC,
+                NOW,
+                null,
+                "thumb-1",
+                NOW);
+        when(assets.explore(isNull(), isNull(), eq(21))).thenReturn(Mono.just(List.of(row)));
+
+        StepVerifier.create(service.exploreFeed(ALICE, null, null, null, null))
+                .assertNext(feed -> {
+                    var item = feed.items().getFirst();
+                    assertThat(item.liked()).isFalse();
+                    assertThat(item.favorited()).isFalse();
+                })
+                .verifyComplete();
+
+        verify(interactions, never()).states(anyString(), any());
+    }
+
+    @Test
+    void ownedExploreFeedHidesInteractionStateForUnpublishedWorks() {
+        var assetId = UUID.randomUUID();
+        var workId = UUID.randomUUID();
+        var row = exploreRow(
+                assetId,
+                "alice",
+                "workspace-a",
+                "video",
+                "generated asset",
+                "succeeded",
+                "file-1",
+                workId,
+                "draft work",
+                CreationValues.CONTENT_STATUS_DRAFT,
+                CreationValues.VISIBILITY_PRIVATE,
+                null,
+                null,
+                0,
+                0,
+                "thumb-1",
+                NOW,
+                null,
+                Map.of(),
+                null,
+                null);
+        when(assets.exploreOwned(
+                        eq("alice"), eq("workspace-a"), isNull(), isNull(), eq(21)))
+                .thenReturn(Mono.just(List.of(row)));
+
+        StepVerifier.create(service.ownedFeed(ALICE, null, null, null, null))
+                .assertNext(feed -> {
+                    var item = feed.items().getFirst();
+                    assertThat(item.liked()).isFalse();
+                    assertThat(item.favorited()).isFalse();
+                })
+                .verifyComplete();
+
+        verify(interactions, never()).states(anyString(), any());
     }
 
     @Test
@@ -1697,6 +1903,120 @@ class WorksTest {
     }
 
     @Test
+    void explicitLikeRemovesTheExistingInteractionWhenInactive() {
+        var workId = UUID.randomUUID();
+        when(works.findById(workId)).thenReturn(Mono.just(work(
+                workId, "bob", "workspace-b", "published", "public", NOW, 0, 6)));
+        when(interactions.exists(workId, "alice", CreationValues.INTERACTION_LIKE))
+                .thenReturn(Mono.just(true));
+        when(interactions.removeLike(workId, "alice", NOW))
+                .thenReturn(Mono.just(new InteractionRepository.InteractionCount(false, 5)));
+
+        StepVerifier.create(service.like(ALICE, workId, false))
+                .assertNext(result -> {
+                    assertThat(result.active()).isFalse();
+                    assertThat(result.count()).isEqualTo(5);
+                })
+                .verifyComplete();
+    }
+
+    @Test
+    void rejectsLikingYourOwnWork() {
+        var workId = UUID.randomUUID();
+        when(works.findById(workId)).thenReturn(Mono.just(work(
+                workId, "alice", "workspace-a", "published", "public", NOW, 0, 0)));
+
+        StepVerifier.create(service.like(ALICE, workId, true))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(409);
+                            assertThat(api.getCode()).isEqualTo("work-self-interaction-forbidden");
+                            assertThat(api.getReason()).isEqualTo("不能对自己的作品点赞或收藏。");
+                        }))
+                .verify();
+
+        verify(interactions, never()).addLike(any(), any(), any(), any());
+    }
+
+    @Test
+    void rejectsFavoritingYourOwnWork() {
+        var workId = UUID.randomUUID();
+        when(works.findById(workId)).thenReturn(Mono.just(work(
+                workId, "alice", "workspace-a", "published", "public", NOW, 0, 0)));
+
+        StepVerifier.create(service.favorite(ALICE, workId, true))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(409);
+                            assertThat(api.getCode()).isEqualTo("work-self-interaction-forbidden");
+                        }))
+                .verify();
+
+        verify(interactions, never()).addFavorite(any(), any(), any(), any());
+    }
+
+    @Test
+    void rejectsLikeWhenTheInteractionRateLimitIsExceeded() {
+        var workId = UUID.randomUUID();
+        when(works.findById(workId)).thenReturn(Mono.just(work(
+                workId, "bob", "workspace-b", "published", "public", NOW, 0, 0)));
+        when(interactionGuard.allowInteraction("alice", CreationValues.INTERACTION_LIKE))
+                .thenReturn(Mono.just(false));
+
+        StepVerifier.create(service.like(ALICE, workId, true))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(429);
+                            assertThat(api.getCode()).isEqualTo("work-interaction-rate-limited");
+                            assertThat(api.getReason()).isEqualTo("操作过于频繁，请稍后再试。");
+                        }))
+                .verify();
+
+        verify(interactions, never()).addLike(any(), any(), any(), any());
+    }
+
+    @Test
+    void returnsTheCurrentCountWhenARepeatedShareIsDeduplicated() {
+        var workId = UUID.randomUUID();
+        var work = work(workId, "bob", "workspace-b", "published", "public", NOW, 0, 0);
+        when(works.findById(workId)).thenReturn(Mono.just(work));
+        when(interactionGuard.claimShare(workId, "alice")).thenReturn(Mono.just(false));
+
+        StepVerifier.create(service.share(ALICE, workId))
+                .assertNext(result -> assertThat(result.shareCount()).isEqualTo(3))
+                .verifyComplete();
+
+        verify(interactions, never()).share(any(), anyString(), anyString(), any());
+    }
+
+    @Test
+    void incrementsShareWhenTheDedupeClaimSucceeds() {
+        var workId = UUID.randomUUID();
+        var work = work(workId, "bob", "workspace-b", "published", "public", NOW, 0, 0);
+        when(works.findById(workId)).thenReturn(Mono.just(work));
+        when(interactionGuard.claimShare(workId, "alice")).thenReturn(Mono.just(true));
+        when(interactions.share(workId, "alice", "workspace-a", NOW)).thenReturn(Mono.just(6L));
+
+        StepVerifier.create(service.share(ALICE, workId))
+                .assertNext(result -> assertThat(result.shareCount()).isEqualTo(6))
+                .verifyComplete();
+    }
+
+    @Test
+    void rejectsLikingAMissingWork() {
+        var workId = UUID.randomUUID();
+        when(works.findById(workId)).thenReturn(Mono.empty());
+
+        StepVerifier.create(service.like(ALICE, workId, true))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(404);
+                            assertThat(api.getCode()).isEqualTo("work-not-found");
+                        }))
+                .verify();
+    }
+
+    @Test
     void favoriteToggleRemovesAnExistingFavorite() {
         var workId = UUID.randomUUID();
         when(works.findById(workId)).thenReturn(Mono.just(work(
@@ -2395,6 +2715,25 @@ class WorksTest {
         spec.setDisplayName(displayName);
         user.setSpec(spec);
         return user;
+    }
+
+    private static byte[] png(int width, int height) {
+        try {
+            var image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+            var output = new ByteArrayOutputStream();
+            ImageIO.write(image, "png", output);
+            return output.toByteArray();
+        } catch (java.io.IOException error) {
+            throw new AssertionError(error);
+        }
+    }
+
+    private static BufferedImage readImage(byte[] bytes) {
+        try {
+            return ImageIO.read(new java.io.ByteArrayInputStream(bytes));
+        } catch (java.io.IOException error) {
+            throw new AssertionError(error);
+        }
     }
 
     private static DownloadUrl downloadUrl(String url) {

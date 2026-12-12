@@ -3,8 +3,10 @@ package cn.tolim.pudans.infra.r2dbc.creation;
 import cn.tolim.pudans.contract.creation.CreationValues;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.r2dbc.core.DatabaseClient;
 import org.springframework.stereotype.Repository;
@@ -16,11 +18,24 @@ public class InteractionRepository {
 
     public record InteractionCount(boolean active, long count) {}
 
+    public record WorkInteractions(UUID workId, boolean liked, boolean favorited) {}
+
     private static final String EXISTS_SQL = """
             SELECT EXISTS (
                 SELECT 1 FROM work_interactions
                 WHERE work_id = :workId AND owner_id = :ownerId AND interaction_type = :type
             ) AS active
+            """;
+
+    private static final String STATES_SQL = """
+            SELECT work_id,
+                bool_or(interaction_type = :likeType) AS liked,
+                bool_or(interaction_type = :favoriteType) AS favorited
+            FROM work_interactions
+            WHERE owner_id = :ownerId
+                AND interaction_type IN (:likeType, :favoriteType)
+                AND work_id = ANY(string_to_array(:workIds, ',')::uuid[])
+            GROUP BY work_id
             """;
 
     private static final String ADD_LIKE_SQL = """
@@ -120,9 +135,17 @@ public class InteractionRepository {
             RETURNING id
             """;
 
-    private static final String INCREMENT_VIEW_SQL = """
+    private static final String RECORD_VIEW_SQL = """
+            WITH changed AS (
+                INSERT INTO work_interactions (
+                    id, work_id, owner_id, workspace_id, interaction_type, metadata_jsonb, created_at)
+                VALUES (
+                    :id, :workId, :ownerId, :workspaceId, :interactionType,
+                    CAST(:metadata AS jsonb), :createdAt)
+                RETURNING 1
+            )
             UPDATE works
-            SET view_count = view_count + 1
+            SET view_count = view_count + (SELECT count(*) FROM changed)
             WHERE id = :workId
             RETURNING view_count AS counter
             """;
@@ -156,6 +179,25 @@ public class InteractionRepository {
                 .bind("type", interactionType)
                 .map((row, metadata) -> Boolean.TRUE.equals(row.get("active", Boolean.class)))
                 .one();
+    }
+
+    public Mono<Map<UUID, WorkInteractions>> states(String ownerId, List<UUID> workIds) {
+        if (workIds == null || workIds.isEmpty()) {
+            return Mono.just(Map.of());
+        }
+        var ids = workIds.stream().map(UUID::toString).collect(Collectors.joining(","));
+        return databaseClient
+                .sql(STATES_SQL)
+                .bind("ownerId", ownerId)
+                .bind("likeType", CreationValues.INTERACTION_LIKE)
+                .bind("favoriteType", CreationValues.INTERACTION_FAVORITE)
+                .bind("workIds", ids)
+                .map((row, metadata) -> new WorkInteractions(
+                        CreationRows.uuid(row, "work_id"),
+                        Boolean.TRUE.equals(row.get("liked", Boolean.class)),
+                        Boolean.TRUE.equals(row.get("favorited", Boolean.class))))
+                .all()
+                .collectMap(WorkInteractions::workId, interactions -> interactions);
     }
 
     public Mono<InteractionCount> addLike(
@@ -207,10 +249,17 @@ public class InteractionRepository {
                 .one();
     }
 
-    public Mono<Long> incrementView(UUID workId) {
+    public Mono<Long> recordView(
+            UUID workId, String ownerId, String workspaceId, Instant now) {
         return databaseClient
-                .sql(INCREMENT_VIEW_SQL)
+                .sql(RECORD_VIEW_SQL)
+                .bind("id", UUID.randomUUID())
                 .bind("workId", workId)
+                .bind("ownerId", ownerId)
+                .bind("workspaceId", workspaceId)
+                .bind("interactionType", CreationValues.INTERACTION_VIEW)
+                .bind("metadata", "{}")
+                .bind("createdAt", CreationRows.offset(now))
                 .map((row, metadata) -> row.get("counter", Long.class))
                 .one();
     }

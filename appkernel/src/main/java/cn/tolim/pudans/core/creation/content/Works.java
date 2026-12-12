@@ -15,6 +15,7 @@ import cn.tolim.pudans.contract.creation.dto.WorkRelated;
 import cn.tolim.pudans.contract.creation.dto.WorkReportRequest;
 import cn.tolim.pudans.contract.creation.dto.WorkReportResult;
 import cn.tolim.pudans.contract.creation.dto.WorkShareResult;
+import cn.tolim.pudans.contract.creation.dto.WorkThumbnail;
 import cn.tolim.pudans.contract.user.User;
 import cn.tolim.pudans.core.creation.archive.Assets;
 import cn.tolim.pudans.core.creation.task.GenerationTasks;
@@ -31,11 +32,18 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.Instant;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
+import javax.imageio.ImageIO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -64,6 +72,14 @@ public class Works {
     private static final String EXPLORE_SORT_LATEST = "latest";
 
     private static final int EXPLORE_URL_CONCURRENCY = 8;
+
+    private static final int THUMBNAIL_DEFAULT_WIDTH = 480;
+
+    private static final int THUMBNAIL_MIN_WIDTH = 64;
+
+    private static final int THUMBNAIL_MAX_WIDTH = 1024;
+
+    private static final int THUMBNAIL_SOURCE_MAX_BYTES = 32 * 1024 * 1024;
 
     private static final GeneratedResultGuard.Messages RESULT_MESSAGES =
             new GeneratedResultGuard.Messages(
@@ -101,6 +117,12 @@ public class Works {
 
     private final Assets assetArchive;
 
+    private final StorageDownloadUrlCache storageDownloadUrls;
+
+    private final WorkViewCounters viewCounters;
+
+    private final WorkInteractionGuard interactionGuard;
+
     private Clock clock = Clock.systemUTC();
 
     // 匿名探索流只返回已上架公开作品，未登录用户看不到草稿。
@@ -110,6 +132,16 @@ public class Works {
             String cursor,
             Integer requestedLimit) {
         return exploreFeed(null, mediaType, sort, cursor, requestedLimit);
+    }
+
+    // 公开流可选携带身份，只用于附加当前用户的互动状态。
+    public Mono<ExploreFeed> exploreFeed(
+            RequestIdentity identity,
+            String mediaType,
+            String sort,
+            String cursor,
+            Integer requestedLimit) {
+        return exploreFeed(identity, false, mediaType, sort, cursor, requestedLimit);
     }
 
     // 工作台探索流按当前身份过滤，只列出本人或本空间可读的作品。
@@ -126,13 +158,14 @@ public class Works {
                         "request-owner-missing",
                         "当前请求没有已认证用户。"));
             }
-            return exploreFeed(identity, mediaType, sort, cursor, requestedLimit);
+            return exploreFeed(identity, true, mediaType, sort, cursor, requestedLimit);
         });
     }
 
     // 公开流只保留已发布作品，个人流按归属过滤，二者共用分页口径。
     private Mono<ExploreFeed> exploreFeed(
             RequestIdentity identity,
+            boolean ownedOnly,
             String mediaType,
             String sort,
             String cursor,
@@ -143,24 +176,23 @@ public class Works {
             validateSort(sort);
             var limit = CreationCursor.limit(requestedLimit);
             var position = CreationCursor.decode(cursor, "explore-cursor-invalid");
-            var fetchedRows = identity == null
-                    ? assets.explore(
-                            normalizedMediaType, position, limit + 1)
-                    : assets.exploreOwned(
+            var fetchedRows = ownedOnly
+                    ? assets.exploreOwned(
                             identity.ownerId(),
                             identity.workspaceId(),
                             normalizedMediaType,
                             position,
-                            limit + 1);
+                            limit + 1)
+                    : assets.explore(normalizedMediaType, position, limit + 1);
             return fetchedRows
                     .flatMap(fetched -> {
-                        var eligibleRows = identity == null
+                        var eligibleRows = ownedOnly
                                 ? fetched.stream()
-                                        .filter(Works::isExploreVisibleRow)
-                                        .toList()
-                                : fetched.stream()
                                         .filter(row -> ContentVisibility.owns(
                                                 row.ownerId(), row.workspaceId(), identity))
+                                        .toList()
+                                : fetched.stream()
+                                        .filter(Works::isExploreVisibleRow)
                                         .toList();
                         var hasMore = eligibleRows.size() > limit;
                         var rows = hasMore
@@ -170,7 +202,7 @@ public class Works {
                                 ? CreationCursor.encode(
                                         rows.getLast().createdAt(), rows.getLast().assetId())
                                 : null;
-                        return exploreItems(rows, identity == null)
+                        return exploreItems(rows, identity, !ownedOnly)
                                 .map(items -> new ExploreFeed(
                                         items,
                                         nextCursor,
@@ -246,10 +278,7 @@ public class Works {
 
     public Mono<WorkDetail> view(RequestIdentity identity, UUID workId) {
         return requireVisible(identity, workId).flatMap(work -> {
-            var viewCount = ContentVisibility.isPublicPublished(
-                            work.status(), work.visibility(), work.publishedAt())
-                    ? interactions.incrementView(work.id()).switchIfEmpty(Mono.just(work.viewCount()))
-                    : Mono.just(work.viewCount());
+            var viewCount = viewCounters.record(identity, work, now());
             return Mono.zip(
                             viewCount,
                             interactions.exists(
@@ -297,6 +326,29 @@ public class Works {
         });
     }
 
+    // 卡片缩略图只读取封面或主资产，不触发视频抽帧。
+    public Mono<WorkThumbnail> thumbnail(
+            RequestIdentity identity, UUID workId, Integer requestedWidth) {
+        var width = thumbnailWidth(requestedWidth);
+        return works
+                .findById(workId)
+                .filter(work -> ContentVisibility.isPublicPublished(
+                                work.status(), work.visibility(), work.publishedAt())
+                        || (identity != null
+                                && ContentVisibility.owns(work.ownerId(), work.workspaceId(), identity)))
+                .switchIfEmpty(Mono.error(notFound()))
+                .flatMap(work -> imageAsset(work)
+                        .switchIfEmpty(Mono.error(thumbnailUnsupported()))
+                        .flatMap(asset -> storageTransfer
+                                .readBytes(asset.storageFileId(), THUMBNAIL_SOURCE_MAX_BYTES)
+                                .map(bytes -> renderThumbnail(bytes, width, asset.contentType()))
+                                .map(payload -> new WorkThumbnail(
+                                        payload.bytes(),
+                                        payload.contentType(),
+                                        ContentVisibility.isPublicPublished(
+                                                work.status(), work.visibility(), work.publishedAt())))));
+    }
+
     public Mono<WorkRelated> related(RequestIdentity identity, UUID workId) {
         return requireVisible(identity, workId)
                 .flatMap(work -> works.related(work, RELATED_LIMIT))
@@ -310,18 +362,27 @@ public class Works {
 
     public Mono<WorkInteractionResult> like(
             RequestIdentity identity, UUID workId, Boolean active) {
-        return toggle(identity, workId, active, CreationValues.INTERACTION_LIKE);
+        return requireVisible(identity, workId)
+                .flatMap(work -> interact(identity, work, active, CreationValues.INTERACTION_LIKE))
+                .switchIfEmpty(Mono.error(notFound()));
     }
 
     public Mono<WorkInteractionResult> favorite(
             RequestIdentity identity, UUID workId, Boolean active) {
-        return toggle(identity, workId, active, CreationValues.INTERACTION_FAVORITE);
+        return requireVisible(identity, workId)
+                .flatMap(work -> interact(identity, work, active, CreationValues.INTERACTION_FAVORITE))
+                .switchIfEmpty(Mono.error(notFound()));
     }
 
+    // 分享按 60 秒窗口去重，重复请求只回读当前计数。
     public Mono<WorkShareResult> share(RequestIdentity identity, UUID workId) {
         return requireVisible(identity, workId)
-                .flatMap(work -> interactions.share(
-                        work.id(), identity.ownerId(), identity.workspaceId(), now()))
+                .flatMap(work -> interactionGuard
+                        .claimShare(work.id(), identity.ownerId())
+                        .flatMap(unique -> unique
+                                ? interactions.share(
+                                        work.id(), identity.ownerId(), identity.workspaceId(), now())
+                                : Mono.just(work.shareCount())))
                 .switchIfEmpty(Mono.error(notFound()))
                 .map(WorkShareResult::new);
     }
@@ -614,14 +675,26 @@ public class Works {
         throw new ApiException(HttpStatus.BAD_REQUEST, "explore-sort-invalid", "排序方式无效。");
     }
 
-    // 空结果不触发作者查询，减少不必要的用户服务调用。
-    private Mono<List<ExploreItem>> exploreItems(List<ExploreRow> rows, boolean publicFeed) {
+    // 空结果不触发作者与互动查询，减少不必要的用户服务调用。
+    private Mono<List<ExploreItem>> exploreItems(
+            List<ExploreRow> rows, RequestIdentity identity, boolean publicFeed) {
         if (rows.isEmpty()) {
             return Mono.just(List.of());
         }
-        return authorNames(rows).flatMap(authors -> Flux.fromIterable(rows)
+        var workIds = rows.stream()
+                .filter(Works::isPublicPublishedWork)
+                .filter(row -> identity != null && !identity.ownerId().equals(row.ownerId()))
+                .map(ExploreRow::workId)
+                .filter(workId -> workId != null)
+                .distinct()
+                .toList();
+        var interactionStates = identity == null || workIds.isEmpty()
+                ? Mono.just(Map.<UUID, InteractionRepository.WorkInteractions>of())
+                : interactions.states(identity.ownerId(), workIds);
+        return Mono.zip(authorNames(rows), interactionStates).flatMap(tuple -> Flux.fromIterable(rows)
                 .flatMapSequential(
-                        row -> exploreItem(row, authors, publicFeed), EXPLORE_URL_CONCURRENCY)
+                        row -> exploreItem(row, tuple.getT1(), tuple.getT2(), identity, publicFeed),
+                        EXPLORE_URL_CONCURRENCY)
                 .collectList());
     }
 
@@ -644,7 +717,11 @@ public class Works {
 
     // 公开流隐藏未发布作品的标题与缩略图，避免提前泄露。
     private Mono<ExploreItem> exploreItem(
-            ExploreRow row, Map<String, String> authors, boolean publicFeed) {
+            ExploreRow row,
+            Map<String, String> authors,
+            Map<UUID, InteractionRepository.WorkInteractions> interactionStates,
+            RequestIdentity identity,
+            boolean publicFeed) {
         var exposeWork = !publicFeed || isPublicPublishedWork(row);
         var workTitle = exposeWork ? blankToNull(row.workTitle()) : null;
         var title = workTitle != null ? workTitle : blankToNull(row.assetName());
@@ -655,6 +732,12 @@ public class Works {
         var aspectRatio = exposeWork ? settingText(row.settings(), "ratio") : null;
         var resolution = exposeWork ? settingText(row.settings(), "resolution", "size") : null;
         var durationMs = exploreDurationMs(row);
+        var interactionVisible = identity != null
+                && isPublicPublishedWork(row)
+                && !identity.ownerId().equals(row.ownerId());
+        var interactionState = interactionVisible && row.workId() != null
+                ? interactionStates.get(row.workId())
+                : null;
         return Mono.zip(
                         downloadUrlOrEmpty(row.storageFileId()),
                         downloadUrlOrEmpty(thumbnailStorageFileId))
@@ -678,7 +761,9 @@ public class Works {
                         row.createdAt(),
                         row.ownerId(),
                         exposeWork ? zeroIfNull(row.workViewCount()) : 0L,
-                        exposeWork ? zeroIfNull(row.workLikeCount()) : 0L));
+                        exposeWork ? zeroIfNull(row.workLikeCount()) : 0L,
+                        interactionState != null && interactionState.liked(),
+                        interactionState != null && interactionState.favorited()));
     }
 
     private static long zeroIfNull(Long value) {
@@ -690,8 +775,8 @@ public class Works {
         if (!StringUtils.hasText(storageFileId)) {
             return Mono.just("");
         }
-        return storageTransfer
-                .downloadUrl(storageFileId, null)
+        return storageDownloadUrls
+                .get(storageFileId)
                 .map(url -> url.url())
                 .filter(StringUtils::hasText)
                 .onErrorResume(error -> Mono.empty())
@@ -809,24 +894,33 @@ public class Works {
                 .switchIfEmpty(Mono.error(notFound()));
     }
 
+    // 作者本人不能自赞/自收藏，限频在进入状态机前执行。
+    private Mono<WorkInteractionResult> interact(
+            RequestIdentity identity, Work work, Boolean requestedActive, String interaction) {
+        if (identity.ownerId().equals(work.ownerId())) {
+            return Mono.error(selfInteractionForbidden());
+        }
+        return interactionGuard
+                .allowInteraction(identity.ownerId(), interaction)
+                .flatMap(allowed -> allowed
+                        ? toggle(identity, work, requestedActive, interaction)
+                        : Mono.error(interactionRateLimited()));
+    }
+
     private Mono<WorkInteractionResult> toggle(
-            RequestIdentity identity, UUID workId, Boolean requestedActive, String interaction) {
-        return requireVisible(identity, workId)
-                .flatMap(work -> {
-                    return interactions
-                            .exists(work.id(), identity.ownerId(), interaction)
-                            .flatMap(exists -> {
-                                var desired = requestedActive == null ? !exists : requestedActive;
-                                if (desired == exists) {
-                                    return Mono.just(new InteractionRepository.InteractionCount(
-                                            exists, count(work, interaction)));
-                                }
-                                return desired
-                                        ? add(work.id(), identity, interaction)
-                                        : remove(work.id(), identity, interaction);
-                            });
+            RequestIdentity identity, Work work, Boolean requestedActive, String interaction) {
+        return interactions
+                .exists(work.id(), identity.ownerId(), interaction)
+                .flatMap(exists -> {
+                    var desired = requestedActive == null ? !exists : requestedActive;
+                    if (desired == exists) {
+                        return Mono.just(new InteractionRepository.InteractionCount(
+                                exists, count(work, interaction)));
+                    }
+                    return desired
+                            ? add(work.id(), identity, interaction)
+                            : remove(work.id(), identity, interaction);
                 })
-                .switchIfEmpty(Mono.error(notFound()))
                 .map(count -> new WorkInteractionResult(
                         interaction, count.active(), count.count()));
     }
@@ -863,6 +957,153 @@ public class Works {
         return new ApiException(
                 HttpStatus.CONFLICT, "work-play-not-ready", "作品暂无可播放的文件。");
     }
+
+    private static ApiException selfInteractionForbidden() {
+        return new ApiException(
+                HttpStatus.CONFLICT, "work-self-interaction-forbidden", "不能对自己的作品点赞或收藏。");
+    }
+
+    private static ApiException interactionRateLimited() {
+        return new ApiException(
+                HttpStatus.TOO_MANY_REQUESTS,
+                "work-interaction-rate-limited",
+                "操作过于频繁，请稍后再试。");
+    }
+
+    private static int thumbnailWidth(Integer requestedWidth) {
+        if (requestedWidth == null) {
+            return THUMBNAIL_DEFAULT_WIDTH;
+        }
+        if (requestedWidth < THUMBNAIL_MIN_WIDTH || requestedWidth > THUMBNAIL_MAX_WIDTH) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "work-thumbnail-width-invalid",
+                    "缩略图宽度必须在 64 到 1024 之间。");
+        }
+        return requestedWidth;
+    }
+
+    // 封面优先，缺失或非图片时回退到同归属的主资产。
+    private Mono<Asset> imageAsset(Work work) {
+        var ids = new LinkedHashSet<UUID>();
+        if (work.coverAssetId() != null) {
+            ids.add(work.coverAssetId());
+        }
+        if (work.primaryAssetId() != null) {
+            ids.add(work.primaryAssetId());
+        }
+        return Flux.fromIterable(ids)
+                .concatMap(assetId -> assets
+                        .findById(assetId)
+                        .filter(asset -> work.ownerId().equals(asset.ownerId())
+                                && work.workspaceId().equals(asset.workspaceId())
+                                && imageAsset(asset)))
+                .next();
+    }
+
+    private static boolean imageAsset(Asset asset) {
+        return "image".equalsIgnoreCase(asset.kind())
+                || (StringUtils.hasText(asset.contentType())
+                        && asset.contentType().toLowerCase(Locale.ROOT).startsWith("image/"));
+    }
+
+    private static ThumbnailPayload renderThumbnail(byte[] source, int width, String contentType) {
+        try {
+            var image = ImageIO.read(new ByteArrayInputStream(source));
+            if (image == null || image.getWidth() <= 0 || image.getHeight() <= 0) {
+                throw thumbnailUnsupported();
+            }
+            var format = StringUtils.hasText(contentType)
+                    ? thumbnailFormat(contentType)
+                    : detectedImageFormat(source);
+            if (format == null) {
+                return new ThumbnailPayload(source, normalizedImageContentType(contentType));
+            }
+            if (image.getWidth() <= width) {
+                return new ThumbnailPayload(source, imageContentType(format));
+            }
+            var height = Math.max(
+                    1, (int) Math.round(image.getHeight() * (width / (double) image.getWidth())));
+            var resized = new BufferedImage(
+                    width,
+                    height,
+                    "jpeg".equals(format) ? BufferedImage.TYPE_INT_RGB : BufferedImage.TYPE_INT_ARGB);
+            var graphics = resized.createGraphics();
+            try {
+                graphics.setRenderingHint(
+                        java.awt.RenderingHints.KEY_INTERPOLATION,
+                        java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                graphics.setRenderingHint(
+                        java.awt.RenderingHints.KEY_RENDERING,
+                        java.awt.RenderingHints.VALUE_RENDER_QUALITY);
+                graphics.drawImage(image, 0, 0, width, height, null);
+            } finally {
+                graphics.dispose();
+            }
+            var output = new ByteArrayOutputStream();
+            if (!ImageIO.write(resized, format, output)) {
+                return new ThumbnailPayload(source, normalizedImageContentType(contentType));
+            }
+            return new ThumbnailPayload(output.toByteArray(), imageContentType(format));
+        } catch (IOException | RuntimeException error) {
+            if (error instanceof ApiException apiException) {
+                throw apiException;
+            }
+            throw thumbnailUnsupported();
+        }
+    }
+
+    private static String thumbnailFormat(String contentType) {
+        if (!StringUtils.hasText(contentType)) {
+            return "png";
+        }
+        var normalized = contentType.toLowerCase(Locale.ROOT);
+        if (normalized.contains("jpeg") || normalized.contains("jpg")) {
+            return "jpeg";
+        }
+        if (normalized.contains("png")) {
+            return "png";
+        }
+        if (normalized.contains("gif")) {
+            return "gif";
+        }
+        if (normalized.contains("webp")) {
+            return ImageIO.getImageWritersByFormatName("webp").hasNext() ? "webp" : null;
+        }
+        return null;
+    }
+
+    private static String imageContentType(String format) {
+        return "jpeg".equals(format) ? "image/jpeg" : "image/" + format;
+    }
+
+    private static String detectedImageFormat(byte[] source) {
+        try (var input = ImageIO.createImageInputStream(new ByteArrayInputStream(source))) {
+            if (input == null) {
+                return null;
+            }
+            var readers = ImageIO.getImageReaders(input);
+            if (!readers.hasNext()) {
+                return null;
+            }
+            return readers.next().getFormatName().toLowerCase(Locale.ROOT);
+        } catch (IOException error) {
+            return null;
+        }
+    }
+
+    private static String normalizedImageContentType(String contentType) {
+        return StringUtils.hasText(contentType) ? contentType : "image/png";
+    }
+
+    private static ApiException thumbnailUnsupported() {
+        return new ApiException(
+                HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+                "work-thumbnail-unsupported",
+                "作品封面不是可缩略的图片。");
+    }
+
+    private record ThumbnailPayload(byte[] bytes, String contentType) {}
 
     private static String truncate(String value) {
         return value.length() <= TITLE_MAX_LENGTH ? value : value.substring(0, TITLE_MAX_LENGTH);

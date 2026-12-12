@@ -93,12 +93,12 @@ export async function getWorkView(name: string): Promise<WorkDetail> {
     return response.data;
 }
 
-export async function listMyPublishedWorks(limit = 100): Promise<WorkPage> {
+export async function listMyPublishedWorks(limit = 100, cursor?: string | null): Promise<WorkPage> {
     const response = await axiosInstance.get<WorkPage>(`${API_ROOT}/works/-/mine`, {
-        params: { limit },
+        params: { cursor: cursor ?? undefined, limit },
     });
 
-    return response.data;
+    return { ...response.data, items: response.data.items ?? [] };
 }
 
 export async function getWorkPlay(name: string): Promise<WorkPlay> {
