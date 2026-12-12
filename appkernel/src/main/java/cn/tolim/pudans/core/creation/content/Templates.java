@@ -25,6 +25,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
@@ -58,6 +59,9 @@ public class Templates {
             CreationValues.CONTENT_STATUS_ARCHIVED);
 
     private static final Set<String> DIRECT_CREATE_MEDIA_TYPES = Set.of("image", "video");
+
+    private static final Set<String> PUBLISH_VISIBILITIES =
+            Set.of(CreationValues.VISIBILITY_PRIVATE, CreationValues.VISIBILITY_PUBLIC);
 
     private static final GeneratedResultGuard.Messages RESULT_MESSAGES =
             new GeneratedResultGuard.Messages(
@@ -177,12 +181,8 @@ public class Templates {
                             normalizedStatus,
                             position,
                             limit + 1)
-                    .map(fetched -> page(
-                            fetched,
-                            fetched.size() > limit,
-                            limit,
-                            Template::updatedAt,
-                            ALL_EMPTY_STATE));
+                    .flatMap(fetched -> previewPage(
+                            fetched, limit, Template::updatedAt, ALL_EMPTY_STATE));
         });
     }
 
@@ -198,7 +198,7 @@ public class Templates {
                                 template.ownerId(), template.workspaceId(), identity))
                 .flatMap(template -> ContentVisibility.owns(
                                 template.ownerId(), template.workspaceId(), identity)
-                        ? Mono.just(template)
+                        ? withPreviewMetadata(template)
                         : publicView(template))
                 .switchIfEmpty(Mono.error(new ApiException(
                         HttpStatus.NOT_FOUND, "template-not-found", "模板不存在。")));
@@ -206,6 +206,29 @@ public class Templates {
 
     // 模板草稿只信任服务端生成记录和已登记的结果资产。
     public Mono<Template> draft(RequestIdentity identity, TemplateDraftRequest request) {
+        return fromResult(
+                identity,
+                request,
+                CreationValues.CONTENT_STATUS_DRAFT,
+                CreationValues.VISIBILITY_PRIVATE);
+    }
+
+    // 发布模板时私有立即生效，公开由普通用户提交审核、管理员直接上架。
+    public Mono<Template> publishFromResult(
+            RequestIdentity identity, TemplateDraftRequest request, boolean admin) {
+        return Mono.defer(() -> {
+            var visibility = publishVisibility(request == null ? null : request.visibility());
+            var directPublish = CreationValues.VISIBILITY_PRIVATE.equals(visibility) || admin;
+            var status = directPublish
+                    ? CreationValues.CONTENT_STATUS_PUBLISHED
+                    : CreationValues.CONTENT_STATUS_SUBMITTED;
+            return fromResult(identity, request, status, visibility);
+        });
+    }
+
+    // 草稿与直接发布共用生成结果校验和模板构造。
+    private Mono<Template> fromResult(
+            RequestIdentity identity, TemplateDraftRequest request, String status, String visibility) {
         if (request == null) {
             return Mono.error(new ApiException(
                     HttpStatus.BAD_REQUEST,
@@ -241,7 +264,7 @@ public class Templates {
                                 assets, identity, task, request.resultAssetId(), RESULT_MESSAGES)
                         .then(Mono.defer(() -> requireParameterSchema(task)))
                         .flatMap(schema -> templates.insert(draft(
-                                identity, task, request, title, categoryKey, schema))));
+                                identity, task, request, title, categoryKey, schema, status, visibility))));
     }
 
     // 直接创建模板只接受真实资产封面，不接受客户端推导的生成来源。
@@ -414,6 +437,11 @@ public class Templates {
             return Mono.error(new ApiException(
                     HttpStatus.BAD_REQUEST, "template-title-too-long", "模板标题不能超过 512 个字符。"));
         }
+        var prompt = request.prompt() == null ? null : request.prompt().trim();
+        if (request.prompt() != null && prompt.isEmpty()) {
+            return Mono.error(new ApiException(
+                    HttpStatus.BAD_REQUEST, "template-prompt-required", "模板提示词不能为空。"));
+        }
         var categoryKey = ContentCategories.normalize(request.categoryKey());
         var validation = categoryKey == null
                 ? Mono.<Void>empty()
@@ -427,30 +455,34 @@ public class Templates {
                         return Mono.error(reviewConflict(
                                 "template-not-editable", "已审核、上架或归档中的模板不能编辑。"));
                     }
-                    var updated = new Template(
-                            template.id(),
-                            template.ownerId(),
-                            template.workspaceId(),
-                            template.name(),
-                            title,
-                            ContentText.normalizeNullable(request.description()),
-                            template.mediaType(),
-                            categoryKey,
-                            template.prompt(),
-                            template.settings(),
-                            template.parameterSchema(),
-                            template.coverAssetId(),
-                            ContentText.normalizedTags(request.tags()),
-                            template.metadata(),
-                            template.status(),
-                            template.visibility(),
-                            template.publishedAt(),
-                            template.createdAt(),
-                            now());
-                    return templates
-                            .updateContent(updated, updated.updatedAt())
-                            .switchIfEmpty(Mono.error(reviewConflict(
-                                    "template-not-editable", "模板状态已变更，无法编辑。")));
+                    var owner = new RequestIdentity(template.ownerId(), template.workspaceId());
+                    return validateCover(owner, template, request.coverAssetId())
+                            .map(coverAssetId -> new Template(
+                                    template.id(),
+                                    template.ownerId(),
+                                    template.workspaceId(),
+                                    template.name(),
+                                    title,
+                                    ContentText.normalizeNullable(request.description()),
+                                    template.mediaType(),
+                                    categoryKey,
+                                    prompt == null ? template.prompt() : prompt,
+                                    request.settings() == null ? template.settings() : request.settings(),
+                                    request.parameterSchema() == null
+                                            ? template.parameterSchema()
+                                            : request.parameterSchema(),
+                                    coverAssetId.orElse(null),
+                                    ContentText.normalizedTags(request.tags()),
+                                    template.metadata(),
+                                    template.status(),
+                                    template.visibility(),
+                                    template.publishedAt(),
+                                    template.createdAt(),
+                                    now()))
+                            .flatMap(updated -> templates
+                                    .updateContent(updated, updated.updatedAt())
+                                    .switchIfEmpty(Mono.error(reviewConflict(
+                                            "template-not-editable", "模板状态已变更，无法编辑。"))));
                 });
     }
 
@@ -491,7 +523,7 @@ public class Templates {
                         return Mono.error(reviewConflict(
                                 "template-not-editable", "只有草稿或已驳回模板可以编辑。"));
                     }
-                    return validateOwnerCover(identity, template, request.coverAssetId())
+                    return validateCover(identity, template, request.coverAssetId())
                             .map(coverAssetId -> {
                                 var updated = new Template(
                                         template.id(),
@@ -511,7 +543,7 @@ public class Templates {
                                                 ? template.settings()
                                                 : request.settings(),
                                         template.parameterSchema(),
-                                        coverAssetId,
+                                        coverAssetId.orElse(null),
                                         request.tags() == null
                                                 ? template.tags()
                                                 : ContentText.normalizedTags(request.tags()),
@@ -566,15 +598,15 @@ public class Templates {
     }
 
     // 未提交封面时保留原资产，提交后必须仍是同类型有效资产。
-    private Mono<UUID> validateOwnerCover(
+    private Mono<Optional<UUID>> validateCover(
             RequestIdentity identity, Template template, UUID requestedCoverAssetId) {
         if (requestedCoverAssetId == null) {
-            return Mono.just(template.coverAssetId());
+            return Mono.just(Optional.ofNullable(template.coverAssetId()));
         }
         return assets
                 .require(identity, requestedCoverAssetId)
                 .flatMap(cover -> template.mediaType().equals(cover.kind())
-                        ? Mono.just(requestedCoverAssetId)
+                        ? Mono.just(Optional.of(requestedCoverAssetId))
                         : Mono.error(new ApiException(
                                 HttpStatus.BAD_REQUEST,
                                 "template-cover-kind-mismatch",
@@ -634,12 +666,54 @@ public class Templates {
                 now());
     }
 
+    // 归属者列表保留内部元数据，同时补充签名后的封面预览。
+    private Mono<TemplateFeed> previewPage(
+            List<Template> fetched,
+            int limit,
+            Function<Template, Instant> sortTime,
+            String emptyState) {
+        var hasMore = fetched.size() > limit;
+        var candidates = hasMore ? fetched.subList(0, limit) : fetched;
+        return Flux.fromIterable(candidates)
+                .flatMapSequential(this::withPreviewMetadata, TEMPLATE_PREVIEW_CONCURRENCY)
+                .collectList()
+                .map(items -> page(items, hasMore, limit, sortTime, emptyState));
+    }
+
     // 公开视图抹除归属与内部元数据，只补充签名后的封面预览。
     private Mono<Template> publicView(Template template) {
-        return publicPreviewMetadata(template).map(metadata -> new Template(
+        return coverPreviewMetadata(template).map(metadata -> copyTemplate(
+                template,
+                null,
+                null,
+                metadata));
+    }
+
+    // 归属者视图保留内部元数据，并合并签名后的封面预览。
+    private Mono<Template> withPreviewMetadata(Template template) {
+        return coverPreviewMetadata(template).map(preview -> {
+            if (preview.isEmpty()) {
+                return template;
+            }
+            var metadata = new LinkedHashMap<String, Object>(template.metadata());
+            metadata.putAll(preview);
+            return copyTemplate(
+                    template,
+                    template.ownerId(),
+                    template.workspaceId(),
+                    Map.copyOf(metadata));
+        });
+    }
+
+    private static Template copyTemplate(
+            Template template,
+            String ownerId,
+            String workspaceId,
+            Map<String, Object> metadata) {
+        return new Template(
                 template.id(),
-                null,
-                null,
+                ownerId,
+                workspaceId,
                 template.name(),
                 template.title(),
                 template.description(),
@@ -655,11 +729,11 @@ public class Templates {
                 template.visibility(),
                 template.publishedAt(),
                 template.createdAt(),
-                template.updatedAt()));
+                template.updatedAt());
     }
 
     // 封面预览只从有效资产签名生成，失败时不影响模板列表。
-    private Mono<Map<String, Object>> publicPreviewMetadata(Template template) {
+    private Mono<Map<String, Object>> coverPreviewMetadata(Template template) {
         if (template.coverAssetId() == null) {
             return Mono.just(Map.of());
         }
@@ -708,14 +782,16 @@ public class Templates {
                 });
     }
 
-    // 新模板以草稿私有态创建，元数据记录来源任务与结果资产。
+    // 模板从生成结果创建，状态和可见性由发布范围决定。
     private Template draft(
             RequestIdentity identity,
             GenerationTask task,
             TemplateDraftRequest request,
             String title,
             String categoryKey,
-            Map<String, Object> parameterSchema) {
+            Map<String, Object> parameterSchema,
+            String status,
+            String visibility) {
         var now = now();
         var metadata = new LinkedHashMap<String, Object>();
         metadata.put("generationTaskId", task.id().toString());
@@ -736,11 +812,26 @@ public class Templates {
                 request.resultAssetId(),
                 ContentText.normalizedTags(request.tags()),
                 Map.copyOf(metadata),
-                CreationValues.CONTENT_STATUS_DRAFT,
-                CreationValues.VISIBILITY_PRIVATE,
-                null,
+                status,
+                visibility,
+                CreationValues.CONTENT_STATUS_PUBLISHED.equals(status) ? now : null,
                 now,
                 now);
+    }
+
+    // 空值默认私有，只接受 private 和 public。
+    private static String publishVisibility(String visibility) {
+        if (!StringUtils.hasText(visibility)) {
+            return CreationValues.VISIBILITY_PRIVATE;
+        }
+        var normalized = visibility.trim().toLowerCase(Locale.ROOT);
+        if (!PUBLISH_VISIBILITIES.contains(normalized)) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "template-visibility-invalid",
+                    "模板发布范围必须为私有或公开。");
+        }
+        return normalized;
     }
 
     // 直接创建不写入生成来源，元数据保持为空。

@@ -168,6 +168,10 @@ public class TemplateRepository {
                SET title = :title,
                    description = :description,
                    category_key = :categoryKey,
+                   prompt = :prompt,
+                   settings_jsonb = CAST(:settings AS jsonb),
+                   parameter_schema_jsonb = CAST(:parameterSchema AS jsonb),
+                   cover_asset_id = CAST(:coverAssetId AS uuid),
                    tags_jsonb = CAST(:tags AS jsonb),
                    updated_at = :updatedAt
              WHERE id = :id
@@ -367,6 +371,10 @@ public class TemplateRepository {
                 .sql(UPDATE_CONTENT_SQL)
                 .bind("id", template.id())
                 .bind("title", template.title());
+        spec = bindNullable(spec, "prompt", template.prompt(), String.class);
+        spec = spec.bind("settings", CreationRows.jsonObject(template.settings()))
+                .bind("parameterSchema", CreationRows.jsonObject(template.parameterSchema()));
+        spec = bindNullable(spec, "coverAssetId", template.coverAssetId(), UUID.class);
         spec = bindNullable(spec, "description", template.description(), String.class);
         spec = bindNullable(spec, "categoryKey", template.categoryKey(), String.class);
         spec = spec.bind("tags", CreationRows.jsonList(template.tags()))

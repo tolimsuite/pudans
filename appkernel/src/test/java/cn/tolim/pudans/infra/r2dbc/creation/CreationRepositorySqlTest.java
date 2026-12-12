@@ -143,6 +143,29 @@ class CreationRepositorySqlTest {
     }
 
     @Test
+    void interactionEventQueriesAreIdempotentAndBatchStates() {
+        var repository = new InteractionRepository(databaseClient);
+        var workId = UUID.randomUUID();
+
+        assertSql(
+                () -> repository.share(
+                        workId, IDENTITY.ownerId(), IDENTITY.workspaceId(), NOW),
+                "INSERT INTO work_interactions",
+                "share_count = share_count + (SELECT count(*) FROM changed)");
+        assertSql(
+                () -> repository.recordView(
+                        workId, IDENTITY.ownerId(), IDENTITY.workspaceId(), NOW),
+                "INSERT INTO work_interactions",
+                "RETURNING 1",
+                "view_count = view_count + (SELECT count(*) FROM changed)");
+        assertSql(
+                () -> repository.states(IDENTITY.ownerId(), List.of(workId)),
+                "bool_or(interaction_type = :likeType)",
+                "string_to_array(:workIds, ',')::uuid[]",
+                "GROUP BY work_id");
+    }
+
+    @Test
     void workQueriesReadJsonbAsText() {
         var repository = new WorkRepository(databaseClient);
         var work = work();

@@ -431,6 +431,37 @@ class TemplatesTest {
     }
 
     @Test
+    void ownedTemplateFeedExposesTheSignedCoverPreviewWithInternalMetadata() {
+        var coverAssetId = UUID.randomUUID();
+        var metadata = Map.<String, Object>of("generationTaskId", "task-1");
+        var published = template(
+                UUID.randomUUID(),
+                "alice",
+                "published",
+                "public",
+                NOW,
+                null,
+                NOW,
+                metadata,
+                "image",
+                coverAssetId);
+        when(templates.ownedFeed(
+                        eq("alice"), eq("workspace-a"), isNull(), isNull(), isNull(), eq(21)))
+                .thenReturn(Mono.just(List.of(published)));
+        when(assetRepository.findById(coverAssetId))
+                .thenReturn(Mono.just(asset(
+                        coverAssetId, UUID.randomUUID(), "image", "cover-file")));
+        when(storageTransfer.downloadUrl("cover-file", null))
+                .thenReturn(Mono.just(downloadUrl("https://storage.example/cover-file")));
+
+        StepVerifier.create(service.ownedFeed(ALICE, null, null, null, null))
+                .assertNext(feed -> assertThat(feed.items().getFirst().metadata())
+                        .containsEntry("generationTaskId", "task-1")
+                        .containsEntry("previewUrl", "https://storage.example/cover-file"))
+                .verifyComplete();
+    }
+
+    @Test
     void ownedFeedNormalizesTheMediaTypeAndStatusFilters() {
         when(templates.ownedFeed(
                         eq("alice"), eq("workspace-a"), eq("audio"), eq("submitted"), isNull(), eq(21)))
@@ -765,15 +796,32 @@ class TemplatesTest {
     }
 
     @Test
-    void keepsInternalMetadataWhenTheOwnerViewsAPublicTemplate() {
+    void keepsInternalMetadataAndAddsPreviewWhenTheOwnerViewsAPublicTemplate() {
         var templateId = UUID.randomUUID();
+        var coverAssetId = UUID.randomUUID();
         var metadata = Map.<String, Object>of("generationTaskId", "task-1");
         when(templates.findById(templateId))
                 .thenReturn(Mono.just(template(
-                        templateId, "alice", "published", "public", NOW, null, NOW, metadata)));
+                        templateId,
+                        "alice",
+                        "published",
+                        "public",
+                        NOW,
+                        null,
+                        NOW,
+                        metadata,
+                        "image",
+                        coverAssetId)));
+        when(assetRepository.findById(coverAssetId))
+                .thenReturn(Mono.just(asset(
+                        coverAssetId, UUID.randomUUID(), "image", "cover-file")));
+        when(storageTransfer.downloadUrl("cover-file", null))
+                .thenReturn(Mono.just(downloadUrl("https://storage.example/cover-file")));
 
         StepVerifier.create(service.view(ALICE, templateId))
-                .assertNext(template -> assertThat(template.metadata()).isEqualTo(metadata))
+                .assertNext(template -> assertThat(template.metadata())
+                        .containsEntry("generationTaskId", "task-1")
+                        .containsEntry("previewUrl", "https://storage.example/cover-file"))
                 .verifyComplete();
     }
 
@@ -826,6 +874,73 @@ class TemplatesTest {
                     assertThat(template.publishedAt()).isNull();
                 })
                 .verifyComplete();
+    }
+
+    @Test
+    void publishesAPrivateTemplateImmediatelyByDefault() {
+        var taskId = UUID.randomUUID();
+        var assetId = UUID.randomUUID();
+        stubPublishResult(taskId, assetId);
+        var request = new TemplateDraftRequest(
+                taskId, assetId, "Poster", "description", List.of(), Map.of(), null, null);
+
+        StepVerifier.create(service.publishFromResult(ALICE, request, false))
+                .assertNext(template -> {
+                    assertThat(template.status()).isEqualTo(CreationValues.CONTENT_STATUS_PUBLISHED);
+                    assertThat(template.visibility()).isEqualTo(CreationValues.VISIBILITY_PRIVATE);
+                    assertThat(template.publishedAt()).isEqualTo(NOW);
+                })
+                .verifyComplete();
+    }
+
+    @Test
+    void submitsAPublicTemplateForReviewForRegularUsers() {
+        var taskId = UUID.randomUUID();
+        var assetId = UUID.randomUUID();
+        stubPublishResult(taskId, assetId);
+        var request = new TemplateDraftRequest(
+                taskId, assetId, "Poster", "description", List.of(), Map.of(), null, "public");
+
+        StepVerifier.create(service.publishFromResult(ALICE, request, false))
+                .assertNext(template -> {
+                    assertThat(template.status()).isEqualTo(CreationValues.CONTENT_STATUS_SUBMITTED);
+                    assertThat(template.visibility()).isEqualTo(CreationValues.VISIBILITY_PUBLIC);
+                    assertThat(template.publishedAt()).isNull();
+                })
+                .verifyComplete();
+    }
+
+    @Test
+    void letsAdministratorsPublishPublicTemplatesDirectly() {
+        var taskId = UUID.randomUUID();
+        var assetId = UUID.randomUUID();
+        stubPublishResult(taskId, assetId);
+        var request = new TemplateDraftRequest(
+                taskId, assetId, "Poster", "description", List.of(), Map.of(), null, "public");
+
+        StepVerifier.create(service.publishFromResult(ALICE, request, true))
+                .assertNext(template -> {
+                    assertThat(template.status()).isEqualTo(CreationValues.CONTENT_STATUS_PUBLISHED);
+                    assertThat(template.visibility()).isEqualTo(CreationValues.VISIBILITY_PUBLIC);
+                    assertThat(template.publishedAt()).isEqualTo(NOW);
+                })
+                .verifyComplete();
+    }
+
+    @Test
+    void rejectsAnUnknownPublishVisibility() {
+        var request = new TemplateDraftRequest(
+                UUID.randomUUID(), UUID.randomUUID(), "Poster", null, List.of(), Map.of(), null, "followers");
+
+        StepVerifier.create(service.publishFromResult(ALICE, request, false))
+                .expectErrorSatisfies(error -> assertThat(error)
+                        .isInstanceOfSatisfying(ApiException.class, api -> {
+                            assertThat(api.getStatusCode().value()).isEqualTo(400);
+                            assertThat(api.getCode()).isEqualTo("template-visibility-invalid");
+                        }))
+                .verify();
+
+        verifyNoInteractions(generationTasks, assets, templates);
     }
 
     @Test
@@ -1083,7 +1198,11 @@ class TemplatesTest {
                 "  新标题  ",
                 "  新描述  ",
                 List.of("poster", " poster ", " "),
-                "video-cinema");
+                "video-cinema",
+                null,
+                null,
+                null,
+                null);
         when(templates.findById(templateId)).thenReturn(Mono.just(draft));
         when(categories.validate("video-cinema")).thenReturn(Mono.empty());
         when(templates.updateContent(any(Template.class), eq(NOW)))
@@ -1114,7 +1233,7 @@ class TemplatesTest {
 
         StepVerifier.create(service.update(
                         templateId,
-                        new TemplateUpdateRequest("新标题", null, List.of(), null)))
+                        new TemplateUpdateRequest("新标题", null, List.of(), null, null, null, null, null)))
                 .expectErrorSatisfies(error -> assertThat(error)
                         .isInstanceOfSatisfying(ApiException.class, api -> {
                             assertThat(api.getStatusCode().value()).isEqualTo(409);
@@ -1128,7 +1247,7 @@ class TemplatesTest {
     void rejectsAnUpdateWithoutATitle() {
         StepVerifier.create(service.update(
                         UUID.randomUUID(),
-                        new TemplateUpdateRequest(" ", null, null, null)))
+                        new TemplateUpdateRequest(" ", null, null, null, null, null, null, null)))
                 .expectErrorSatisfies(error -> assertThat(error)
                         .isInstanceOfSatisfying(ApiException.class, api -> {
                             assertThat(api.getStatusCode().value()).isEqualTo(400);
@@ -1136,6 +1255,50 @@ class TemplatesTest {
                         }))
                 .verify();
         verifyNoInteractions(templates);
+    }
+
+    @Test
+    void updatesPromptSettingsAndCoverForAnEditableTemplate() {
+        var templateId = UUID.randomUUID();
+        var oldCoverAssetId = UUID.randomUUID();
+        var newCoverAssetId = UUID.randomUUID();
+        var draft = template(
+                templateId,
+                "bob",
+                CreationValues.CONTENT_STATUS_DRAFT,
+                CreationValues.VISIBILITY_PRIVATE,
+                null,
+                null,
+                NOW,
+                Map.of(),
+                "image",
+                oldCoverAssetId);
+        var request = new TemplateUpdateRequest(
+                "新标题",
+                null,
+                List.of(),
+                null,
+                newCoverAssetId,
+                "  新提示词  ",
+                Map.of("ratio", "1:1"),
+                Map.of("mediaTypes", Map.of("image", Map.of())));
+        when(templates.findById(templateId)).thenReturn(Mono.just(draft));
+        when(assets.require(
+                        argThat(owner -> "bob".equals(owner.ownerId())
+                                && "workspace-a".equals(owner.workspaceId())),
+                        eq(newCoverAssetId)))
+                .thenReturn(Mono.just(asset(newCoverAssetId, null, "image", "cover-file")));
+        when(templates.updateContent(any(Template.class), eq(NOW)))
+                .thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
+
+        StepVerifier.create(service.update(templateId, request))
+                .assertNext(updated -> {
+                    assertThat(updated.prompt()).isEqualTo("新提示词");
+                    assertThat(updated.settings()).containsEntry("ratio", "1:1");
+                    assertThat(updated.parameterSchema()).containsKey("mediaTypes");
+                    assertThat(updated.coverAssetId()).isEqualTo(newCoverAssetId);
+                })
+                .verifyComplete();
     }
 
     @Test
@@ -1540,6 +1703,23 @@ class TemplatesTest {
                 publishedAt,
                 NOW,
                 updatedAt);
+    }
+
+    private void stubPublishResult(UUID taskId, UUID assetId) {
+        var task = succeededTask(taskId, assetId);
+        var schema = Map.<String, Object>of(
+                "mediaTypes",
+                Map.of(
+                        "image",
+                        Map.of(
+                                "supportedModes",
+                                List.of("text"),
+                                "parameters",
+                                Map.of("size", Map.of("type", "string")))));
+        when(generationTasks.requireOwned(ALICE, taskId)).thenReturn(Mono.just(task));
+        when(assets.require(ALICE, assetId)).thenReturn(Mono.just(asset(assetId, taskId)));
+        when(models.parameterSchema(task.modelId())).thenReturn(Mono.just(schema));
+        when(templates.insert(any())).thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
     }
 
     private static GenerationTask succeededTask(UUID taskId, UUID assetId) {

@@ -1,0 +1,25 @@
+apiVersion: pudans.tolim.cn/v1alpha1
+kind: Role
+metadata:
+  name: role-template-view-dans-template-review
+  labels:
+    pudans.tolim.cn/role-template: "true"
+  annotations:
+    rbac.authorization.pudans.tolim.cn/module: "DANS Creation"
+    rbac.authorization.pudans.tolim.cn/display-name: "AI 模板审核查看"
+    rbac.authorization.pudans.tolim.cn/ui-type: "menu"
+    rbac.authorization.pudans.tolim.cn/ui-action: "view"
+    rbac.authorization.pudans.tolim.cn/ui-menu: "console.template-review"
+    rbac.authorization.pudans.tolim.cn/ui-component: "template-review"
+    rbac.authorization.pudans.tolim.cn/ui-workspace: "console"
+    rbac.authorization.pudans.tolim.cn/ui-label: "AI 模板审核"
+    rbac.authorization.pudans.tolim.cn/ui-description: "审核公开发布的 AI 模板。"
+    rbac.authorization.pudans.tolim.cn/ui-icon: "lucide:badge-check"
+    rbac.authorization.pudans.tolim.cn/ui-group: "DANS 管控"
+    rbac.authorization.pudans.tolim.cn/ui-group-key: "dans"
+    rbac.authorization.pudans.tolim.cn/ui-parent: "创作"
+    rbac.authorization.pudans.tolim.cn/ui-parent-icon: "lucide:video"
+    rbac.authorization.pudans.tolim.cn/ui-order: "321"
+    rbac.authorization.pudans.tolim.cn/ui-permissions: '["template-review:view"]'
+    rbac.authorization.pudans.tolim.cn/dependencies: '[ "role-template-view-all-creation-content" ]'
+rules: []

@@ -11,4 +11,17 @@ public record TemplateDraftRequest(
         String description,
         List<String> tags,
         Map<String, Object> parameterSchema,
-        String categoryKey) {}
+        String categoryKey,
+        String visibility) {
+
+    public TemplateDraftRequest(
+            UUID generationTaskId,
+            UUID resultAssetId,
+            String title,
+            String description,
+            List<String> tags,
+            Map<String, Object> parameterSchema,
+            String categoryKey) {
+        this(generationTaskId, resultAssetId, title, description, tags, parameterSchema, categoryKey, null);
+    }
+}

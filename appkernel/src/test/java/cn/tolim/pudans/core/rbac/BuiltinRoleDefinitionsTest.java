@@ -90,6 +90,7 @@ class BuiltinRoleDefinitionsTest {
                         "creation-tasks",
                         "creation-assets",
                         "creation-content",
+                        "template-review",
                         "voice-library");
         assertThat(dansMenus).allSatisfy(role -> {
             var annotations = MetadataUtil.nullSafeAnnotations(role);

@@ -82,6 +82,11 @@ class SelfServiceRoleTemplateRulesTest {
                 roleName,
                 HttpMethod.POST,
                 API_PREFIX + "/storagefiles/file-a/download-url");
+        assertAllowed(
+                CREATION_CONTENT_TEMPLATE,
+                roleName,
+                HttpMethod.POST,
+                API_PREFIX + "/storagefiles/-/download-urls");
         assertAllowed(CREATION_CONTENT_TEMPLATE, roleName, HttpMethod.POST, API_PREFIX + "/assets/asset-a/-/reuse");
         assertDenied(CREATION_CONTENT_TEMPLATE, roleName, HttpMethod.POST, API_PREFIX + "/assets/-/items");
     }
@@ -95,6 +100,7 @@ class SelfServiceRoleTemplateRulesTest {
         assertAllowed(CREATION_CONTENT_TEMPLATE, roleName, HttpMethod.GET, API_PREFIX + "/works/-/mine");
         assertDenied(CREATION_CONTENT_TEMPLATE, roleName, HttpMethod.GET, API_PREFIX + "/works/-/all");
         assertAllowed(CREATION_CONTENT_TEMPLATE, roleName, HttpMethod.GET, API_PREFIX + "/works/work-a/view");
+        assertAllowed(CREATION_CONTENT_TEMPLATE, roleName, HttpMethod.GET, API_PREFIX + "/works/work-a/thumbnail");
         assertAllowed(CREATION_CONTENT_TEMPLATE, roleName, HttpMethod.GET, API_PREFIX + "/works/work-a/play");
         assertAllowed(CREATION_CONTENT_TEMPLATE, roleName, HttpMethod.POST, API_PREFIX + "/works/work-a/-/like");
         assertAllowed(CREATION_CONTENT_TEMPLATE, roleName, HttpMethod.POST, API_PREFIX + "/works/work-a/-/remix");
