@@ -3,6 +3,7 @@ package cn.tolim.pudans.core.ai.endpoint;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.assertj.core.api.Assertions.assertThat;
 
 import cn.tolim.pudans.contract.ai.dto.AiChatCatalog;
 import cn.tolim.pudans.contract.ai.dto.AiCreationCatalog;
@@ -10,8 +11,13 @@ import cn.tolim.pudans.contract.ai.dto.AiModelCapability;
 import cn.tolim.pudans.contract.ai.dto.AiToolDescriptor;
 import cn.tolim.pudans.contract.creation.GenerationTask;
 import cn.tolim.pudans.core.ai.catalog.AiCatalogs;
+import cn.tolim.pudans.core.ai.catalog.AiCreationCatalogCache;
 import cn.tolim.pudans.infra.utils.ReactiveRequestIdentity;
 import cn.tolim.pudans.infra.utils.RequestIdentity;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -20,6 +26,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.reactive.server.WebTestClient;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -37,7 +44,9 @@ class AiCatalogEndpointTest {
 
     @BeforeEach
     void setUp() {
-        var endpoint = new AiCatalogEndpoint(catalogs, identity);
+        var cache = new AiCreationCatalogCache(
+                Duration.ofSeconds(60), Clock.fixed(Instant.parse("2026-12-12T00:00:00Z"), ZoneOffset.UTC));
+        var endpoint = new AiCatalogEndpoint(catalogs, cache, identity);
         client = WebTestClient.bindToRouterFunction(endpoint.endpoint()).build();
     }
 
@@ -173,14 +182,18 @@ class AiCatalogEndpointTest {
     }
 
     @Test
-    void rejectsAMissingCreationModeWithoutReturningModels() {
+    void returnsTheAggregatedCreationCatalogWithoutMode() {
+        when(identity.resolve(any())).thenReturn(Mono.just(new RequestIdentity("alice", "workspace-a")));
+        when(catalogs.creationAll("workspace-a")).thenReturn(Mono.just(new AiCreationCatalog(List.of())));
+
         client.get()
                 .uri("/catalogs/-/creation")
                 .exchange()
                 .expectStatus()
-                .isBadRequest();
-
-        verifyNoInteractions(catalogs, identity);
+                .isOk()
+                .expectBody()
+                .jsonPath("$.mediaModes.length()")
+                .isEqualTo(0);
     }
 
     @Test
@@ -208,6 +221,28 @@ class AiCatalogEndpointTest {
                 .expectBody()
                 .jsonPath("$.mediaModes.length()")
                 .isEqualTo(0);
+    }
+
+    @Test
+    void returnsNotModifiedWhenTheCreationCatalogEtagMatches() {
+        when(identity.resolve(any())).thenReturn(Mono.just(new RequestIdentity("alice", "workspace-a")));
+        when(catalogs.creationAll("workspace-a")).thenReturn(Mono.just(new AiCreationCatalog(List.of())));
+        var first = client.get()
+                .uri("/catalogs/-/creation")
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .returnResult();
+        var etag = first.getResponseHeaders().getETag();
+        assertThat(etag).isNotBlank();
+
+        client.get()
+                .uri("/catalogs/-/creation")
+                .header(HttpHeaders.IF_NONE_MATCH, etag)
+                .exchange()
+                .expectStatus()
+                .isNotModified();
     }
 
     @Test
