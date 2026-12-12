@@ -9,6 +9,7 @@ import { confirmGlobalDialog } from "@/components/ui";
 import { localShareWarning, shareCountWarning, shareLink, shareSuccessMessage } from "@/composables/share";
 import { useCopyToClipboard } from "@/hooks/ui/use-copy-to-clipboard";
 import { useMessagePrompt } from "@/hooks/ui/use-message-prompt";
+import { useIntersectionObserver } from "@/hooks/utils/use-intersection-observer";
 import { consoleErrorMessage } from "@/modules/_workspace/_console/composables/_errors";
 import { useConsoleSession } from "@/modules/_workspace/_console/composables/_session";
 import { generationTaskProgress } from "@/modules/_workspace/_console/modules/dans/creation-tasks/composables/_task-status";
@@ -56,7 +57,8 @@ import {
 } from "../composables/_create";
 import { CREATION_TASKS_QUERY_KEY, retryGenerationTask, selfPublishGeneratedWork } from "../composables/_generation";
 import styles from "../styles/create-view.module.css";
-import { TemplatePublishDialog } from "./template-publish-dialog";
+import { ShareDialog } from "./share-dialog";
+import { TemplatePublishDialog, type TemplatePublishSource } from "./template-publish-dialog";
 
 type WorkTask = {
     createdAt?: string;
@@ -101,6 +103,10 @@ const GENERIC_MEDIA_NAME =
 const DISMISSED_TASKS_KEY = "pudans.index.create.dismissed-failed-tasks";
 
 const EMPTY_DISMISSED_TASKS: readonly string[] = [];
+
+const INITIAL_VISIBLE_CARDS = 24;
+
+const VISIBLE_CARD_BATCH = 24;
 
 const dismissedTaskListeners = new Set<() => void>();
 
@@ -267,16 +273,42 @@ type TemplateAsset = {
     taskId: string;
 };
 
-function templateAssetOf(card: WorkCard): TemplateAsset | null {
-    const taskId = card.taskId?.trim();
-    const assetId = card.resultAsset?.id?.trim();
-    const kind = card.resultAsset?.kind?.toLowerCase();
+function templateAssetOfWork(work: WorkRecord): TemplateAsset | null {
+    const generationTaskId = work.metadata?.generationTaskId;
+    const resultAssetId = work.metadata?.resultAssetId;
+    const taskId = typeof generationTaskId === "string" ? generationTaskId.trim() : "";
+    const assetId =
+        typeof resultAssetId === "string" && resultAssetId.trim()
+            ? resultAssetId.trim()
+            : (work.primaryAssetId?.trim() ?? "");
 
-    if (!taskId || !assetId || (kind !== "image" && kind !== "video")) {
+    return taskId && assetId ? { assetId, taskId } : null;
+}
+
+function templateAssetOf(card: WorkCard, workTemplateAssets: ReadonlyMap<string, TemplateAsset>): TemplateAsset | null {
+    const kind = card.resultAsset?.kind?.toLowerCase() ?? card.item.kind?.toLowerCase();
+
+    if (kind !== "image" && kind !== "video") {
         return null;
     }
 
-    return { assetId, taskId };
+    const assetId = card.resultAsset?.id?.trim();
+    const taskId = card.taskId?.trim();
+
+    if (assetId && taskId) {
+        return { assetId, taskId };
+    }
+
+    const workId = card.item.workId?.trim();
+    const workTemplateAsset = workId ? workTemplateAssets.get(workId) : undefined;
+
+    if (workTemplateAsset) {
+        return workTemplateAsset;
+    }
+
+    const itemAssetId = card.item.assetId?.trim();
+
+    return itemAssetId ? (workTemplateAssets.get(itemAssetId) ?? null) : null;
 }
 
 export function CreateShowcaseFeed({
@@ -291,7 +323,12 @@ export function CreateShowcaseFeed({
     // 作品与生成任务共用卡片网格，任务只展示真实状态和重试入口
     const { copy } = useCopyToClipboard();
     const [selectedDetail, setSelectedDetail] = useState<{ card: WorkCard; item: ExploreItem } | null>(null);
-    const [templateSource, setTemplateSource] = useState<TemplateAsset | null>(null);
+    const [templateSource, setTemplateSource] = useState<TemplatePublishSource | null>(null);
+    const [privateShare, setPrivateShare] = useState<{
+        resourceId: string;
+        resourceType: "generation" | "work";
+        title: string;
+    } | null>(null);
     const [renaming, setRenaming] = useState<{ assetId?: string; title: string; workId?: string } | null>(null);
     const dismissedTaskIds = useSyncExternalStore(
         subscribeDismissedTasks,
@@ -328,6 +365,29 @@ export function CreateShowcaseFeed({
             ),
         [myPublishedWorks],
     );
+    const workTemplateAssets = useMemo(() => {
+        const map = new Map<string, TemplateAsset>();
+
+        for (const work of myPublishedWorks) {
+            const templateAsset = templateAssetOfWork(work);
+
+            if (!templateAsset) {
+                continue;
+            }
+
+            const workId = work.id?.trim();
+            const primaryAssetId = work.primaryAssetId?.trim();
+
+            if (workId) {
+                map.set(workId, templateAsset);
+            }
+            if (primaryAssetId) {
+                map.set(primaryAssetId, templateAsset);
+            }
+        }
+
+        return map;
+    }, [myPublishedWorks]);
     const currentAuthorName =
         sessionQuery.data?.username?.trim() || sessionQuery.data?.displayName?.trim() || "当前用户";
     const currentAuthorAvatar = sessionQuery.data?.avatar?.trim() || undefined;
@@ -628,14 +688,55 @@ export function CreateShowcaseFeed({
             ? [pinnedTaskCard, ...ordered.filter((card) => card.key !== pinnedTaskCard.key)]
             : ordered;
     }, [completedCards, completedTaskCards, taskCards, tasks]);
-    const selectedTemplateAsset = selectedDetail ? templateAssetOf(selectedDetail.card) : null;
-    const openTemplatePublish = () => {
-        if (!selectedTemplateAsset) {
+    const [visibleCardCount, setVisibleCardCount] = useState(INITIAL_VISIBLE_CARDS);
+    const lastLoadedCount = useRef(0);
+    const { ref: loadMoreRef, isIntersecting: loadMoreVisible } = useIntersectionObserver<HTMLDivElement>({
+        rootMargin: "600px",
+    });
+
+    useEffect(() => {
+        if (!loadMoreVisible || visibleCardCount >= cards.length || lastLoadedCount.current === visibleCardCount) {
             return;
         }
 
+        const nextCount = Math.min(visibleCardCount + VISIBLE_CARD_BATCH, cards.length);
+        lastLoadedCount.current = nextCount;
+        setVisibleCardCount(nextCount);
+    }, [cards.length, loadMoreVisible, visibleCardCount]);
+
+    const visibleCards = useMemo(
+        () => cards.slice(0, Math.max(INITIAL_VISIBLE_CARDS, visibleCardCount)),
+        [cards, visibleCardCount],
+    );
+    const selectedTemplateAsset = selectedDetail ? templateAssetOf(selectedDetail.card, workTemplateAssets) : null;
+    const openTemplatePublish = () => {
+        if (!selectedDetail || !selectedTemplateAsset) {
+            return;
+        }
+
+        const card = selectedDetail.card;
+        const item = selectedDetail.item;
+        const task = tasks.find((candidate) => candidate.id === selectedTemplateAsset.taskId);
+        const mediaType =
+            card.resultAsset?.kind?.trim().toLowerCase() ||
+            item.kind?.trim().toLowerCase() ||
+            task?.mediaType?.trim().toLowerCase();
+        const prompt = card.resultAsset?.prompt?.trim() || item.prompt?.trim() || task?.prompt?.trim();
+        const model = item.model?.trim() || (task ? taskModelLabel(task, modelsByMediaMode) : undefined);
+        const title = item.title?.trim() || (card.resultAsset ? preferredAssetTitle(card.resultAsset.name) : undefined);
+        const thumbnailUrl =
+            item.thumbnailUrl?.trim() || (mediaType === "image" ? item.playbackUrl?.trim() : undefined);
+
         setSelectedDetail(null);
-        setTemplateSource(selectedTemplateAsset);
+        setTemplateSource({
+            ...(mediaType ? { mediaType } : {}),
+            ...(model ? { model } : {}),
+            ...(prompt ? { prompt } : {}),
+            ...(thumbnailUrl ? { thumbnailUrl } : {}),
+            ...(title ? { title } : {}),
+            generationTaskId: selectedTemplateAsset.taskId,
+            resultAssetId: selectedTemplateAsset.assetId,
+        });
     };
     const openDetail = useCallback((card: WorkCard, item: ExploreItem, trigger: HTMLButtonElement) => {
         triggerRef.current = trigger;
@@ -648,14 +749,37 @@ export function CreateShowcaseFeed({
         window.requestAnimationFrame(() => trigger?.focus());
     }, []);
     const shareCard = async (card: WorkCard) => {
+        const publicWorkId =
+            card.item.workId ?? (card.resultAsset ? workIdByAssetId.get(card.resultAsset.id) : undefined);
+
+        if (!publicWorkId) {
+            const workId =
+                card.item.workId ?? (card.resultAsset ? workIdByAssetId.get(card.resultAsset.id) : undefined);
+            const resource =
+                card.taskId && card.resultAsset
+                    ? { resourceId: card.taskId, resourceType: "generation" as const }
+                    : workId
+                      ? { resourceId: workId, resourceType: "work" as const }
+                      : null;
+
+            if (!resource) {
+                prompt.warning("该内容暂不支持分享。");
+                return;
+            }
+
+            setSelectedDetail(null);
+            setPrivateShare({
+                ...resource,
+                title: exploreItemTitle(card.item),
+            });
+            return;
+        }
+
         if (sharingKey) {
             return;
         }
 
         setSharingKey(card.key);
-        const publicWorkId =
-            card.item.workId ?? (card.resultAsset ? workIdByAssetId.get(card.resultAsset.id) : undefined);
-        const publicShare = Boolean(publicWorkId);
 
         try {
             const { outcome, url: shareUrl } = await shareLink({
@@ -679,16 +803,14 @@ export function CreateShowcaseFeed({
                 return;
             }
 
-            if (publicWorkId) {
-                try {
-                    await shareMutation.mutateAsync(publicWorkId);
-                } catch (error) {
-                    prompt.warning(shareCountWarning(outcome, consoleErrorMessage(error)));
-                    return;
-                }
+            try {
+                await shareMutation.mutateAsync(publicWorkId);
+            } catch (error) {
+                prompt.warning(shareCountWarning(outcome, consoleErrorMessage(error)));
+                return;
             }
 
-            prompt.success(shareSuccessMessage(outcome, publicShare ? "member" : "restricted"));
+            prompt.success(shareSuccessMessage(outcome, "member"));
         } finally {
             setSharingKey(null);
         }
@@ -772,7 +894,7 @@ export function CreateShowcaseFeed({
                     data-count={cards.length}
                     data-testid="creation-work-grid"
                 >
-                    {cards.map((card, index) =>
+                    {visibleCards.map((card, index) =>
                         card.resultAsset ? (
                             <TaskResultCard
                                 asset={card.resultAsset}
@@ -805,6 +927,9 @@ export function CreateShowcaseFeed({
                         ),
                     )}
                 </div>
+                {visibleCards.length < cards.length ? (
+                    <div aria-hidden className="h-px w-full" ref={loadMoreRef} />
+                ) : null}
             </section>
             {renaming ? (
                 <WorkRenameDialog
@@ -824,10 +949,14 @@ export function CreateShowcaseFeed({
                 />
             ) : null}
             {templateSource ? (
-                <TemplatePublishDialog
-                    generationTaskId={templateSource.taskId}
-                    onClose={() => setTemplateSource(null)}
-                    resultAssetId={templateSource.assetId}
+                <TemplatePublishDialog onClose={() => setTemplateSource(null)} source={templateSource} />
+            ) : null}
+            {privateShare ? (
+                <ShareDialog
+                    onClose={() => setPrivateShare(null)}
+                    resourceId={privateShare.resourceId}
+                    resourceType={privateShare.resourceType}
+                    title={privateShare.title}
                 />
             ) : null}
             {selectedDetail ? (

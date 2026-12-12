@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import Image from "next/image";
 import Link from "next/link";
@@ -10,12 +10,13 @@ import { useQuery } from "@tanstack/react-query";
 import { Button, Loading } from "tdesign-react";
 
 import { consoleErrorMessage } from "@/modules/_workspace/_console/composables/_errors";
-import { createStorageFileDownloadUrl } from "@/modules/_workspace/_console/composables/_storage";
+import { createStorageFileDownloadUrls } from "@/modules/_workspace/_console/composables/_storage";
 import { indexGenerationHref } from "@/routes/(_workspace)/(_index)/paths";
 
-import { getGenerationTaskResult } from "../composables/_generation";
+import { CREATE_GENERATION_FILE_URLS_QUERY_KEY, CREATE_GENERATION_RESULTS_QUERY_KEY } from "../composables/_create";
+import { getGenerationTaskResults } from "../composables/_generation";
 import styles from "../styles/create-view.module.css";
-import { TemplatePublishDialog } from "./template-publish-dialog";
+import { ShareDialog } from "./share-dialog";
 
 const DOWNLOAD_URL_STALE_TIME = 4 * 60 * 1000;
 const PREVIEW_IMAGE_SIZES = "(max-width: 767px) 50vw, (max-width: 1279px) 33vw, 25vw";
@@ -23,118 +24,118 @@ const DEFAULT_MEDIA_ASPECT_RATIO = "3 / 4";
 
 type StoredResult = ArchivedResult & { fileId: string };
 type CompletedTask = GenerationTaskSummary & { id: string };
-type ResultFileEntry = {
-    assetId?: string;
-    file: StoredResult;
-};
 
 type CreateGenerationTilesProps = {
     tasks: GenerationTaskSummary[];
 };
 
 export function CreateGenerationTiles({ tasks }: CreateGenerationTilesProps) {
-    return (
-        <>
-            {tasks.filter(isCompletedTask).map((task) => (
-                <GenerationTaskTiles key={task.id} task={task} />
-            ))}
-        </>
+    const completedTasks = useMemo(() => tasks.filter(isCompletedTask), [tasks]);
+    const taskIds = useMemo(
+        () => [...new Set(completedTasks.flatMap((task) => (task.id ? [task.id] : [])))].slice(0, 50),
+        [completedTasks],
     );
-}
-
-function GenerationTaskTiles({ task }: { task: CompletedTask }) {
     const resultQuery = useQuery({
-        queryFn: () => getGenerationTaskResult(task.id),
-        queryKey: ["index", "creation", "generation-result", task.id],
+        enabled: taskIds.length > 0,
+        queryFn: () => getGenerationTaskResults(taskIds),
+        queryKey: [...CREATE_GENERATION_RESULTS_QUERY_KEY, taskIds.join(",")],
+        staleTime: 30_000,
     });
-    const storageFiles = resultQuery.data?.storageFiles ?? [];
-    const resultAssetIds = resultQuery.data?.resultAssetIds ?? [];
-    const registrationState = resultQuery.data?.registrationState;
-    const multiFileResult = storageFiles.length > 1;
-    // 多结果任务缺少文件与资产的可靠对应关系，禁止猜测映射。
-    const filesMappable =
-        registrationState === "registered" &&
-        storageFiles.length === 1 &&
-        resultAssetIds.length === 1 &&
-        storageFiles.every((file) => Boolean(file.fileId)) &&
-        resultAssetIds.every((assetId) => Boolean(assetId?.trim()));
-    const files: ResultFileEntry[] = storageFiles.flatMap((file, index) =>
-        file.fileId
-            ? [
-                  {
-                      assetId: filesMappable ? resultAssetIds[index] : undefined,
-                      file: file as StoredResult,
-                  },
-              ]
-            : [],
+    const resultsByTask = useMemo(
+        () =>
+            new Map(
+                (resultQuery.data ?? []).flatMap((result) => (result.taskId ? [[result.taskId, result] as const] : [])),
+            ),
+        [resultQuery.data],
     );
-
-    if (resultQuery.isPending) {
-        return <GenerationTilePlaceholder />;
-    }
-    if (resultQuery.isError) {
-        return (
-            <GenerationTileState
-                message={consoleErrorMessage(resultQuery.error)}
-                onRetry={() => void resultQuery.refetch()}
-            />
-        );
-    }
-    if (files.length === 0) {
-        return <GenerationTileState message="结果文件尚未归档。" onRetry={() => void resultQuery.refetch()} />;
-    }
-
-    const templateMediaSupported = supportsTemplateMedia(task, files);
-    const publishBlockedReason = multiFileResult
-        ? "当前生成任务包含多个结果，暂不支持发布为模板。"
-        : filesMappable
-          ? undefined
-          : "结果资产尚未完成登记，暂时无法发布为模板。";
+    const fileIds = useMemo(
+        () =>
+            [
+                ...new Set(
+                    [...resultsByTask.values()].flatMap((result) =>
+                        (result.storageFiles ?? []).flatMap((file) => (file.fileId ? [file.fileId] : [])),
+                    ),
+                ),
+            ].slice(0, 100),
+        [resultsByTask],
+    );
+    const urlsQuery = useQuery({
+        enabled: fileIds.length > 0,
+        queryFn: () => createStorageFileDownloadUrls(fileIds),
+        queryKey: [...CREATE_GENERATION_FILE_URLS_QUERY_KEY, fileIds.join(",")],
+        staleTime: DOWNLOAD_URL_STALE_TIME,
+    });
 
     return (
         <>
-            {files.map((entry) => (
-                <GenerationMediaTile
-                    assetId={entry.assetId}
-                    file={entry.file}
-                    key={entry.file.fileId}
-                    publishBlockedReason={publishBlockedReason}
-                    taskId={task.id}
-                    templateMediaSupported={templateMediaSupported}
-                />
-            ))}
+            {completedTasks.map((task) => {
+                if (resultQuery.isPending) {
+                    return <GenerationTilePlaceholder key={task.id} />;
+                }
+                if (resultQuery.isError) {
+                    return (
+                        <GenerationTileState
+                            key={task.id}
+                            message={consoleErrorMessage(resultQuery.error)}
+                            onRetry={() => void resultQuery.refetch()}
+                        />
+                    );
+                }
+
+                const result = resultsByTask.get(task.id);
+                const files = (result?.storageFiles ?? []).flatMap((file) =>
+                    file.fileId ? [file as StoredResult] : [],
+                );
+
+                if (!result || files.length === 0) {
+                    return (
+                        <GenerationTileState
+                            key={task.id}
+                            message="结果文件尚未归档。"
+                            onRetry={() => void resultQuery.refetch()}
+                        />
+                    );
+                }
+
+                return files.map((file) => (
+                    <GenerationMediaTile
+                        file={file}
+                        key={`${task.id}:${file.fileId}`}
+                        onRetryUrl={() => void urlsQuery.refetch()}
+                        taskId={task.id}
+                        url={urlsQuery.data?.[file.fileId]?.url}
+                        urlError={urlsQuery.isError}
+                        urlPending={urlsQuery.isPending}
+                    />
+                ));
+            })}
         </>
     );
 }
-
 function GenerationMediaTile({
-    assetId,
     file,
-    publishBlockedReason,
+    onRetryUrl,
     taskId,
-    templateMediaSupported,
+    url,
+    urlError,
+    urlPending,
 }: {
-    assetId?: string;
     file: StoredResult;
-    publishBlockedReason?: string;
+    onRetryUrl: () => void;
     taskId: string;
-    templateMediaSupported: boolean;
+    url?: string;
+    urlError: boolean;
+    urlPending: boolean;
 }) {
     const videoRef = useRef<HTMLVideoElement>(null);
     const [aspectRatio, setAspectRatio] = useState(DEFAULT_MEDIA_ASPECT_RATIO);
-    const [publishOpen, setPublishOpen] = useState(false);
-    const urlQuery = useQuery({
-        queryFn: () => createStorageFileDownloadUrl(file.fileId),
-        queryKey: ["index", "creation", "generation-file-url", file.fileId],
-        staleTime: DOWNLOAD_URL_STALE_TIME,
-    });
-    const url = urlQuery.data;
+    const [shareOpen, setShareOpen] = useState(false);
 
-    if (urlQuery.isPending) {
+    if (urlPending) {
         return <GenerationTilePlaceholder />;
     }
-    if (urlQuery.isError || !url) {
-        return <GenerationTileState message="结果地址读取失败。" onRetry={() => void urlQuery.refetch()} />;
+    if (urlError || !url) {
+        return <GenerationTileState message="结果地址读取失败。" onRetry={onRetryUrl} />;
     }
 
     const href = indexGenerationHref(taskId);
@@ -211,61 +212,21 @@ function GenerationMediaTile({
                     <Link className={styles.generationTileAction} href={href}>
                         做同款
                     </Link>
-                    {templateMediaSupported ? (
-                        <Button
-                            disabled={!assetId}
-                            onClick={() => setPublishOpen(true)}
-                            size="small"
-                            title={assetId ? undefined : publishBlockedReason}
-                        >
-                            发布为模板
-                        </Button>
-                    ) : null}
+                    <Button onClick={() => setShareOpen(true)} size="small" variant="outline">
+                        分享
+                    </Button>
                 </div>
-                {templateMediaSupported && !assetId ? (
-                    <span
-                        aria-live="polite"
-                        style={{
-                            position: "absolute",
-                            zIndex: 2,
-                            top: 8,
-                            left: 8,
-                            right: 8,
-                            padding: "4px 8px",
-                            borderRadius: 6,
-                            color: "#fff",
-                            background: "rgb(12 16 24 / 72%)",
-                            fontSize: 11,
-                            lineHeight: "16px",
-                            pointerEvents: "none",
-                        }}
-                    >
-                        {publishBlockedReason}
-                    </span>
-                ) : null}
             </div>
-            {publishOpen && assetId ? (
-                <TemplatePublishDialog
-                    generationTaskId={taskId}
-                    onClose={() => setPublishOpen(false)}
-                    resultAssetId={assetId}
+            {shareOpen ? (
+                <ShareDialog
+                    onClose={() => setShareOpen(false)}
+                    resourceId={taskId}
+                    resourceType="generation"
+                    title={file.originalName ?? "生成结果"}
                 />
             ) : null}
         </>
     );
-}
-
-function supportsTemplateMedia(task: CompletedTask, files: ResultFileEntry[]): boolean {
-    const mediaType = task.mediaType?.toLowerCase();
-
-    if (mediaType === "image" || mediaType === "video") {
-        return true;
-    }
-    if (mediaType) {
-        return false;
-    }
-
-    return files.some((entry) => isImageResult(entry.file) || isVideoResult(entry.file));
 }
 
 function GenerationTilePlaceholder() {

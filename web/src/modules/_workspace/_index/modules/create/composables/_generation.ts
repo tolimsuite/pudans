@@ -4,7 +4,6 @@ import {
     type GenerationTaskResultView,
     type GenerationTaskStatusView,
     type GenerationTaskSummary,
-    apiClient,
     axiosInstance,
 } from "@pudans-dev/api-client";
 import { useQuery } from "@tanstack/react-query";
@@ -14,6 +13,7 @@ import { CREATION_CATALOG_QUERY_KEY } from "@/modules/_workspace/_console/module
 import { isActiveGenerationTaskStatus } from "@/modules/_workspace/_console/modules/dans/creation-tasks/composables/_task-status";
 
 import { uploadWorkspaceAssets } from "../../../composables/_workspace-assets";
+import { GENERATION_TASKS_QUERY_ROOT, useGenerationTaskEvents } from "./_generation-events";
 
 const API_ROOT = "/apis/api.pudans.tolim.cn/v1alpha1";
 const CREATION_UPLOAD_MODULE = "creation";
@@ -33,7 +33,7 @@ const SUPPORTED_OPERATIONS = new Set([
 ]);
 
 export { CREATION_CATALOG_QUERY_KEY };
-export const CREATION_TASKS_QUERY_KEY = ["index", "creation", "generation-tasks"] as const;
+export const CREATION_TASKS_QUERY_KEY = GENERATION_TASKS_QUERY_ROOT;
 
 export function isActiveGenerationTask(task: GenerationTaskSummary): boolean {
     return isActiveGenerationTaskStatus(task.status);
@@ -68,18 +68,21 @@ export function resolveGenerationAspectRatio(
     );
 }
 
-// 生成中的任务保持轮询，完成后停止请求。
+// 活跃任务由 SSE 驱动，30 秒轮询只用于断流兜底。
 export function useCreationTasks(limit = 24, enabled = true) {
-    return useQuery({
+    const query = useQuery({
         enabled,
         queryFn: () => listGenerationTasks(limit),
         queryKey: [...CREATION_TASKS_QUERY_KEY, limit],
         refetchInterval: (query) => {
             const tasks = query.state.data ?? [];
 
-            return tasks.some((task) => isActiveGenerationTask(task)) ? 3000 : false;
+            return tasks.some((task) => isActiveGenerationTask(task)) ? 30_000 : false;
         },
     });
+    useGenerationTaskEvents(query.data ?? []);
+
+    return query;
 }
 
 export type CreationSettingValues = {
@@ -117,78 +120,11 @@ export type CreationGenerationRequest = {
     sessionId?: string;
     settings: Record<string, unknown>;
 };
-// 按操作模式并发取目录再合并，避免单次请求返回全部重数据。
+// 服务端一次返回全部创作模式，前端不再按 12 个 operation 发请求。
 export async function getCreationCatalog(): Promise<AiCreationCatalog> {
-    const modes = [...SUPPORTED_OPERATIONS];
-    const catalogs = await Promise.all(
-        modes.map(async (mode) => (await apiClient.aiCatalog.getAiCreationCatalog({ mode })).data),
-    );
-    // 后端按模式过滤，合并各模式结果后按标识去重。
-    return { mediaModes: mergeMediaModes(catalogs) };
-}
+    const response = await axiosInstance.get<AiCreationCatalog>(`${API_ROOT}/catalogs/-/creation`);
 
-type CreationMediaMode = NonNullable<AiCreationCatalog["mediaModes"]>[number];
-type CreationModel = NonNullable<CreationMediaMode["models"]>[number];
-type CreationCatalogItem = NonNullable<CreationMediaMode["operations"]>[number];
-
-// 各模式目录分别请求，再按 mode、model、operation 标识合并去重。
-function mergeMediaModes(catalogs: AiCreationCatalog[]): CreationMediaMode[] {
-    const merged = new Map<
-        string,
-        {
-            defaultModelId?: string;
-            id: string;
-            label?: string;
-            models: Map<string, CreationModel>;
-            operations: Map<string, CreationCatalogItem>;
-            parameterOptions: Map<string, CreationCatalogItem>;
-        }
-    >();
-
-    for (const catalog of catalogs) {
-        for (const mode of catalog.mediaModes ?? []) {
-            if (!mode.id) {
-                continue;
-            }
-
-            const entry = merged.get(mode.id) ?? {
-                defaultModelId: mode.defaultModelId,
-                id: mode.id,
-                label: mode.label,
-                models: new Map<string, CreationModel>(),
-                operations: new Map<string, CreationCatalogItem>(),
-                parameterOptions: new Map<string, CreationCatalogItem>(),
-            };
-
-            entry.defaultModelId ??= mode.defaultModelId;
-            for (const model of mode.models ?? []) {
-                if (model.id) {
-                    entry.models.set(model.id, model);
-                }
-            }
-            for (const operation of mode.operations ?? []) {
-                if (operation.key) {
-                    entry.operations.set(operation.key, operation);
-                }
-            }
-            for (const option of mode.parameterOptions ?? []) {
-                if (option.key) {
-                    entry.parameterOptions.set(option.key, option);
-                }
-            }
-
-            merged.set(mode.id, entry);
-        }
-    }
-
-    return [...merged.values()].map((entry) => ({
-        defaultModelId: entry.defaultModelId,
-        id: entry.id,
-        label: entry.label,
-        models: [...entry.models.values()],
-        operations: [...entry.operations.values()],
-        parameterOptions: [...entry.parameterOptions.values()],
-    }));
+    return { mediaModes: response.data.mediaModes ?? [] };
 }
 
 export async function listGenerationTasks(limit = 8, sessionId?: string): Promise<GenerationTaskSummary[]> {
@@ -202,16 +138,33 @@ export async function listGenerationTasks(limit = 8, sessionId?: string): Promis
 
 // 会话历史按会话拉取生成任务，未终结任务保持轮询。
 export function useSessionGenerationTasks(sessionId: string | null) {
-    return useQuery({
+    const query = useQuery({
         enabled: Boolean(sessionId),
         queryFn: () => listGenerationTasks(100, sessionId ?? undefined),
         queryKey: [...CREATION_TASKS_QUERY_KEY, "session", sessionId],
         refetchInterval: (query) => {
             const tasks = query.state.data ?? [];
 
-            return tasks.some((task) => isActiveGenerationTask(task)) ? 2500 : false;
+            return tasks.some((task) => isActiveGenerationTask(task)) ? 30_000 : false;
         },
     });
+    useGenerationTaskEvents(query.data ?? []);
+
+    return query;
+}
+
+export async function getGenerationTaskResults(taskIds: readonly string[]): Promise<GenerationTaskResultView[]> {
+    const ids = [...new Set(taskIds.filter(Boolean))];
+
+    if (ids.length === 0) {
+        return [];
+    }
+
+    const response = await axiosInstance.get<GenerationTaskResultView[]>(`${API_ROOT}/generationtasks/-/results`, {
+        params: { ids: ids.join(",") },
+    });
+
+    return Array.isArray(response.data) ? response.data : [];
 }
 
 export async function getGenerationTaskResult(taskId: string): Promise<GenerationTaskResultView> {

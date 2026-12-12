@@ -5,8 +5,31 @@ import type { Activity, Template } from "@/modules/_workspace/_console/modules/d
 
 const API_ROOT = "/apis/api.pudans.tolim.cn/v1alpha1";
 
-type FeedResponse<T> = {
-    items?: T[];
+export type ActivityPage = {
+    emptyState?: string | null;
+    generatedAt?: string | null;
+    items: Activity[];
+    limit?: number;
+    nextCursor?: string | null;
+};
+
+export type ActivityPageOptions = {
+    cursor?: string | null;
+    limit?: number;
+};
+
+export type TemplatePage = {
+    emptyState?: string | null;
+    generatedAt?: string | null;
+    items: Template[];
+    limit?: number;
+    nextCursor?: string | null;
+};
+
+export type TemplatePageOptions = {
+    category?: string | null;
+    cursor?: string | null;
+    limit?: number;
 };
 
 type ExploreCatalogItem = {
@@ -25,13 +48,14 @@ export type CreateCategoryOption = {
     label: string;
 };
 
-export type CreateTemplateDraftInput = {
+export type PublishTemplateInput = {
     categoryKey?: string;
     description?: string;
     generationTaskId: string;
     resultAssetId: string;
     tags?: string[];
     title: string;
+    visibility: "private" | "public";
 };
 
 export type EditOwnedTemplateInput = {
@@ -52,26 +76,33 @@ export async function listPublicCategories(): Promise<CreateCategoryOption[]> {
     );
 }
 
-export async function listPublicTemplates(limit = 100, category?: string | null): Promise<Template[]> {
-    const response = await axiosInstance.get<FeedResponse<Template>>(`${API_ROOT}/templates/-/feed`, {
-        params: { category: category ?? undefined, limit },
+export async function listPublicTemplates(options: TemplatePageOptions = {}): Promise<TemplatePage> {
+    const response = await axiosInstance.get<TemplatePage>(`${API_ROOT}/templates/-/feed`, {
+        params: {
+            category: options.category ?? undefined,
+            cursor: options.cursor ?? undefined,
+            limit: options.limit ?? 100,
+        },
     });
 
-    return response.data.items ?? [];
+    return { ...response.data, items: response.data.items ?? [] };
 }
 
-export async function listMyTemplates(limit = 100): Promise<Template[]> {
-    const response = await axiosInstance.get<FeedResponse<Template>>(`${API_ROOT}/templates/-/mine`, {
-        params: { limit },
+export async function listMyTemplates(options: TemplatePageOptions = {}): Promise<TemplatePage> {
+    const response = await axiosInstance.get<TemplatePage>(`${API_ROOT}/templates/-/mine`, {
+        params: {
+            cursor: options.cursor ?? undefined,
+            limit: options.limit ?? 100,
+        },
     });
 
-    return response.data.items ?? [];
+    return { ...response.data, items: response.data.items ?? [] };
 }
 
-export async function createTemplateDraft(input: CreateTemplateDraftInput): Promise<Template> {
+export async function publishTemplate(input: PublishTemplateInput): Promise<Template> {
     return (
         await axiosInstance.post<Template>(
-            `${API_ROOT}/templates/-/draft`,
+            `${API_ROOT}/templates/-/publish`,
             {
                 categoryKey: input.categoryKey,
                 description: input.description,
@@ -79,6 +110,7 @@ export async function createTemplateDraft(input: CreateTemplateDraftInput): Prom
                 resultAssetId: input.resultAssetId,
                 tags: input.tags,
                 title: input.title,
+                visibility: input.visibility,
             },
             { headers: csrfHeaders() },
         )
@@ -109,10 +141,13 @@ export async function editOwnedTemplate(id: string, input: EditOwnedTemplateInpu
     ).data;
 }
 
-export async function listPublicActivities(limit = 100): Promise<Activity[]> {
-    const response = await axiosInstance.get<FeedResponse<Activity>>(`${API_ROOT}/activities/-/feed`, {
-        params: { limit },
+export async function listPublicActivities(options: ActivityPageOptions = {}): Promise<ActivityPage> {
+    const response = await axiosInstance.get<ActivityPage>(`${API_ROOT}/activities/-/feed`, {
+        params: {
+            cursor: options.cursor ?? undefined,
+            limit: options.limit ?? 100,
+        },
     });
 
-    return response.data.items ?? [];
+    return { ...response.data, items: response.data.items ?? [] };
 }
