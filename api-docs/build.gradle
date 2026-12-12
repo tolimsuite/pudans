@@ -152,6 +152,7 @@ tasks.register('validateOpenApiDocs') {
                 '/works/{name}/category',
                 '/templates',
                 '/templates/-/draft',
+                '/templates/-/publish',
                 '/templates/{name}/edit',
                 '/templates/{name}/self-archive',
                 '/templates/{name}/submit',
@@ -172,6 +173,7 @@ tasks.register('validateOpenApiDocs') {
         def creationRequests = [
                 '/templates'                                              : 'DraftCreateRequest',
                 '/templates/-/draft'                                      : 'TemplateDraftRequest',
+                '/templates/-/publish'                                    : 'TemplateDraftRequest',
                 '/templates/{name}/edit'                                  : 'TemplateOwnerUpdateRequest',
                 '/works/{name}/category'                                  : 'ContentCategoryRequest',
                 '/templates/{name}/category'                              : 'ContentCategoryRequest',

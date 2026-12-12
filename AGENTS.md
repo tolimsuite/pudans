@@ -36,7 +36,7 @@ The existing `.agents/rules/development.md` and `.agents/skills/development/SKIL
 
 ## JAR artifacts (hard)
 
-- Packaging is opt-in. Do not run `./gradlew build`, `:appkernel:stageDistribution` or any Docker build that writes a JAR until the user explicitly asks to package in the current task. Keeping local source and tests current is allowed.
+- Packaging is opt-in, except for the standing local-Docker refresh requirement below: when a runtime API code or configuration change must be loaded into the local Docker environment, that requirement authorizes one new higher-version packaging run for the refresh. Otherwise, do not run `./gradlew build`, `:appkernel:stageDistribution` or any Docker build that writes a JAR until the user explicitly asks to package in the current task. Keeping local source and tests current is allowed.
 - Every backend packaging run must use a higher version; never overwrite, delete or replace an existing `build/appkernel/pudans-<version>.jar` or `appkernel/build/libs/pudans-<version>.jar`.
 - Before packaging, check both paths. If either exists, stop and increment `version` in `gradle.properties` to a higher version.
 - Never use `clean` or a manual delete to bypass the collision guard. Follow `.agents/rules/jar-artifacts.md`.
@@ -45,6 +45,17 @@ The existing `.agents/rules/development.md` and `.agents/skills/development/SKIL
 ## Remote operations (hard)
 
 - Agents never push, force-push, delete remote branches or tags, or create, merge or edit pull requests. The user performs every remote operation; stop and ask the user to run the command, even when a task appears to request it.
+
+## Local Docker lifecycle (hard)
+
+- Never restart Docker Desktop or the Docker engine during normal code changes. Forbidden commands include `docker desktop restart`, `docker desktop stop`, `docker desktop start`, `docker desktop update`, killing `Docker Desktop`/`com.docker.backend`/`com.docker.sailor`, and WSL or Windows recovery commands.
+- Refresh after every runtime change (hard). Any change that affects runtime behavior under `web/`, `appkernel/`, or packaged runtime configuration must be loaded into the local Docker environment before the task is reported complete. A runtime change is not complete while `pudans-web-1` or `pudans-api-1` still runs an older image. Pure documentation or non-runtime `api-docs/` changes do not require a container refresh.
+- For the web service, run `docker compose build web` and then `docker compose up -d --no-deps --force-recreate web`.
+- For the API, package a new higher-version JAR as required by the standing refresh rule, then run `docker compose build api` and `docker compose up -d --no-deps --force-recreate api`. If the containerized Gradle build cannot download dependencies, build the API image from the verified host JAR using the established fallback; all version-collision and update-log rules still apply.
+- Never use `docker compose down` for a code refresh and never recreate Postgres, Redis or SearXNG to load application code.
+- After every refresh, verify `http://localhost:8090/actuator/health` and `http://localhost:3000/sign-in`. If the change affects sharing, also verify `/s/<token>` returns `200` and `/publicshares` is anonymous (an unknown token returns `404`, not `401`).
+- If Docker Desktop or the Docker engine is unhealthy, stop and ask the user; do not attempt engine or Desktop lifecycle recovery on your own. Only an explicit user request in the current task authorizes restarting Docker Desktop or the Docker engine.
+- When an explicit request requires starting Docker Desktop, launch it only from a non-elevated Explorer session. Never launch it from an elevated administrator terminal or with `Start-Process` from the Codex process; elevated startup breaks the Docker VMM `virtio_vsock` channel with `os error 10022`. Use `C:\Windows\explorer.exe "F:\Docker\Docker Desktop.exe"` and verify `docker desktop status` is `running`.
 
 ## Agent rules
 
@@ -59,7 +70,7 @@ Read the matching rule under `.agents/rules` before starting a task, and follow 
 | Tech stack | `.agents/rules/tech-stack.md` | Required versions, prohibited stacks, dependency and configuration rules |
 | Development | `.agents/rules/development.md` | Branching, pre-commit checks, PRs, dependencies, secrets, review |
 | Development (repo) | `.agents/rules/development-repo.md` | Mandatory read order, reuse first, no redundancy, minimal diff |
-| JAR artifacts | `.agents/rules/jar-artifacts.md` | Package only on explicit user request; new version per packaging run; never overwrite existing JARs; log every build in the desktop update document |
+| JAR artifacts | `.agents/rules/jar-artifacts.md` | Package on explicit request or required local-Docker refresh; new version per packaging run; never overwrite existing JARs; log every build in the desktop update document |
 | Package layout | `.agents/rules/package-layout.md` | Seven top-level packages, mirror of contract and core by business domain, no service directories or Service classes |
 | Reuse and cleanup | `.agents/rules/reuse-and-cleanup.md` | Search dimensions, decision tree, cleanup checklist |
 | Extensions | `.agents/rules/extensions.md` | Extension directory layout, template naming, menu and permission placement |
@@ -128,7 +139,7 @@ Skills live in `.agents/skills/<name>/` and are entered through `SKILL.md`. Layo
 
 ```bash
 ./gradlew test                 # backend tests
-./gradlew build                # only after explicit user approval; bump version first and package a new build/appkernel/pudans-<version>.jar
+./gradlew build                # explicit request or standing local-Docker refresh; bump version first and package a new build/appkernel/pudans-<version>.jar
 ```
 
 Backend tests must pass before committing (see `.agents/rules/development.md` and `.agents/rules/testing.md`).

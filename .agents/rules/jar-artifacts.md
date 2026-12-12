@@ -2,9 +2,10 @@
 
 ## Packaging consent (hard)
 
-- JAR packaging is user-triggered only. Never run `./gradlew build`, `:appkernel:stageDistribution`, or any Docker build that invokes those tasks until the user explicitly asks to package in the current task.
-- Keeping local source, tests and compile checks current does not authorize packaging.
-- If a task appears to require a runnable JAR, stop and ask the user for explicit permission.
+- Packaging requires explicit user authorization. The standing local-Docker refresh requirement in `AGENTS.md` is explicit authorization for one new higher-version packaging run when a runtime API code or configuration change must be loaded into the local environment. A task-level instruction not to refresh or package overrides it.
+- Outside that standing authorization, never run `./gradlew build`, `:appkernel:stageDistribution`, or any Docker build that invokes those tasks until the user explicitly asks to package in the current task.
+- Keeping local source, tests and compile checks current does not authorize packaging outside the standing refresh requirement.
+- If a task appears to require a runnable JAR for any other reason, stop and ask the user for explicit permission.
 
 ## Hard invariant
 
