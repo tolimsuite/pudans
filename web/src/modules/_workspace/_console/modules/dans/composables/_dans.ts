@@ -380,6 +380,7 @@ export type Asset = {
     size?: number;
     source?: string;
     status?: string;
+    storageFileId?: string;
     tags?: string[];
     width?: number;
     workspaceId?: string;
@@ -510,7 +511,11 @@ export type Template = {
 
 export type TemplateUpdateInput = {
     categoryKey?: string;
+    coverAssetId?: string;
     description?: string;
+    parameterSchema?: Record<string, unknown>;
+    prompt?: string;
+    settings?: Record<string, unknown>;
     tags?: string[];
     title?: string;
 };
@@ -929,8 +934,16 @@ export async function listExploreWorks(limit = 100, category?: string | null): P
     return getPage<Work>("/works/-/all", { category: category ?? undefined, limit });
 }
 
-export async function listTemplates(limit = 100, category?: string | null): Promise<PageResponse<Template>> {
-    return getPage<Template>("/templates/-/all", { category: category ?? undefined, limit });
+export async function listTemplates(
+    limit = 100,
+    category?: string | null,
+    status?: string,
+): Promise<PageResponse<Template>> {
+    return getPage<Template>("/templates/-/all", {
+        category: category ?? undefined,
+        limit,
+        status,
+    });
 }
 
 export async function createTemplate(input: TemplateCreateInput): Promise<Template> {
@@ -991,6 +1004,18 @@ export type ContentReviewAction = "approve" | "archive" | "publish" | "reject" |
 
 export async function changeContentStatus(kind: ContentKind, id: string, action: ContentReviewAction): Promise<void> {
     await axiosInstance.post(`${API_ROOT}/${kind}/${id}/${action}`);
+}
+
+export type TemplateReviewInput = {
+    reviewNote?: string;
+};
+
+export async function rejectTemplate(id: string, input: TemplateReviewInput): Promise<Template> {
+    return (
+        await axiosInstance.post<Template>(`${API_ROOT}/templates/${encodeURIComponent(id)}/reject`, input, {
+            headers: csrfHeaders(),
+        })
+    ).data;
 }
 
 // 软删除作品，删除后从全部读取路径隐藏。

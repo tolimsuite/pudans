@@ -45,6 +45,10 @@ function legacyIndexRedirect(request: NextRequest): NextResponse | undefined {
 export async function middleware(request: NextRequest) {
     const { pathname } = request.nextUrl;
 
+    if (pathname === "/s" || pathname.startsWith("/s/")) {
+        return NextResponse.next();
+    }
+
     if (pathname === "/" || pathname === SIGN_IN_PATH || pathname === SETUP_PATH) {
         const setupRequired = await readSetupRequired();
 
