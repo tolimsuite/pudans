@@ -1,6 +1,7 @@
 package cn.tolim.pudans.core.storage.endpoint;
 
 import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -11,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.ReactiveSecurityContextHolder;
@@ -150,6 +152,96 @@ class StorageFileEndpointTest {
                 .build()
                 .post()
                 .uri("/storagefiles/file-1/download-url")
+                .exchange()
+                .expectStatus()
+                .isUnauthorized();
+
+        verify(storageTransfer, never()).getFile("file-1");
+    }
+
+    @Test
+    void createsBatchDownloadUrlsForOwnedFiles() {
+        when(storageTransfer.getFile("file-1")).thenReturn(Mono.just(file("alice")));
+        when(storageTransfer.getFile("file-2")).thenReturn(Mono.just(file("alice")));
+        when(storageTransfer.downloadUrl("file-1", null))
+                .thenReturn(Mono.just(new DownloadUrl("https://example.test/file-1", Instant.parse("2026-12-12T12:00:00Z"))));
+        when(storageTransfer.downloadUrl("file-2", null))
+                .thenReturn(Mono.just(new DownloadUrl("https://example.test/file-2", Instant.parse("2026-12-12T12:00:00Z"))));
+
+        client.post()
+                .uri("/storagefiles/-/download-urls")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{\"fileIds\":[\"file-1\",\"file-2\"]}")
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .jsonPath("$.urls.file-1.url")
+                .isEqualTo("https://example.test/file-1")
+                .jsonPath("$.urls.file-2.url")
+                .isEqualTo("https://example.test/file-2");
+    }
+
+    @Test
+    void omitsUnownedAndMissingFilesFromBatch() {
+        when(storageTransfer.getFile("file-1")).thenReturn(Mono.just(file("bob")));
+        when(storageTransfer.getFile("file-2")).thenReturn(Mono.empty());
+
+        client.post()
+                .uri("/storagefiles/-/download-urls")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{\"fileIds\":[\"file-1\",\"file-2\"]}")
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .jsonPath("$.urls.file-1")
+                .doesNotExist()
+                .jsonPath("$.urls.file-2")
+                .doesNotExist();
+
+        verify(storageTransfer, never()).downloadUrl("file-1", null);
+        verify(storageTransfer, never()).downloadUrl("file-2", null);
+    }
+
+    @Test
+    void rejectsEmptyBatchFileIds() {
+        client.post()
+                .uri("/storagefiles/-/download-urls")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{\"fileIds\":[]}")
+                .exchange()
+                .expectStatus()
+                .isBadRequest();
+
+        verify(storageTransfer, never()).getFile(any());
+    }
+
+    @Test
+    void rejectsOversizedBatchFileIds() {
+        var ids = java.util.stream.IntStream.range(0, 101)
+                .mapToObj(index -> "\"file-" + index + "\"")
+                .collect(java.util.stream.Collectors.joining(","));
+
+        client.post()
+                .uri("/storagefiles/-/download-urls")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{\"fileIds\":[" + ids + "]}")
+                .exchange()
+                .expectStatus()
+                .isBadRequest();
+
+        verify(storageTransfer, never()).getFile(any());
+    }
+
+    @Test
+    void requiresAuthenticationForBatchDownloadUrls() {
+        WebTestClient.bindToRouterFunction(endpoint.endpoint())
+                .build()
+                .post()
+                .uri("/storagefiles/-/download-urls")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{\"fileIds\":[\"file-1\"]}")
                 .exchange()
                 .expectStatus()
                 .isUnauthorized();

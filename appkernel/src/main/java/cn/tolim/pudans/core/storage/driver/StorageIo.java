@@ -182,10 +182,10 @@ public final class StorageIo {
     }
 
     // 关闭输入流并忽略关闭异常。
-    private static void closeQuietly(InputStream input) {
+    static void closeQuietly(InputStream input) {
         try {
             input.close();
-        } catch (IOException ignored) {
+        } catch (Exception ignored) {
         }
     }
 

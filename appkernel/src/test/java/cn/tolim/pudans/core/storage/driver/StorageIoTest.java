@@ -1,8 +1,10 @@
 package cn.tolim.pudans.core.storage.driver;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -54,6 +56,23 @@ class StorageIoTest {
     @Test
     void ensureUsableSpaceAcceptsSmallWrites() {
         StorageIo.ensureUsableSpace(tempDir, 1);
+    }
+
+    @Test
+    void closeQuietlyIgnoresRuntimeExceptions() {
+        var input = new InputStream() {
+            @Override
+            public int read() {
+                return -1;
+            }
+
+            @Override
+            public void close() {
+                throw new IllegalStateException("关闭失败");
+            }
+        };
+
+        assertThatCode(() -> StorageIo.closeQuietly(input)).doesNotThrowAnyException();
     }
 
     // 构造指定文本的数据缓冲区。

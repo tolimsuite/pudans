@@ -8,6 +8,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -35,6 +36,7 @@ import cn.tolim.pudans.core.storage.driver.MultipartStorageDriver.UploadedPart;
 import cn.tolim.pudans.core.storage.driver.StorageObject;
 import cn.tolim.pudans.core.storage.driver.StorageReadOptions;
 import cn.tolim.pudans.core.storage.driver.StorageReadResult;
+import cn.tolim.pudans.core.storage.driver.StorageSource;
 import cn.tolim.pudans.core.storage.driver.StorageSourceOptions;
 import cn.tolim.pudans.core.storage.upload.StorageUploadRequest;
 import cn.tolim.pudans.core.storage.upload.UploadTicket;
@@ -179,6 +181,24 @@ class StorageTransferEndpointTest {
     }
 
     @Test
+    void redirectsWithACacheableStorageSource() {
+        var sourceUrl = URI.create("https://cdn.example.com/video.mp4");
+        when(storageTransfer.getFile("file-1")).thenReturn(Mono.just(file()));
+        when(storageTransfer.sourceUrl(eq("file-1"), any(StorageSourceOptions.class)))
+                .thenReturn(Mono.just(new StorageSource(sourceUrl, Instant.now().plusSeconds(300), false)));
+
+        client.get()
+                .uri("/storagefiles/file-1/content?token=token")
+                .exchange()
+                .expectStatus()
+                .isFound()
+                .expectHeader()
+                .valueEquals(HttpHeaders.CACHE_CONTROL, "private, max-age=240")
+                .expectHeader()
+                .location(sourceUrl.toString());
+    }
+
+    @Test
     void proxiesFileContentWithRangeHeaders() {
         var file = file();
         var content = "data".getBytes(StandardCharsets.UTF_8);
@@ -194,6 +214,8 @@ class StorageTransferEndpointTest {
                 .exchange()
                 .expectStatus()
                 .isOk()
+                .expectHeader()
+                .valueEquals(HttpHeaders.CACHE_CONTROL, "private, max-age=240")
                 .expectHeader()
                 .valueMatches("Content-Disposition", ".*attachment.*")
                 .expectBody(String.class)

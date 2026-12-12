@@ -1,5 +1,6 @@
 package cn.tolim.pudans.core.storage;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anySet;
 import static org.mockito.ArgumentMatchers.eq;
@@ -7,11 +8,14 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import cn.tolim.pudans.contract.storage.StorageFile;
 import cn.tolim.pudans.extension.contract.Metadata;
 import cn.tolim.pudans.infra.properties.PudansProperties;
@@ -55,6 +59,18 @@ class StorageCleanupTaskTest {
         task.sweepLocalArtifacts().block();
 
         verify(uploads).cleanupLocalArtifacts(eq(Set.of("upload-1")), any(Instant.class));
+    }
+
+    // 构造期扫描拿不到 Scheme，启动清理必须挂在就绪事件上
+    @Test
+    void startsCleanupOnlyAfterApplicationReady() {
+        var listeners = Arrays.stream(StorageCleanupTask.class.getDeclaredMethods())
+                .filter(method -> method.isAnnotationPresent(EventListener.class))
+                .filter(method -> Arrays.asList(method.getAnnotation(EventListener.class).value())
+                        .contains(ApplicationReadyEvent.class))
+                .toList();
+
+        assertThat(listeners).hasSize(1);
     }
 
     private static StorageFile file(String name) {

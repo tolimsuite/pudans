@@ -1,12 +1,13 @@
 package cn.tolim.pudans.core.storage;
 
-import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 import cn.tolim.pudans.infra.properties.PudansProperties;
 import reactor.core.Disposable;
@@ -32,8 +33,8 @@ public class StorageCleanupTask {
 
     private Disposable subscription;
 
-    // 启动时清理残留文件，之后按周期清理过期上传与回收站。
-    @PostConstruct
+    // 应用就绪后清理残留文件，之后按周期清理过期上传与回收站。
+    @EventListener(ApplicationReadyEvent.class)
     public void start() {
         var interval = Duration.ofSeconds(Math.max(10, properties.getStorage().getCleanupIntervalSeconds()));
         subscription = Flux.concat(
