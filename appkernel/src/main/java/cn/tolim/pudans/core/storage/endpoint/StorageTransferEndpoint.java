@@ -46,6 +46,8 @@ public class StorageTransferEndpoint implements CustomEndpoint {
 
     private static final Duration DOWNLOAD_SOURCE_TTL = Duration.ofMinutes(5);
 
+    private static final String CONTENT_CACHE_CONTROL = "private, max-age=240";
+
     private final StorageTransfer storageTransfer;
 
     // 注册上传会话、分片、下载与状态查询路由。
@@ -99,8 +101,11 @@ public class StorageTransferEndpoint implements CustomEndpoint {
             return storageTransfer
                     .sourceUrl(name, sourceOptions)
                     .flatMap(source ->
-                            ServerResponse.status(HttpStatus.FOUND).location(source.url()).build())
-                    .switchIfEmpty(proxyDownload(file, rangeHeader));
+                            ServerResponse.status(HttpStatus.FOUND)
+                                    .location(source.url())
+                                    .header(HttpHeaders.CACHE_CONTROL, CONTENT_CACHE_CONTROL)
+                                    .build())
+                    .switchIfEmpty(Mono.defer(() -> proxyDownload(file, rangeHeader)));
         });
     }
 
@@ -120,6 +125,7 @@ public class StorageTransferEndpoint implements CustomEndpoint {
                         .filename(fileName, StandardCharsets.UTF_8)
                         .build());
                 headers.set(HttpHeaders.ACCEPT_RANGES, "bytes");
+                headers.set(HttpHeaders.CACHE_CONTROL, CONTENT_CACHE_CONTROL);
                 headers.set(HttpHeaders.ETAG, "\"" + result.object().etag() + "\"");
                 if (result.object().lastModified() != null) {
                     headers.setLastModified(result.object().lastModified());

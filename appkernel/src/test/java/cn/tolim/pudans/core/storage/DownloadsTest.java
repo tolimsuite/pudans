@@ -5,7 +5,9 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -13,6 +15,7 @@ import static org.mockito.Mockito.when;
 import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.concurrent.ConcurrentHashMap;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -24,6 +27,7 @@ import cn.tolim.pudans.contract.storage.StoragePolicy;
 import cn.tolim.pudans.contract.storage.StoragePolicyType;
 import cn.tolim.pudans.extension.contract.Metadata;
 import cn.tolim.pudans.infra.contract.ParameterSetting;
+import cn.tolim.pudans.infra.cache.ReactiveRedisCacheStore;
 import cn.tolim.pudans.core.storage.driver.StorageCapability;
 import cn.tolim.pudans.core.storage.driver.StorageDriver;
 import cn.tolim.pudans.core.storage.driver.StorageDriverResolver;
@@ -58,12 +62,23 @@ class DownloadsTest {
     @Mock
     OutboundRequestValidator outboundRequestValidator;
 
+    @Mock
+    ReactiveRedisCacheStore cacheStore;
+
     private Downloads service;
 
     @BeforeEach
     void setUp() {
         service = new Downloads(
-                fileRecords, driverResolver, transferTokens, parameterGroups, policies, outboundRequestValidator);
+                fileRecords,
+                driverResolver,
+                transferTokens,
+                parameterGroups,
+                policies,
+                outboundRequestValidator,
+                cacheStore);
+        lenient().when(cacheStore.get(anyString())).thenReturn(Mono.empty());
+        lenient().when(cacheStore.put(anyString(), anyString(), any(Duration.class))).thenReturn(Mono.empty());
     }
 
     @Test
@@ -76,6 +91,27 @@ class DownloadsTest {
 
         assertThat(result).isNotNull();
         assertThat(result.url()).contains("/storagefiles/file-1/content?token=token");
+    }
+
+    @Test
+    void reusesACachedDownloadUrl() {
+        var cache = new ConcurrentHashMap<String, String>();
+        when(cacheStore.get(anyString()))
+                .thenAnswer(invocation -> Mono.justOrEmpty(cache.get(invocation.getArgument(0))));
+        when(cacheStore.put(anyString(), anyString(), any(Duration.class)))
+                .thenAnswer(invocation -> {
+                    cache.put(invocation.getArgument(0), invocation.getArgument(1));
+                    return Mono.empty();
+                });
+        when(fileRecords.get("file-1")).thenReturn(Mono.just(activeFile()));
+        when(parameterGroups.getStorage()).thenReturn(Mono.just(new ParameterSetting.Storage()));
+        when(transferTokens.signDownload(eq("file-1"), any(Duration.class))).thenReturn("token");
+
+        var first = service.downloadUrl("file-1", null).block();
+        var second = service.downloadUrl("file-1", null).block();
+
+        assertThat(second).isEqualTo(first);
+        verify(transferTokens, times(1)).signDownload(eq("file-1"), any(Duration.class));
     }
 
     @Test
@@ -94,6 +130,33 @@ class DownloadsTest {
 
         assertThat(result).isNotNull();
         assertThat(result.url()).hasToString("https://example.com/a");
+    }
+
+    @Test
+    void reusesACachedPresignedSourceUrl() {
+        var cache = new ConcurrentHashMap<String, String>();
+        when(cacheStore.get(anyString()))
+                .thenAnswer(invocation -> Mono.justOrEmpty(cache.get(invocation.getArgument(0))));
+        when(cacheStore.put(anyString(), anyString(), any(Duration.class)))
+                .thenAnswer(invocation -> {
+                    cache.put(invocation.getArgument(0), invocation.getArgument(1));
+                    return Mono.empty();
+                });
+        when(fileRecords.get("file-1")).thenReturn(Mono.just(activeFile()));
+        when(policies.get("local")).thenReturn(Mono.just(policy(false)));
+        var driver = mock(StorageDriver.class);
+        when(driverResolver.driver("local")).thenReturn(Mono.just(driver));
+        when(driver.capabilities()).thenReturn(java.util.Set.of(StorageCapability.PRESIGNED_SOURCE));
+        when(driver.source(eq("uploads/a.txt"), any(StorageSourceOptions.class)))
+                .thenReturn(Mono.just(new StorageSource(
+                        URI.create("https://example.com/a"), Instant.now().plusSeconds(300), false)));
+        var options = new StorageSourceOptions(true, "a.txt", Duration.ofMinutes(5));
+
+        var first = service.sourceUrl("file-1", options).block();
+        var second = service.sourceUrl("file-1", options).block();
+
+        assertThat(second).isEqualTo(first);
+        verify(driver, times(1)).source(eq("uploads/a.txt"), any(StorageSourceOptions.class));
     }
 
     @Test

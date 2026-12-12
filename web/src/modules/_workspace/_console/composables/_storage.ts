@@ -301,6 +301,29 @@ export async function createStorageFileDownloadUrl(name: string): Promise<string
     return response.data.url ?? "";
 }
 
+export type StorageFileDownloadUrl = {
+    expiresAt?: string;
+    url: string;
+};
+
+export async function createStorageFileDownloadUrls(
+    fileIds: readonly string[],
+): Promise<Record<string, StorageFileDownloadUrl>> {
+    const ids = [...new Set(fileIds.filter(Boolean))];
+
+    if (ids.length === 0) {
+        return {};
+    }
+
+    const response = await axiosInstance.post<{ urls?: Record<string, StorageFileDownloadUrl> }>(
+        `${API_ROOT}/storagefiles/-/download-urls`,
+        { fileIds: ids },
+        { headers: csrfHeaders() },
+    );
+
+    return response.data.urls ?? {};
+}
+
 export async function trashStorageFile(name: string): Promise<void> {
     await axiosInstance.post(`${API_ROOT}/storagefiles/${encodeURIComponent(name)}/trash`);
 }

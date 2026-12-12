@@ -78,6 +78,16 @@ export async function getWorkspaceAssetFacets(): Promise<WorkspaceAssetFacets> {
     return (await axiosInstance.get<WorkspaceAssetFacets>(`${API_ROOT}/assets/-/facets`)).data;
 }
 
+export async function getWorkspaceAsset(id: string): Promise<WorkspaceAsset> {
+    const response = await axiosInstance.get<Asset>(`${API_ROOT}/assets/${encodeURIComponent(id)}/view`);
+
+    if (!response.data.id) {
+        throw new Error("资产不存在。");
+    }
+
+    return response.data as WorkspaceAsset;
+}
+
 // 申请带时效的文件下载地址。
 export async function getWorkspaceAssetDownloadUrl(storageFileId: string): Promise<string> {
     const url = await createStorageFileDownloadUrl(storageFileId);
@@ -89,16 +99,65 @@ export async function getWorkspaceAssetDownloadUrl(storageFileId: string): Promi
     return url;
 }
 
-// 逐个文件走存储上传，再登记为资产。
+const UPLOAD_CONCURRENCY = 3;
+
+type WorkspaceAssetUploadFailure = {
+    error: unknown;
+    file: File;
+};
+
+class WorkspaceAssetUploadError extends Error {
+    readonly assetIds: string[];
+    readonly failures: WorkspaceAssetUploadFailure[];
+
+    constructor(assetIds: string[], failures: WorkspaceAssetUploadFailure[]) {
+        const details = failures
+            .map(({ error, file }) => `${file.name}：${error instanceof Error ? error.message : String(error)}`)
+            .join("；");
+        super(`部分文件上传失败（已成功 ${assetIds.length} 个）：${details}`);
+        this.name = "WorkspaceAssetUploadError";
+        this.assetIds = assetIds;
+        this.failures = failures;
+    }
+}
+
+// 最多 3 个文件并发上传，返回顺序与输入顺序一致。
 export async function uploadWorkspaceAssets(
     files: readonly File[],
     options: WorkspaceAssetUploadOptions,
 ): Promise<string[]> {
-    const assetIds: string[] = [];
+    if (files.length === 0) {
+        return [];
+    }
 
-    for (const file of files) {
-        const storageFile = await uploadWorkspaceFile(file, options.module);
-        assetIds.push(await registerWorkspaceAsset(file, storageFile, options.source));
+    const uploaded = new Array<string | undefined>(files.length);
+    const failures: WorkspaceAssetUploadFailure[] = [];
+    let nextIndex = 0;
+    const workers = Array.from({ length: Math.min(UPLOAD_CONCURRENCY, files.length) }, async () => {
+        while (true) {
+            const index = nextIndex;
+            nextIndex += 1;
+
+            if (index >= files.length) {
+                return;
+            }
+
+            const file = files[index];
+
+            try {
+                const storageFile = await uploadWorkspaceFile(file, options.module);
+                uploaded[index] = await registerWorkspaceAsset(file, storageFile, options.source);
+            } catch (error) {
+                failures.push({ error, file });
+            }
+        }
+    });
+
+    await Promise.all(workers);
+    const assetIds = uploaded.filter((assetId): assetId is string => Boolean(assetId));
+
+    if (failures.length > 0) {
+        throw new WorkspaceAssetUploadError(assetIds, failures);
     }
 
     return assetIds;

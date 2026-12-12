@@ -110,6 +110,7 @@ rules:
       - "api.pudans.tolim.cn"
     resources:
       - "storagefiles/download-url"
+      - "storagefiles/download-urls"
     verbs:
       - "create"
 ---
