@@ -72,12 +72,22 @@ export function shareCountWarning(outcome: ShareCompletion, error: string): stri
 }
 
 async function resolveShareTarget(path: string): Promise<ShareTarget> {
-    const siteUrl = await configuredSiteUrl();
-    const baseUrl = siteUrl ?? window.location.origin;
-    const base = baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`;
-    const url = new URL(path.replace(/^\/+/, ""), base).toString();
+    const origin = await resolveSiteOrigin();
+    const url = absoluteShareUrl(path, origin);
 
     return { localOnly: isLoopbackHostname(new URL(url).hostname), url };
+}
+
+// 统一解析站点对外地址，分享入口和私域分享复用同一口径。
+export async function resolveSiteOrigin(): Promise<string> {
+    return (await configuredSiteUrl()) ?? window.location.origin;
+}
+
+// 将接口返回的相对分享路径拼成可复制的绝对地址。
+export function absoluteShareUrl(path: string, origin: string): string {
+    const base = origin.endsWith("/") ? origin : `${origin}/`;
+
+    return new URL(path.replace(/^\/+/, ""), base).toString();
 }
 
 async function configuredSiteUrl(): Promise<string | undefined> {
