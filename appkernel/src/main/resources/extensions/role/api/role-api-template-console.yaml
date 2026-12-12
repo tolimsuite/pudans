@@ -272,6 +272,7 @@ rules:
       - "storagefiles/trash"
       - "storagefiles/restore"
       - "storagefiles/download-url"
+      - "storagefiles/download-urls"
       - "storagefiles/upload"
     verbs:
       - "create"

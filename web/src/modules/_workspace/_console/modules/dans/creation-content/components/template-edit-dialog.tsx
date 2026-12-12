@@ -16,6 +16,7 @@ import {
     type TemplateCreateInput,
     type TemplateUpdateInput,
     createTemplate,
+    listAssets,
     updateTemplate,
 } from "../../composables/_dans";
 import { useExploreCategoryOptions } from "../composables/_explore-categories";
@@ -28,6 +29,11 @@ type TemplateEditDialogProps = {
 };
 
 type TemplateMediaType = "image" | "video";
+
+type TemplateCoverAsset = {
+    id?: string;
+    name?: string;
+};
 
 type TemplateEditForm = {
     categoryKey?: string;
@@ -46,7 +52,7 @@ const MEDIA_TYPE_OPTIONS = [
     { label: "视频", value: "video" },
 ] as const;
 
-// 创建模板补全生成参数与封面，编辑模式仍只调整内容元数据。
+// 创建与编辑共用表单，媒体类型创建后不可修改。
 export function TemplateEditDialog({ onClose, onSaved, template }: TemplateEditDialogProps) {
     const prompt = useMessagePrompt();
     const [form] = Form.useForm();
@@ -54,25 +60,35 @@ export function TemplateEditDialog({ onClose, onSaved, template }: TemplateEditD
     const editing = Boolean(template);
     const categoriesQuery = useExploreCategoryOptions();
     const mediaType = Form.useWatch("mediaType", form) as TemplateMediaType | undefined;
-    const coverAssetsQuery = useQuery({
-        enabled: !editing && (mediaType === "image" || mediaType === "video"),
-        queryFn: () => listWorkspaceAssets({ kind: mediaType ?? "image", limit: 100 }),
-        queryKey: ["dans", "creation", "template-cover-assets", mediaType ?? "image"],
+    const coverAssetsQuery = useQuery<{ items: TemplateCoverAsset[] }>({
+        enabled: mediaType === "image" || mediaType === "video",
+        queryFn: async () => {
+            const page = editing
+                ? await listAssets(100, mediaType)
+                : await listWorkspaceAssets({ kind: mediaType ?? "image", limit: 100 });
+
+            return { items: page.items ?? [] };
+        },
+        queryKey: ["dans", "creation", "template-cover-assets", editing ? "all" : "mine", mediaType ?? "image"],
     });
-    const coverOptions = useMemo(
-        () =>
-            (coverAssetsQuery.data?.items ?? []).flatMap((asset) =>
-                asset.id
-                    ? [
-                          {
-                              label: asset.name?.trim() ? `${asset.name.trim()} · ${asset.id}` : asset.id,
-                              value: asset.id,
-                          },
-                      ]
-                    : [],
-            ),
-        [coverAssetsQuery.data],
-    );
+    const coverOptions = useMemo(() => {
+        const options = (coverAssetsQuery.data?.items ?? []).flatMap((asset) =>
+            asset.id
+                ? [
+                      {
+                          label: asset.name?.trim() ? `${asset.name.trim()} · ${asset.id}` : asset.id,
+                          value: asset.id,
+                      },
+                  ]
+                : [],
+        );
+
+        if (template?.coverAssetId && !options.some((option) => option.value === template.coverAssetId)) {
+            options.unshift({ label: "当前封面", value: template.coverAssetId });
+        }
+
+        return options;
+    }, [coverAssetsQuery.data, template]);
 
     // 切换媒体类型后旧封面可能不再匹配，先清空由用户重新选择。
     useEffect(() => {
@@ -121,9 +137,19 @@ export function TemplateEditDialog({ onClose, onSaved, template }: TemplateEditD
                 await createTemplate(input);
                 prompt.success({ content: "模板草稿已创建。" });
             } else {
+                const promptValue = values.prompt?.trim();
+
+                if (!promptValue) {
+                    throw new Error("请输入模板 Prompt。");
+                }
+
                 const input: TemplateUpdateInput = {
                     categoryKey: values.categoryKey || undefined,
+                    coverAssetId: values.coverAssetId || undefined,
                     description: values.description?.trim() || undefined,
+                    parameterSchema: parseJsonObject(values.parameterSchema, "参数 Schema"),
+                    prompt: promptValue,
+                    settings: parseJsonObject(values.settings, "生成参数"),
                     tags: normalizedTags(values.tags),
                     title,
                 };
@@ -170,7 +196,12 @@ export function TemplateEditDialog({ onClose, onSaved, template }: TemplateEditD
                     editing
                         ? {
                               categoryKey: template?.categoryKey,
+                              coverAssetId: template?.coverAssetId,
                               description: template?.description ?? "",
+                              mediaType: template?.mediaType,
+                              parameterSchema: JSON.stringify(template?.parameterSchema ?? {}, null, 2),
+                              prompt: template?.prompt ?? "",
+                              settings: JSON.stringify(template?.settings ?? {}, null, 2),
                               tags: template?.tags ?? [],
                               title: template?.title ?? template?.name ?? "",
                           }
@@ -198,7 +229,7 @@ export function TemplateEditDialog({ onClose, onSaved, template }: TemplateEditD
                     className="mb-4"
                     message={
                         editing
-                            ? "模板审核通过、上架或归档后不能编辑。此处只修改标题、描述、标签与分类，提示词和生成参数保持不变。"
+                            ? "模板审核通过、上架或归档后不能编辑。媒体类型不能在编辑时修改，封面必须与当前媒体类型一致。"
                             : "新建模板会以私有草稿保存，审核通过并上架后才会出现在公开 AI 模板中。封面只能选择本人已登记且类型匹配的资产。"
                     }
                     theme="info"
@@ -216,60 +247,61 @@ export function TemplateEditDialog({ onClose, onSaved, template }: TemplateEditD
                 </Form.FormItem>
 
                 {!editing ? (
-                    <>
-                        <Form.FormItem
-                            label="媒体类型"
-                            name="mediaType"
-                            rules={[{ message: "请选择媒体类型。", required: true }]}
-                        >
-                            <Select options={[...MEDIA_TYPE_OPTIONS]} placeholder="请选择媒体类型" />
-                        </Form.FormItem>
+                    <Form.FormItem
+                        label="媒体类型"
+                        name="mediaType"
+                        rules={[{ message: "请选择媒体类型。", required: true }]}
+                    >
+                        <Select options={[...MEDIA_TYPE_OPTIONS]} placeholder="请选择媒体类型" />
+                    </Form.FormItem>
+                ) : null}
 
-                        <Form.FormItem
-                            label="模板 Prompt"
-                            name="prompt"
-                            rules={[{ message: "请输入模板 Prompt。", required: true, whitespace: true }]}
-                        >
-                            <Textarea
-                                autosize={{ maxRows: 8, minRows: 4 }}
-                                placeholder="填写使用该模板时带入的完整提示词"
-                            />
-                        </Form.FormItem>
+                <Form.FormItem
+                    label="模板 Prompt"
+                    name="prompt"
+                    rules={[{ message: "请输入模板 Prompt。", required: true, whitespace: true }]}
+                >
+                    <Textarea autosize={{ maxRows: 8, minRows: 4 }} placeholder="填写使用该模板时带入的完整提示词" />
+                </Form.FormItem>
 
-                        <Form.FormItem
-                            help="只展示本人对应媒体类型的前 100 个资产。"
-                            label="封面资产"
-                            name="coverAssetId"
-                            rules={[{ message: "请选择封面资产。", required: true }]}
-                        >
-                            <Select
-                                clearable
-                                filterable
-                                loading={coverAssetsQuery.isPending}
-                                options={coverOptions}
-                                placeholder="请选择封面资产"
-                            />
-                        </Form.FormItem>
-                        {coverAssetsQuery.isError ? (
-                            <Alert
-                                className="mb-4"
-                                message={`封面资产加载失败：${consoleErrorMessage(coverAssetsQuery.error)}`}
-                                operation={
-                                    <Button onClick={() => void coverAssetsQuery.refetch()} size="small" variant="text">
-                                        重试
-                                    </Button>
-                                }
-                                theme="error"
-                            />
-                        ) : null}
-                        {!coverAssetsQuery.isPending && !coverAssetsQuery.isError && coverOptions.length === 0 ? (
-                            <Alert
-                                className="mb-4"
-                                message="当前媒体类型还没有可用的本人资产，请先在资产库上传并登记。"
-                                theme="warning"
-                            />
-                        ) : null}
-                    </>
+                <Form.FormItem
+                    help={
+                        editing ? "只展示全站对应媒体类型的前 100 个资产。" : "只展示本人对应媒体类型的前 100 个资产。"
+                    }
+                    label="封面资产"
+                    name="coverAssetId"
+                    rules={editing ? [] : [{ message: "请选择封面资产。", required: true }]}
+                >
+                    <Select
+                        clearable
+                        filterable
+                        loading={coverAssetsQuery.isPending}
+                        options={coverOptions}
+                        placeholder="请选择封面资产"
+                    />
+                </Form.FormItem>
+                {coverAssetsQuery.isError ? (
+                    <Alert
+                        className="mb-4"
+                        message={`封面资产加载失败：${consoleErrorMessage(coverAssetsQuery.error)}`}
+                        operation={
+                            <Button onClick={() => void coverAssetsQuery.refetch()} size="small" variant="text">
+                                重试
+                            </Button>
+                        }
+                        theme="error"
+                    />
+                ) : null}
+                {!coverAssetsQuery.isPending && !coverAssetsQuery.isError && coverOptions.length === 0 ? (
+                    <Alert
+                        className="mb-4"
+                        message={
+                            editing
+                                ? "当前媒体类型还没有可用的全站资产。"
+                                : "当前媒体类型还没有可用的本人资产，请先在资产库上传并登记。"
+                        }
+                        theme="warning"
+                    />
                 ) : null}
 
                 <ExploreCategoryField
@@ -290,20 +322,13 @@ export function TemplateEditDialog({ onClose, onSaved, template }: TemplateEditD
                     <TagInput placeholder="输入后回车添加" />
                 </Form.FormItem>
 
-                {!editing ? (
-                    <>
-                        <Form.FormItem help="JSON 对象；留空保存为 {}。" label="生成参数" name="settings">
-                            <Textarea autosize={{ maxRows: 6, minRows: 3 }} placeholder='例如 {"ratio":"16:9"}' />
-                        </Form.FormItem>
+                <Form.FormItem help="JSON 对象；留空保存为 {}。" label="生成参数" name="settings">
+                    <Textarea autosize={{ maxRows: 6, minRows: 3 }} placeholder='例如 {"ratio":"16:9"}' />
+                </Form.FormItem>
 
-                        <Form.FormItem help="JSON 对象；留空保存为 {}。" label="参数 Schema" name="parameterSchema">
-                            <Textarea
-                                autosize={{ maxRows: 6, minRows: 3 }}
-                                placeholder='例如 {"ratio":{"type":"string"}}'
-                            />
-                        </Form.FormItem>
-                    </>
-                ) : null}
+                <Form.FormItem help="JSON 对象；留空保存为 {}。" label="参数 Schema" name="parameterSchema">
+                    <Textarea autosize={{ maxRows: 6, minRows: 3 }} placeholder='例如 {"ratio":{"type":"string"}}' />
+                </Form.FormItem>
             </Form>
         </GlobalDialog>
     );

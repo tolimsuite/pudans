@@ -22,10 +22,13 @@ import cn.tolim.pudans.core.creation.archive.AssetCatalog;
 import cn.tolim.pudans.core.creation.content.ContentCategories;
 import cn.tolim.pudans.core.creation.content.Templates;
 import cn.tolim.pudans.core.creation.content.Works;
+import cn.tolim.pudans.core.rbac.BuiltinEntities;
 import cn.tolim.pudans.extension.contract.endpoint.CustomEndpoint;
 import cn.tolim.pudans.infra.exception.ApiException;
 import cn.tolim.pudans.infra.utils.ReactiveRequestIdentity;
+import cn.tolim.pudans.security.authorization.AuthorityUtils;
 import io.swagger.v3.oas.annotations.enums.ParameterIn;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -177,6 +180,17 @@ public class ContentEndpoint implements CustomEndpoint {
                         .description("View a public published work or a work owned by the current identity.")
                         .tag(TAG)
                         .response(responseBuilder().implementation(Work.class)))
+                .GET("/works/{name}/thumbnail", this::workThumbnail, builder -> builder
+                        .operationId("getWorkThumbnail")
+                        .description("Get a downscaled image thumbnail for a visible work cover.")
+                        .tag(TAG)
+                        .parameter(parameterBuilder()
+                                .in(ParameterIn.QUERY)
+                                .name("w")
+                                .required(false)
+                                .description("Thumbnail width in pixels (64-1024, default 480).")
+                                .implementation(Integer.class))
+                        .response(responseBuilder().responseCode("200").description("Work thumbnail")))
                 .POST("/works/{name}/approve", this::approveWork, builder -> builder.operationId("approveWork")
                         .description("Approve a work for publication.")
                         .tag(TAG)
@@ -346,6 +360,11 @@ public class ContentEndpoint implements CustomEndpoint {
                         .description("Create a private template draft from an owned succeeded generation result.")
                         .tag(TAG)
                         .response(responseBuilder().responseCode("201").description("Template draft")))
+                .POST("/templates/-/publish", this::publishTemplateFromResult, builder -> builder
+                        .operationId("publishTemplateFromResult")
+                        .description("Publish a template from an owned succeeded generation result.")
+                        .tag(TAG)
+                        .response(responseBuilder().responseCode("201").description("Published template")))
                 .POST("/templates", this::createTemplate, builder -> builder
                         .operationId("createTemplate")
                         .description("Create a private template draft from real content fields and an owned cover.")
@@ -413,12 +432,15 @@ public class ContentEndpoint implements CustomEndpoint {
 
     // 公开探索只展示已发布公开作品。
     private Mono<ServerResponse> exploreFeed(ServerRequest request) {
-        return works
-                .exploreFeed(
-                        query(request, "mediaType"),
-                        query(request, "sort"),
-                        query(request, "cursor"),
-                        integerQuery(request, "limit"))
+        var mediaType = query(request, "mediaType");
+        var sort = query(request, "sort");
+        var cursor = query(request, "cursor");
+        var limit = integerQuery(request, "limit");
+        return identity
+                .resolveOptional(request)
+                .flatMap(owner -> works.exploreFeed(owner, mediaType, sort, cursor, limit))
+                .switchIfEmpty(Mono.defer(
+                        () -> works.exploreFeed(mediaType, sort, cursor, limit)))
                 .flatMap(feed -> ServerResponse.ok().bodyValue(feed));
     }
 
@@ -466,6 +488,25 @@ public class ContentEndpoint implements CustomEndpoint {
                 .resolve(request)
                 .flatMap(owner -> works.view(owner, workId))
                 .flatMap(detail -> ServerResponse.ok().bodyValue(detail));
+    }
+
+    // 缩略图允许公开作品匿名读取，私有作品仍按当前身份校验。
+    private Mono<ServerResponse> workThumbnail(ServerRequest request) {
+        var workId = uuidPath(request, "work-not-found", "作品不存在。");
+        var width = integerQuery(request, "w");
+        return identity
+                .resolveOptional(request)
+                .flatMap(owner -> works.thumbnail(owner, workId, width))
+                .switchIfEmpty(Mono.defer(() -> works.thumbnail(null, workId, width)))
+                .flatMap(thumbnail -> ServerResponse.ok()
+                        .contentType(MediaType.parseMediaType(thumbnail.contentType()))
+                        .header(
+                                "Cache-Control",
+                                thumbnail.publicCache()
+                                        ? "public, max-age=86400, immutable"
+                                        : "private, no-store")
+                        .header("Content-Length", Integer.toString(thumbnail.bytes().length))
+                        .bodyValue(thumbnail.bytes()));
     }
 
     // 审核通过只改状态，上架由单独接口触发。
@@ -757,6 +798,33 @@ public class ContentEndpoint implements CustomEndpoint {
                                         draftSnapshot(body, template))
                                 .thenReturn(template))))
                 .flatMap(template -> ServerResponse.status(HttpStatus.CREATED).bodyValue(template));
+    }
+
+    // 发布范围决定私有立即生效或公开进入审核。
+    private Mono<ServerResponse> publishTemplateFromResult(ServerRequest request) {
+        return identity
+                .resolve(request)
+                .zipWith(identity.roles())
+                .flatMap(access -> request
+                        .bodyToMono(TemplateDraftRequest.class)
+                        .switchIfEmpty(Mono.error(new ServerWebInputException("请求体不能为空。")))
+                        .flatMap(body -> templates.publishFromResult(
+                                        access.getT1(), body, isPlatformAdmin(access.getT2()))
+                                .flatMap(template -> audits
+                                        .record(
+                                                request,
+                                                "PUBLISH_TEMPLATE_FROM_RESULT",
+                                                "Template",
+                                                template.id().toString(),
+                                                draftSnapshot(body, template))
+                                        .thenReturn(template))))
+                .flatMap(template -> ServerResponse.status(HttpStatus.CREATED).bodyValue(template));
+    }
+
+    // 平台管理员可跳过模板审核。
+    private static boolean isPlatformAdmin(Collection<String> roles) {
+        return AuthorityUtils.containsSuperRole(roles)
+                || roles.contains(BuiltinEntities.SYSTEM_ADMIN_ROLE);
     }
 
     // 直接创建模板不依赖生成记录，封面与媒体类型由服务层校验。

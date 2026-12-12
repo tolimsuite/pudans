@@ -79,6 +79,7 @@ data:
   "storagefiles/restore": "恢复文件"
   "storagefiles/purge": "彻底删除文件"
   "storagefiles/download-url": "文件下载地址"
+  "storagefiles/download-urls": "文件批量下载地址"
   storagepolicies: "存储策略"
   "storagepolicies/types": "存储策略类型"
   "storagepolicies/test": "存储策略测试"

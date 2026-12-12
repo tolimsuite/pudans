@@ -27,6 +27,11 @@ class DansAdminRoleTemplateRulesTest {
     private static final String MENU_TEMPLATE =
             "extensions/workspace/console/workspace-console-menu-template-dans.yaml";
 
+    private static final String TEMPLATE_REVIEW_MENU_TEMPLATE =
+            "extensions/workspace/console/workspace-console-menu-template-template-review.yaml";
+
+    private static final String BUILTIN_ROLE_TEMPLATE = "extensions/builtin/builtin-role-template-roles.yaml";
+
     @Test
     void aiRolesAllowPlatformChannelAndDefaultModelListing() throws Exception {
         assertAllowed("role-template-view-all-ai-channels", HttpMethod.GET, API_PREFIX + "/aichannels/-/all");
@@ -230,6 +235,11 @@ class DansAdminRoleTemplateRulesTest {
                 HttpMethod.GET,
                 API_PREFIX + "/generationtasks/-/all");
         assertAllowed(
+                "role-api-template-generation.yaml",
+                "role-template-view-generation-tasks",
+                HttpMethod.GET,
+                API_PREFIX + "/generationtasks/-/results");
+        assertAllowed(
                 "role-template-force-cancel-generation-tasks",
                 HttpMethod.POST,
                 API_PREFIX + "/generationtasks/task-a/force-cancel");
@@ -334,7 +344,7 @@ class DansAdminRoleTemplateRulesTest {
     }
 
     @Test
-    void regularCreatorsCanDraftAndSubmitTemplates() throws Exception {
+    void regularCreatorsCanDraftPublishAndSubmitTemplates() throws Exception {
         assertAllowed(
                 "role-api-template-creation-content.yaml",
                 "role-template-use-index-content",
@@ -344,7 +354,22 @@ class DansAdminRoleTemplateRulesTest {
                 "role-api-template-creation-content.yaml",
                 "role-template-use-index-content",
                 HttpMethod.POST,
+                API_PREFIX + "/templates/-/publish");
+        assertAllowed(
+                "role-api-template-creation-content.yaml",
+                "role-template-use-index-content",
+                HttpMethod.POST,
                 API_PREFIX + "/templates/template-a/submit");
+    }
+
+    @Test
+    void templateReviewMenuIsGrantedOnlyToTheSystemAdminRole() throws Exception {
+        assertThat(dependencies(TEMPLATE_REVIEW_MENU_TEMPLATE, "role-template-view-dans-template-review"))
+                .containsExactly("role-template-view-all-creation-content");
+        assertThat(dependencies(BUILTIN_ROLE_TEMPLATE, "system-admin-role"))
+                .contains("role-template-view-dans-template-review");
+        assertThat(dependencies(BUILTIN_ROLE_TEMPLATE, "normal-role"))
+                .doesNotContain("role-template-view-dans-template-review");
     }
 
     @Test

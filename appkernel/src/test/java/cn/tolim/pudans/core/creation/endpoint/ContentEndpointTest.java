@@ -31,6 +31,7 @@ import cn.tolim.pudans.contract.creation.dto.WorkPublishRequest;
 import cn.tolim.pudans.contract.creation.dto.WorkRenameRequest;
 import cn.tolim.pudans.contract.creation.dto.WorkReportRequest;
 import cn.tolim.pudans.contract.creation.dto.WorkReportResult;
+import cn.tolim.pudans.contract.creation.dto.WorkThumbnail;
 import cn.tolim.pudans.core.creation.archive.AssetCatalog;
 import cn.tolim.pudans.core.creation.archive.Assets;
 import cn.tolim.pudans.core.creation.content.ContentCategories;
@@ -38,6 +39,7 @@ import cn.tolim.pudans.core.creation.content.Templates;
 import cn.tolim.pudans.core.creation.content.Works;
 import cn.tolim.pudans.core.creation.provider.GenerationModelCatalog;
 import cn.tolim.pudans.core.creation.task.GenerationTasks;
+import cn.tolim.pudans.core.rbac.BuiltinEntities;
 import cn.tolim.pudans.core.storage.StorageTransfer;
 import cn.tolim.pudans.infra.r2dbc.creation.AssetRepository;
 import cn.tolim.pudans.infra.r2dbc.creation.TemplateRepository;
@@ -46,6 +48,7 @@ import cn.tolim.pudans.infra.utils.RequestIdentity;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
@@ -87,6 +90,7 @@ class ContentEndpointTest {
         client = WebTestClient.bindToRouterFunction(endpoint.endpoint()).build();
         lenient().when(audits.record(any(), any(), any(), any(), anyMap()))
                 .thenReturn(Mono.empty());
+        lenient().when(identity.resolveOptional(any())).thenReturn(Mono.empty());
     }
 
     @Test
@@ -104,6 +108,21 @@ class ContentEndpointTest {
                 .isArray()
                 .jsonPath("$.emptyState")
                 .isEqualTo("暂无作品。");
+    }
+
+    @Test
+    void attachesTheCurrentIdentityToThePublicExploreFeed() {
+        when(identity.resolveOptional(any())).thenReturn(Mono.just(ALICE));
+        when(works.exploreFeed(ALICE, null, null, null, null))
+                .thenReturn(Mono.just(new ExploreFeed(List.of(), null, 20, "暂无作品。", NOW)));
+
+        client.get()
+                .uri("/explore/-/feed")
+                .exchange()
+                .expectStatus()
+                .isOk();
+
+        verify(works).exploreFeed(ALICE, null, null, null, null);
     }
 
     @Test
@@ -129,7 +148,9 @@ class ContentEndpointTest {
                 NOW,
                 "alice",
                 0L,
-                0L);
+                0L,
+                false,
+                false);
         when(works.exploreFeed("image", "latest", "cursor-1", 10))
                 .thenReturn(Mono.just(new ExploreFeed(List.of(item), null, 10, null, NOW)));
 
@@ -220,7 +241,9 @@ class ContentEndpointTest {
                 NOW,
                 "alice",
                 0L,
-                0L);
+                0L,
+                false,
+                false);
         when(identity.resolve(any())).thenReturn(Mono.just(ALICE));
         when(works.ownedFeed(ALICE, "audio", "latest", "cursor-1", 10))
                 .thenReturn(Mono.just(new ExploreFeed(List.of(item), null, 10, null, NOW)));
@@ -584,6 +607,66 @@ class ContentEndpointTest {
     }
 
     @Test
+    void publishesAResultTemplateWithTheRequestedVisibility() {
+        var template = template(UUID.randomUUID());
+        var request = new TemplateDraftRequest(
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                "Poster",
+                "description",
+                List.of("poster"),
+                Map.of("ratio", "1:1"),
+                "image-design",
+                "public");
+        when(identity.resolve(any())).thenReturn(Mono.just(ALICE));
+        when(identity.roles()).thenReturn(Mono.just(Set.of()));
+        when(templates.publishFromResult(ALICE, request, false)).thenReturn(Mono.just(template));
+
+        client.post()
+                .uri("/templates/-/publish")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(request)
+                .exchange()
+                .expectStatus()
+                .isCreated()
+                .expectBody()
+                .jsonPath("$.id")
+                .isEqualTo(template.id().toString());
+
+        verify(audits).record(
+                any(),
+                eq("PUBLISH_TEMPLATE_FROM_RESULT"),
+                eq("Template"),
+                eq(template.id().toString()),
+                anyMap());
+    }
+
+    @Test
+    void passesAdministratorPrivilegeToResultTemplatePublishing() {
+        var template = template(UUID.randomUUID());
+        var request = new TemplateDraftRequest(
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                "Poster",
+                null,
+                List.of(),
+                Map.of(),
+                null,
+                "public");
+        when(identity.resolve(any())).thenReturn(Mono.just(ALICE));
+        when(identity.roles()).thenReturn(Mono.just(Set.of(BuiltinEntities.SYSTEM_ADMIN_ROLE)));
+        when(templates.publishFromResult(ALICE, request, true)).thenReturn(Mono.just(template));
+
+        client.post()
+                .uri("/templates/-/publish")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(request)
+                .exchange()
+                .expectStatus()
+                .isCreated();
+    }
+
+    @Test
     void createsATemplateDraftAndRecordsAnAudit() {
         var template = template(UUID.randomUUID());
         var request = new TemplateDraftRequest(
@@ -920,7 +1003,7 @@ class ContentEndpointTest {
     void updatesTemplateAndRecordsAnAudit() {
         var template = template(UUID.randomUUID());
         var request = new TemplateUpdateRequest(
-                "新标题", "新描述", List.of("poster"), "video-cinema");
+                "新标题", "新描述", List.of("poster"), "video-cinema", null, null, null, null);
         when(templates.update(template.id(), request)).thenReturn(Mono.just(template));
 
         client.put()
@@ -1029,6 +1112,26 @@ class ContentEndpointTest {
                 .isEqualTo(work.id().toString())
                 .jsonPath("$.liked")
                 .isEqualTo(true);
+    }
+
+    @Test
+    void returnsAThumbnailWithPublicCacheHeaders() {
+        var workId = UUID.randomUUID();
+        var bytes = new byte[] {1, 2, 3, 4};
+        when(works.thumbnail(isNull(), eq(workId), isNull()))
+                .thenReturn(Mono.just(new WorkThumbnail(bytes, "image/png", true)));
+
+        client.get()
+                .uri("/works/{id}/thumbnail", workId)
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectHeader()
+                .valueEquals("Cache-Control", "public, max-age=86400, immutable")
+                .expectHeader()
+                .contentType("image/png")
+                .expectBody(byte[].class)
+                .isEqualTo(bytes);
     }
 
     @Test
