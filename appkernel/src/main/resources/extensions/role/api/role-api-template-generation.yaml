@@ -17,6 +17,7 @@ rules:
       - "generationtasks/status"
       - "generationtasks/events"
       - "generationtasks/result"
+      - "generationtasks/results"
     verbs:
       - "get"
       - "list"

@@ -108,6 +108,8 @@ public class GenerationTasks {
 
     private static final int RESULT_MAX_PAGES = 50;
 
+    private static final int RESULT_BATCH_CONCURRENCY = 8;
+
     private static final List<GenerationTask.Status> PROCESSING_EXPECTED = List.of(
             GenerationTask.Status.QUEUED,
             GenerationTask.Status.RETRY_QUEUED,
@@ -454,6 +456,26 @@ public class GenerationTasks {
 
     public Mono<GenerationTaskResultView> result(RequestIdentity identity, UUID taskId) {
         return requireOwned(identity, taskId).flatMap(this::resultView);
+    }
+
+    // 批量结果只返回当前归属下可读取的任务，缺失或未完成的任务由前端占位。
+    public Mono<List<GenerationTaskResultView>> results(
+            RequestIdentity identity, List<UUID> taskIds) {
+        return Flux.fromIterable(taskIds)
+                .flatMapSequential(
+                        taskId -> result(identity, taskId)
+                                .onErrorResume(
+                                        ApiException.class,
+                                        error -> isUnavailableResult(error)
+                                                ? Mono.empty()
+                                                : Mono.error(error)),
+                        RESULT_BATCH_CONCURRENCY)
+                .collectList();
+    }
+
+    private static boolean isUnavailableResult(ApiException error) {
+        return error.getStatusCode().value() == HttpStatus.NOT_FOUND.value()
+                || error.getStatusCode().value() == HttpStatus.CONFLICT.value();
     }
 
     // 管理端跨归属读取任务结果。

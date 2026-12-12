@@ -426,6 +426,68 @@ class GenerationTaskEndpointTest {
     }
 
     @Test
+    void returnsBatchResultsAsAnArray() {
+        var result = new GenerationTaskResultView(
+                TASK_ID,
+                "succeeded",
+                List.of(),
+                List.of(),
+                "not-archived",
+                "任务成功但没有可用的归档结果。",
+                NOW);
+        when(identity.resolve(any())).thenReturn(Mono.just(ALICE));
+        when(tasks.results(ALICE, List.of(TASK_ID))).thenReturn(Mono.just(List.of(result)));
+
+        client.get()
+                .uri("/generationtasks/-/results?ids=" + TASK_ID)
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .jsonPath("$[0].taskId")
+                .isEqualTo(TASK_ID.toString());
+
+        verify(tasks).results(ALICE, List.of(TASK_ID));
+    }
+
+    @Test
+    void rejectsBatchResultsWithoutIds() {
+        client.get()
+                .uri("/generationtasks/-/results")
+                .exchange()
+                .expectStatus()
+                .isBadRequest();
+
+        verifyNoInteractions(identity, tasks);
+    }
+
+    @Test
+    void rejectsBatchResultsAboveTheLimit() {
+        var ids = java.util.stream.IntStream.range(0, 51)
+                .mapToObj(ignored -> UUID.randomUUID().toString())
+                .collect(java.util.stream.Collectors.joining(","));
+
+        client.get()
+                .uri("/generationtasks/-/results?ids=" + ids)
+                .exchange()
+                .expectStatus()
+                .isBadRequest();
+
+        verifyNoInteractions(identity, tasks);
+    }
+
+    @Test
+    void rejectsMalformedBatchResultId() {
+        client.get()
+                .uri("/generationtasks/-/results?ids=not-a-uuid")
+                .exchange()
+                .expectStatus()
+                .isBadRequest();
+
+        verifyNoInteractions(identity, tasks);
+    }
+
+    @Test
     void returnsStatusForPlatformAdministratorsAcrossWorkspaces() {
         var task = task(GenerationTask.Status.SUCCEEDED);
         var view = new GenerationTaskStatusView(

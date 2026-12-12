@@ -2602,6 +2602,36 @@ class GenerationTasksTest {
     }
 
     @Test
+    void batchResultsSkipUnownedAndMissingTasks() {
+        var owned = task(
+                UUID.randomUUID(),
+                "alice",
+                "workspace-a",
+                GenerationTask.Status.SUCCEEDED,
+                true,
+                "provider-task-1");
+        var unowned = task(
+                UUID.randomUUID(),
+                "bob",
+                "workspace-b",
+                GenerationTask.Status.SUCCEEDED,
+                true,
+                "provider-task-2");
+        var missingId = UUID.randomUUID();
+        when(store.findById(owned.id())).thenReturn(Mono.just(owned));
+        when(store.findById(unowned.id())).thenReturn(Mono.just(unowned));
+        when(store.findById(missingId)).thenReturn(Mono.empty());
+        when(fileRecords.list(any())).thenReturn(Mono.just(new ListResult<>(List.of())));
+
+        StepVerifier.create(tasks.results(ALICE, List.of(owned.id(), unowned.id(), missingId)))
+                .assertNext(items -> {
+                    assertThat(items).hasSize(1);
+                    assertThat(items.getFirst().taskId()).isEqualTo(owned.id());
+                })
+                .verifyComplete();
+    }
+
+    @Test
     void forceCancelsAnotherOwnersLocalTask() {
         var queued = task(
                 UUID.randomUUID(),

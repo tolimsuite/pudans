@@ -23,10 +23,15 @@ import cn.tolim.pudans.infra.utils.ReactiveRequestIdentity;
 import cn.tolim.pudans.security.authorization.AuthorityUtils;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springdoc.webflux.core.fn.SpringdocRouteBuilder;
 import org.springframework.http.HttpStatus;
@@ -51,6 +56,8 @@ public class GenerationTaskEndpoint implements CustomEndpoint {
     private static final String LAST_EVENT_ID_HEADER = "Last-Event-ID";
 
     private static final int DEFAULT_LIMIT = 20;
+
+    private static final int RESULT_BATCH_LIMIT = 50;
 
     private final GenerationTasks tasks;
 
@@ -94,6 +101,11 @@ public class GenerationTaskEndpoint implements CustomEndpoint {
                         .description("List generation tasks across the platform for administration.")
                         .tag(TAG)
                         .response(responseBuilder().implementation(GenerationTaskPage.class)))
+                .GET("/generationtasks/-/results", this::results, builder -> builder
+                        .operationId("listGenerationTaskResults")
+                        .description("Get archived results for up to 50 owned generation tasks.")
+                        .tag(TAG)
+                        .response(responseBuilder().responseCode("200").description("Task results")))
                 .GET("/generationtasks/{name}/status", this::status, builder -> builder
                         .operationId("getGenerationTaskStatus")
                         .description("Get a generation task and its attempt history.")
@@ -200,6 +212,55 @@ public class GenerationTaskEndpoint implements CustomEndpoint {
         return Mono.defer(() -> tasks
                 .listAll(before(request), limit(request))
                 .flatMap(page -> ServerResponse.ok().bodyValue(page)));
+    }
+
+    private Mono<ServerResponse> results(ServerRequest request) {
+        return Mono.defer(() -> {
+            var taskIds = resultIds(request);
+            return identity
+                    .resolve(request)
+                    .flatMap(owner -> tasks.results(owner, taskIds))
+                    .flatMap(items -> ServerResponse.ok().bodyValue(items));
+        });
+    }
+
+    // 批量结果只接受去重后的显式任务标识，避免大列表无界查询。
+    private static List<UUID> resultIds(ServerRequest request) {
+        var raw = request.queryParam("ids").orElse(null);
+        if (!StringUtils.hasText(raw)) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "generation-results-ids-required",
+                    "必须指定任务标识。");
+        }
+        var values = Arrays.stream(raw.split(","))
+                .map(String::trim)
+                .filter(StringUtils::hasText)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        if (values.isEmpty()) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "generation-results-ids-required",
+                    "必须指定任务标识。");
+        }
+        if (values.size() > RESULT_BATCH_LIMIT) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "generation-results-ids-too-many",
+                    "一次最多查询 50 个任务。");
+        }
+        var ids = new ArrayList<UUID>(values.size());
+        for (var value : values) {
+            try {
+                ids.add(UUID.fromString(value));
+            } catch (IllegalArgumentException error) {
+                throw new ApiException(
+                        HttpStatus.BAD_REQUEST,
+                        "generation-results-id-invalid",
+                        "任务标识不是有效 UUID。");
+            }
+        }
+        return ids;
     }
 
     private Mono<ServerResponse> status(ServerRequest request) {
