@@ -252,4 +252,25 @@ class RiskControlWebFilterTest {
         assertThat(captor.getValue().getUid()).isEqualTo("uid-1");
         assertThat(captor.getValue().getContext()).containsEntry("username", "alice");
     }
+
+    @Test
+    void auditsAuthFailureAfterTheResponseIsCommitted() {
+        when(riskGuard.firstBannedScene(any(Collection.class), anyString()))
+                .thenReturn(Mono.empty());
+        when(riskGuard.evaluate(RiskScene.REQUEST_FLOOD, "8.8.8.8"))
+                .thenReturn(Mono.just(RiskDecision.permit()));
+        when(riskGuard.evaluate(RiskScene.AUTH_FAILURE, "8.8.8.8"))
+                .thenReturn(Mono.just(new RiskDecision(false, 5L, Duration.ofSeconds(1), Duration.ZERO)));
+        when(riskGuard.markAlerted(anyString(), anyString(), any(Duration.class)))
+                .thenReturn(Mono.just(true));
+        var exchange = exchange();
+        WebFilterChain chain = current -> {
+            current.getResponse().setStatusCode(HttpStatus.UNAUTHORIZED);
+            return current.getResponse().setComplete();
+        };
+
+        StepVerifier.create(filter.filter(exchange, chain)).verifyComplete();
+
+        verify(auditLog).record(any(AuditRecord.class));
+    }
 }

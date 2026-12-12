@@ -216,7 +216,9 @@ public class RiskControlWebFilter implements WebFilter {
             String operation) {
         return actorIdentity(exchange).flatMap(identity -> Mono.fromRunnable(() -> {
             var traceId = AuditLog.traceId(exchange);
-            exchange.getResponse().getHeaders().set(AuditLog.TRACE_ID_HEADER, traceId);
+            if (!exchange.getResponse().isCommitted()) {
+                exchange.getResponse().getHeaders().set(AuditLog.TRACE_ID_HEADER, traceId);
+            }
             var traceFlowId = (String) exchange.getAttributes().get(AuditLog.TRACE_FLOW_ID_ATTRIBUTE);
             var syntheticFlow = traceFlowId == null || traceFlowId.isBlank();
             if (syntheticFlow) {
