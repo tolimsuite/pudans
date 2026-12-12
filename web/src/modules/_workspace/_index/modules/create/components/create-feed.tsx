@@ -5,13 +5,15 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowRightIcon, BrowseGalleryIcon, CalendarIcon, EditIcon, FileIcon } from "tdesign-icons-react";
 import { Button, Loading, Tag } from "tdesign-react";
 
 import { GlobalDialog, confirmGlobalDialog } from "@/components/ui";
 import { CONSOLE_WORKSPACE_KEY } from "@/composables/workspace-navigation";
 import { useMessagePrompt } from "@/hooks/ui/use-message-prompt";
+import { useEventCallback } from "@/hooks/utils/use-event-callback";
+import { useIntersectionObserver } from "@/hooks/utils/use-intersection-observer";
 import { consoleErrorMessage } from "@/modules/_workspace/_console/composables/_errors";
 import type { Activity, Template } from "@/modules/_workspace/_console/modules/dans/composables/_dans";
 import { listMyPublishedWorks } from "@/modules/_workspace/_index/composables/_work";
@@ -32,13 +34,15 @@ import {
 import {
     CREATE_MY_PUBLISHED_WORKS_QUERY_KEY,
     CREATE_MY_TEMPLATES_QUERY_KEY,
+    CREATE_PAGE_SIZE,
     CREATE_PUBLIC_WORKS_QUERY_KEY,
     CREATE_RESULT_ASSETS_QUERY_KEY,
     CREATE_SECTIONS,
+    CREATE_TEMPLATES_QUERY_ROOT,
     type CreateMediaFilter,
     type CreateSection,
 } from "../composables/_create";
-import { isActiveGenerationTask, useCreationTasks } from "../composables/_generation";
+import { useCreationTasks } from "../composables/_generation";
 import {
     archiveOwnedTemplate,
     listMyTemplates,
@@ -92,52 +96,86 @@ function DiscoverFeed({
 }) {
     // 公开作品与本人的生成任务共用同一个网格，状态卡片排在前列便于查看进度。
     const queryClient = useQueryClient();
-    const worksQuery = useQuery({
-        queryFn: () => listExploreFeed(mediaType, null, 100),
+    const worksQuery = useInfiniteQuery({
+        queryFn: ({ pageParam }) => listExploreFeed(mediaType, pageParam, CREATE_PAGE_SIZE),
+        initialPageParam: null as string | null,
+        getNextPageParam: (lastPage) => lastPage.nextCursor ?? null,
         queryKey: [...CREATE_PUBLIC_WORKS_QUERY_KEY, mediaType],
     });
-    const myPublishedWorksQuery = useQuery({
-        queryFn: () => listMyPublishedWorks(100),
+    const myPublishedWorksQuery = useInfiniteQuery({
+        queryFn: ({ pageParam }) => listMyPublishedWorks(CREATE_PAGE_SIZE, pageParam),
+        initialPageParam: null as string | null,
+        getNextPageParam: (lastPage) => lastPage.nextCursor ?? null,
         queryKey: CREATE_MY_PUBLISHED_WORKS_QUERY_KEY,
     });
     const tasksQuery = useCreationTasks(24);
-    const hasActiveTasks = (tasksQuery.data ?? []).some((task) => isActiveGenerationTask(task));
-    const resultAssetsQuery = useQuery({
-        queryFn: () => listWorkspaceAssets({ limit: 100 }),
+    const resultAssetsQuery = useInfiniteQuery({
+        queryFn: ({ pageParam }) => listWorkspaceAssets({ cursor: pageParam, limit: CREATE_PAGE_SIZE }),
+        initialPageParam: null as string | null,
+        getNextPageParam: (lastPage) => lastPage.nextCursor ?? null,
         queryKey: CREATE_RESULT_ASSETS_QUERY_KEY,
-        refetchInterval: hasActiveTasks ? 4000 : false,
     });
     const normalizedMediaType = mediaType.toLowerCase();
-    const works = (worksQuery.data?.items ?? []).filter((item): item is ExploreItem & { workId: string } =>
-        Boolean(item.workId),
-    );
-    const myPublishedWorkIds = useMemo(
-        () => new Set((myPublishedWorksQuery.data?.items ?? []).flatMap((work) => (work.id ? [work.id] : []))),
+    const works = useMemo(() => {
+        const unique = new Map<string, ExploreItem>();
+
+        worksQuery.data?.pages.forEach((page) => {
+            page.items?.forEach((item) => {
+                if (!unique.has(item.assetId)) {
+                    unique.set(item.assetId, item);
+                }
+            });
+        });
+
+        return [...unique.values()].filter((item): item is ExploreItem & { workId: string } => Boolean(item.workId));
+    }, [worksQuery.data]);
+    const myPublishedWorks = useMemo(
+        () => flattenPages(myPublishedWorksQuery.data?.pages ?? []),
         [myPublishedWorksQuery.data],
+    );
+    const resultAssets = useMemo(() => flattenPages(resultAssetsQuery.data?.pages ?? []), [resultAssetsQuery.data]);
+    const myPublishedWorkIds = useMemo(
+        () => new Set(myPublishedWorks.flatMap((work) => (work.id ? [work.id] : []))),
+        [myPublishedWorks],
     );
     const tasks = (tasksQuery.data ?? []).filter(
         (task) => mediaType === "ALL" || task.mediaType?.toLowerCase() === normalizedMediaType,
     );
-    const error = worksQuery.error ?? tasksQuery.error ?? resultAssetsQuery.error;
-    const loading = worksQuery.isLoading || (tasksQuery.isLoading && works.length === 0);
+    const error = worksQuery.error ?? tasksQuery.error ?? myPublishedWorksQuery.error ?? resultAssetsQuery.error;
+    const loading = worksQuery.isPending || (tasksQuery.isPending && works.length === 0);
     const hasContent = works.length > 0 || tasks.length > 0;
-    const succeededTaskSignature = (tasksQuery.data ?? [])
-        .filter((task) => task.status === "succeeded")
-        .map((task) => task.id)
-        .join(",");
+    const hasMore = worksQuery.hasNextPage || myPublishedWorksQuery.hasNextPage || resultAssetsQuery.hasNextPage;
+    const loadingMore =
+        worksQuery.isFetchingNextPage ||
+        myPublishedWorksQuery.isFetchingNextPage ||
+        resultAssetsQuery.isFetchingNextPage;
+    const loadMore = useEventCallback(() => {
+        const requests: Promise<unknown>[] = [];
 
+        if (worksQuery.hasNextPage) {
+            requests.push(worksQuery.fetchNextPage());
+        }
+        if (myPublishedWorksQuery.hasNextPage) {
+            requests.push(myPublishedWorksQuery.fetchNextPage());
+        }
+        if (resultAssetsQuery.hasNextPage) {
+            requests.push(resultAssetsQuery.fetchNextPage());
+        }
+        void Promise.allSettled(requests);
+    });
+    const { ref: loadMoreRef, isIntersecting: loadMoreVisible } = useIntersectionObserver<HTMLDivElement>({
+        rootMargin: "320px",
+    });
     useEffect(() => {
         if (tasksQuery.data) {
             reconcileGenerationTasks(tasksQuery.data, queryClient);
         }
     }, [queryClient, tasksQuery.data]);
-
-    // 任务成功后再刷新一次结果资产，确保刚归档的文件立刻出现在发现流。
     useEffect(() => {
-        if (succeededTaskSignature) {
-            void queryClient.invalidateQueries({ queryKey: CREATE_RESULT_ASSETS_QUERY_KEY });
+        if (loadMoreVisible && hasMore && !loadingMore) {
+            loadMore();
         }
-    }, [queryClient, succeededTaskSignature]);
+    }, [hasMore, loadMore, loadMoreVisible, loadingMore]);
 
     return (
         <>
@@ -157,18 +195,58 @@ function DiscoverFeed({
                     />
                 )
             ) : (
-                <CreateShowcaseFeed
-                    items={works}
-                    mediaType={mediaType}
-                    modelsByMediaMode={modelsByMediaMode}
-                    myPublishedWorkIds={myPublishedWorkIds}
-                    myPublishedWorks={myPublishedWorksQuery.data?.items}
-                    resultAssets={resultAssetsQuery.data?.items}
-                    tasks={tasks}
-                />
+                <>
+                    <CreateShowcaseFeed
+                        items={works}
+                        mediaType={mediaType}
+                        modelsByMediaMode={modelsByMediaMode}
+                        myPublishedWorkIds={myPublishedWorkIds}
+                        myPublishedWorks={myPublishedWorks}
+                        resultAssets={resultAssets}
+                        tasks={tasks}
+                    />
+                    <div aria-hidden className="h-px w-full" ref={loadMoreRef} />
+                    {hasMore ? (
+                        <div className="mt-4 flex justify-center">
+                            <Button loading={loadingMore} onClick={loadMore} size="small" variant="outline">
+                                加载更多
+                            </Button>
+                        </div>
+                    ) : null}
+                </>
             )}
         </>
     );
+}
+
+function flattenPages<T>(pages: readonly { items?: T[] }[]): T[] {
+    const unique = new Map<string, T>();
+
+    for (const page of pages) {
+        for (const item of page.items ?? []) {
+            const key = pageItemKey(item);
+
+            if (key && !unique.has(key)) {
+                unique.set(key, item);
+            }
+        }
+    }
+
+    return [...unique.values()];
+}
+
+function pageItemKey(item: unknown): string | undefined {
+    if (typeof item !== "object" || item === null) {
+        return undefined;
+    }
+    if ("assetId" in item && typeof item.assetId === "string") {
+        return item.assetId;
+    }
+    if ("id" in item && typeof item.id === "string") {
+        return item.id;
+    }
+
+    return undefined;
 }
 
 type TemplateModels = Partial<Record<ComposerMediaMode, readonly ComposerModelOption[]>>;
@@ -467,11 +545,25 @@ function TemplateFeed({
     onUseTemplate: (preset: ComposerTemplatePreset) => void;
 }) {
     // 分类进入查询键，切换分类立即命中独立缓存。
-    const query = useQuery({
-        queryFn: () => listPublicTemplates(100, category),
-        queryKey: ["index", "creation", "templates", category],
+    const query = useInfiniteQuery({
+        queryFn: ({ pageParam }) => listPublicTemplates({ category, cursor: pageParam, limit: CREATE_PAGE_SIZE }),
+        initialPageParam: null as string | null,
+        getNextPageParam: (lastPage) => lastPage.nextCursor ?? null,
+        queryKey: [...CREATE_TEMPLATES_QUERY_ROOT, category],
     });
-    const templates = query.data ?? [];
+    const templates = useMemo(() => {
+        const unique = new Map<string, Template>();
+
+        query.data?.pages.forEach((page) => {
+            page.items.forEach((template) => {
+                if (!unique.has(template.id)) {
+                    unique.set(template.id, template);
+                }
+            });
+        });
+
+        return [...unique.values()];
+    }, [query.data]);
     const triggerRef = useRef<HTMLButtonElement | null>(null);
     const restoreFocusRef = useRef(true);
     const [selectedTemplate, setSelectedTemplate] = useState<Template | null>(null);
@@ -510,7 +602,7 @@ function TemplateFeed({
     return (
         <>
             {query.isError ? <FeedNotice error={query.error} /> : null}
-            {query.isLoading && templates.length === 0 ? (
+            {query.isPending && templates.length === 0 ? (
                 <FeedState
                     copy="正在读取可用的创作模板。"
                     icon={<Loading loading size="18px" />}
@@ -529,17 +621,31 @@ function TemplateFeed({
                     />
                 )
             ) : (
-                <div className={`${styles.templateGrid} ${styles.contentMasonry}`}>
-                    {templates.map((template) => (
-                        <TemplateTile
-                            isAdmin={isAdmin}
-                            key={template.id}
-                            modelsByMediaMode={modelsByMediaMode}
-                            onOpen={openTemplate}
-                            template={template}
-                        />
-                    ))}
-                </div>
+                <>
+                    <div className={`${styles.templateGrid} ${styles.contentMasonry}`}>
+                        {templates.map((template) => (
+                            <TemplateTile
+                                isAdmin={isAdmin}
+                                key={template.id}
+                                modelsByMediaMode={modelsByMediaMode}
+                                onOpen={openTemplate}
+                                template={template}
+                            />
+                        ))}
+                    </div>
+                    {query.hasNextPage ? (
+                        <div className="mt-4 flex justify-center">
+                            <Button
+                                loading={query.isFetchingNextPage}
+                                onClick={() => void query.fetchNextPage()}
+                                size="small"
+                                variant="outline"
+                            >
+                                加载更多
+                            </Button>
+                        </div>
+                    ) : null}
+                </>
             )}
             <TemplatePreviewDialog
                 canUse={selectedTemplateCanUse}
@@ -571,11 +677,25 @@ function TemplateMineFeed({ modelsByMediaMode }: { modelsByMediaMode: TemplateMo
     // 我的模板保留全部审核状态，失败信息直接复用后端返回内容。
     const queryClient = useQueryClient();
     const prompt = useMessagePrompt();
-    const query = useQuery({
-        queryFn: () => listMyTemplates(100),
+    const query = useInfiniteQuery({
+        queryFn: ({ pageParam }) => listMyTemplates({ cursor: pageParam, limit: CREATE_PAGE_SIZE }),
+        initialPageParam: null as string | null,
+        getNextPageParam: (lastPage) => lastPage.nextCursor ?? null,
         queryKey: CREATE_MY_TEMPLATES_QUERY_KEY,
     });
-    const templates = query.data ?? [];
+    const templates = useMemo(() => {
+        const unique = new Map<string, Template>();
+
+        query.data?.pages.forEach((page) => {
+            page.items.forEach((template) => {
+                if (!unique.has(template.id)) {
+                    unique.set(template.id, template);
+                }
+            });
+        });
+
+        return [...unique.values()];
+    }, [query.data]);
     const triggerRef = useRef<HTMLButtonElement | null>(null);
     const restoreFocusRef = useRef(true);
     const [selectedTemplate, setSelectedTemplate] = useState<Template | null>(null);
@@ -625,7 +745,7 @@ function TemplateMineFeed({ modelsByMediaMode }: { modelsByMediaMode: TemplateMo
     return (
         <>
             {query.isError ? <FeedNotice error={query.error} /> : null}
-            {query.isLoading && templates.length === 0 ? (
+            {query.isPending && templates.length === 0 ? (
                 <FeedState
                     copy="正在读取你的模板与审核状态。"
                     icon={<Loading loading size="18px" />}
@@ -640,84 +760,99 @@ function TemplateMineFeed({ modelsByMediaMode }: { modelsByMediaMode: TemplateMo
                     />
                 )
             ) : (
-                <div className={`${styles.templateGrid} ${styles.contentMasonry}`}>
-                    {templates.map((template) => {
-                        const reviewNote = templateReviewNote(template);
-                        const editable = template.status === "draft" || template.status === "rejected";
-                        const submittable = editable;
-                        const archivable = template.status !== "published" && template.status !== "archived";
-                        const submitPending = submitMutation.isPending && submitMutation.variables === template.id;
-                        const archivePending = archiveMutation.isPending && archiveMutation.variables === template.id;
-                        const pending = submitPending || archivePending;
+                <>
+                    <div className={`${styles.templateGrid} ${styles.contentMasonry}`}>
+                        {templates.map((template) => {
+                            const reviewNote = templateReviewNote(template);
+                            const editable = template.status === "draft" || template.status === "rejected";
+                            const submittable = editable;
+                            const archivable = template.status !== "published" && template.status !== "archived";
+                            const submitPending = submitMutation.isPending && submitMutation.variables === template.id;
+                            const archivePending =
+                                archiveMutation.isPending && archiveMutation.variables === template.id;
+                            const pending = submitPending || archivePending;
 
-                        return (
-                            <TemplateTile
-                                badge={
-                                    <Tag size="small" theme={templateStatusTheme(template.status)} variant="light">
-                                        {templateStatusLabel(template.status)}
-                                    </Tag>
-                                }
-                                footer={
-                                    <>
-                                        {reviewNote ? (
-                                            <p className={styles.templateMineReviewNote}>审核意见：{reviewNote}</p>
-                                        ) : null}
-                                        <div className={styles.templateMineActions}>
-                                            {editable ? (
-                                                <Button
-                                                    disabled={pending}
-                                                    onClick={(event) => {
-                                                        event.stopPropagation();
-                                                        setEditingTemplate(template);
-                                                    }}
-                                                    size="small"
-                                                    variant="text"
-                                                >
-                                                    编辑
-                                                </Button>
+                            return (
+                                <TemplateTile
+                                    badge={
+                                        <Tag size="small" theme={templateStatusTheme(template.status)} variant="light">
+                                            {templateStatusLabel(template.status)}
+                                        </Tag>
+                                    }
+                                    footer={
+                                        <>
+                                            {reviewNote ? (
+                                                <p className={styles.templateMineReviewNote}>审核意见：{reviewNote}</p>
                                             ) : null}
-                                            {submittable ? (
-                                                <Button
-                                                    disabled={pending}
-                                                    loading={submitPending}
-                                                    onClick={(event) => {
-                                                        event.stopPropagation();
-                                                        submitMutation.mutate(template.id);
-                                                    }}
-                                                    size="small"
-                                                    theme="primary"
-                                                    variant="outline"
-                                                >
-                                                    提交审核
-                                                </Button>
-                                            ) : null}
-                                            {archivable ? (
-                                                <Button
-                                                    disabled={pending}
-                                                    loading={archivePending}
-                                                    onClick={(event) => {
-                                                        event.stopPropagation();
-                                                        requestArchive(template);
-                                                    }}
-                                                    size="small"
-                                                    theme="danger"
-                                                    variant="text"
-                                                >
-                                                    归档
-                                                </Button>
-                                            ) : null}
-                                        </div>
-                                    </>
-                                }
-                                isAdmin={false}
-                                key={template.id}
-                                modelsByMediaMode={modelsByMediaMode}
-                                onOpen={openTemplate}
-                                template={template}
-                            />
-                        );
-                    })}
-                </div>
+                                            <div className={styles.templateMineActions}>
+                                                {editable ? (
+                                                    <Button
+                                                        disabled={pending}
+                                                        onClick={(event) => {
+                                                            event.stopPropagation();
+                                                            setEditingTemplate(template);
+                                                        }}
+                                                        size="small"
+                                                        variant="text"
+                                                    >
+                                                        编辑
+                                                    </Button>
+                                                ) : null}
+                                                {submittable ? (
+                                                    <Button
+                                                        disabled={pending}
+                                                        loading={submitPending}
+                                                        onClick={(event) => {
+                                                            event.stopPropagation();
+                                                            submitMutation.mutate(template.id);
+                                                        }}
+                                                        size="small"
+                                                        theme="primary"
+                                                        variant="outline"
+                                                    >
+                                                        提交审核
+                                                    </Button>
+                                                ) : null}
+                                                {archivable ? (
+                                                    <Button
+                                                        disabled={pending}
+                                                        loading={archivePending}
+                                                        onClick={(event) => {
+                                                            event.stopPropagation();
+                                                            requestArchive(template);
+                                                        }}
+                                                        size="small"
+                                                        theme="danger"
+                                                        variant="text"
+                                                    >
+                                                        归档
+                                                    </Button>
+                                                ) : null}
+                                            </div>
+                                        </>
+                                    }
+                                    isAdmin={false}
+                                    key={template.id}
+                                    modelsByMediaMode={modelsByMediaMode}
+                                    onOpen={openTemplate}
+                                    template={template}
+                                />
+                            );
+                        })}
+                    </div>
+                    {query.hasNextPage ? (
+                        <div className="mt-4 flex justify-center">
+                            <Button
+                                loading={query.isFetchingNextPage}
+                                onClick={() => void query.fetchNextPage()}
+                                size="small"
+                                variant="outline"
+                            >
+                                加载更多
+                            </Button>
+                        </div>
+                    ) : null}
+                </>
             )}
             <TemplatePreviewDialog
                 canUse={selectedTemplate ? canUseTemplate(selectedTemplate) : false}
@@ -892,12 +1027,14 @@ function mediaTypeLabel(mediaType?: string): string {
 }
 
 function ActivityFeed({ isAdmin }: { isAdmin: boolean }) {
-    // 活动一次性拉取已发布列表，数量上限由服务端约束。
-    const query = useQuery({
-        queryFn: () => listPublicActivities(100),
+    // 活动列表按游标分批加载，首屏只读取一页。
+    const query = useInfiniteQuery({
+        queryFn: ({ pageParam }) => listPublicActivities({ cursor: pageParam, limit: CREATE_PAGE_SIZE }),
+        initialPageParam: null as string | null,
+        getNextPageParam: (lastPage) => lastPage.nextCursor ?? null,
         queryKey: ["index", "creation", "activities"],
     });
-    const activities = query.data ?? [];
+    const activities = useMemo(() => flattenPages(query.data?.pages ?? []), [query.data]);
     const [selectedActivity, setSelectedActivity] = useState<Activity | null>(null);
     const triggerRef = useRef<HTMLButtonElement | null>(null);
     const restoreFocusRef = useRef(true);
@@ -919,7 +1056,7 @@ function ActivityFeed({ isAdmin }: { isAdmin: boolean }) {
     return (
         <>
             {query.isError ? <FeedNotice error={query.error} /> : null}
-            {query.isLoading ? (
+            {query.isPending ? (
                 <FeedState
                     copy="正在读取已发布的创作活动。"
                     icon={<Loading loading size="18px" />}
@@ -936,6 +1073,18 @@ function ActivityFeed({ isAdmin }: { isAdmin: boolean }) {
                     ))}
                 </div>
             )}
+            {query.hasNextPage ? (
+                <div className="mt-4 flex justify-center">
+                    <Button
+                        loading={query.isFetchingNextPage}
+                        onClick={() => void query.fetchNextPage()}
+                        size="small"
+                        variant="outline"
+                    >
+                        加载更多
+                    </Button>
+                </div>
+            ) : null}
             <ActivityDialog activity={selectedActivity} onClose={closeActivity} />
         </>
     );

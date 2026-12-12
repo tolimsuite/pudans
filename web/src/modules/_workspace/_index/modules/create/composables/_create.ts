@@ -4,6 +4,8 @@ export const CREATE_SECTIONS = {
     templates: "templates",
 } as const;
 
+export const CREATE_PAGE_SIZE = 24;
+
 export type CreateSection = (typeof CREATE_SECTIONS)[keyof typeof CREATE_SECTIONS];
 
 const CREATE_SECTION_VALUES: readonly string[] = Object.values(CREATE_SECTIONS);
@@ -16,7 +18,13 @@ export const CREATE_MY_PUBLISHED_WORKS_QUERY_KEY = ["index", "creation", "my-pub
 
 export const CREATE_RESULT_ASSETS_QUERY_KEY = ["index", "assets", "creation-results"] as const;
 
-export const CREATE_MY_TEMPLATES_QUERY_KEY = ["index", "creation", "templates", "mine"] as const;
+export const CREATE_GENERATION_RESULTS_QUERY_KEY = ["index", "creation", "generation-results-batch"] as const;
+
+export const CREATE_GENERATION_FILE_URLS_QUERY_KEY = ["index", "creation", "generation-file-urls-batch"] as const;
+
+export const CREATE_TEMPLATES_QUERY_ROOT = ["index", "creation", "templates"] as const;
+
+export const CREATE_MY_TEMPLATES_QUERY_KEY = [...CREATE_TEMPLATES_QUERY_ROOT, "mine"] as const;
 
 export const CREATE_MEDIA_FILTERS = [
     { key: "ALL", label: "全部" },

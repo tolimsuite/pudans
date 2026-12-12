@@ -186,7 +186,7 @@ export function GenerationDetailView({ name }: GenerationDetailViewProps) {
     const audio = isAudioResult(activeFile.contentType, activeFile.mediaType);
     const fileName = activeFile.originalName ?? activeFile.fileId;
     const model = findCreationModel(catalogQuery.data, task.modelId);
-    const modelName = model?.label?.trim() || model?.logicalName?.trim() || task.modelId || "未知模型";
+    const modelName = model?.label?.trim() || model?.logicalName?.trim() || task.modelName?.trim() || "未知模型";
     const modelKey =
         model?.logicalName?.trim() && model.logicalName.trim() !== modelName ? model.logicalName.trim() : undefined;
     const creatorName = sessionQuery.data?.username || sessionQuery.data?.displayName || "当前用户";
