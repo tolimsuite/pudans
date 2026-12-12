@@ -8,6 +8,7 @@ import { Alert, Avatar, Loading } from "tdesign-react";
 
 import { ConversationActivityInline } from "./conversation-activity-inline";
 import { ConversationAttachments } from "./conversation-attachments";
+import { ConversationContextSummary } from "./conversation-context-summary";
 import { ConversationMessageActions } from "./conversation-message-actions";
 import { ConversationToolCall } from "./conversation-tool-call";
 import type { ConversationTimelineMessage } from "./conversation-types";
@@ -42,9 +43,15 @@ export function ConversationMessage({
     onSendPrompt,
     viewer,
 }: ConversationMessageProps) {
+    if (message.contextSummary) {
+        return <ConversationContextSummary summary={message.contextSummary} />;
+    }
+
     const assistant = message.role === "assistant";
     const user = message.role === "user";
-    const copyText = assistant ? messageText(message) : "";
+    const copyText = messageText(message);
+    const showActions =
+        Boolean(copyText) && (assistant ? message.status === "complete" || message.status === "stop" : user);
     const displayContents = message.contents;
     const streaming = message.status === "pending" || message.status === "streaming";
     const hasResponseText = message.contents.some(
@@ -137,12 +144,12 @@ export function ConversationMessage({
                           return null;
                       })
                     : null}
-                {assistant && copyText && (message.status === "complete" || message.status === "stop") ? (
-                    <div slot="actionbar">
+                {showActions ? (
+                    <div className={user ? styles.userMessageActions : undefined} slot="actionbar">
                         <ConversationMessageActions
-                            canReplay={canReplay}
-                            onDelete={onDelete}
-                            onReplay={onReplay}
+                            canReplay={assistant && canReplay}
+                            onDelete={assistant ? onDelete : undefined}
+                            onReplay={assistant ? onReplay : undefined}
                             text={copyText}
                         />
                     </div>

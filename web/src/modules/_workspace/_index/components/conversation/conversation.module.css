@@ -192,6 +192,171 @@
     gap: 8px;
 }
 
+.contextTriggerWrap {
+    display: inline-flex;
+}
+
+.contextIndicatorButton:global(.t-button) {
+    width: 36px;
+    min-width: 36px;
+    height: 36px;
+    padding: 0;
+    border-radius: 50%;
+    background: transparent;
+}
+
+.contextIndicatorButton:global(.t-button):hover {
+    background: var(--td-bg-color-container-hover);
+}
+
+.contextRingLabel {
+    color: var(--td-text-color-primary);
+    font-size: 9px;
+    font-weight: 600;
+    line-height: 1;
+}
+
+.contextPopup :global(.t-popup__content) {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+}
+
+.contextPanel {
+    width: min(336px, calc(100vw - 24px));
+    box-sizing: border-box;
+    padding: 16px;
+    border: 1px solid var(--td-component-stroke);
+    border-radius: 14px;
+    background: var(--td-bg-color-container);
+    box-shadow: 0 18px 52px rgb(24 28 40 / 16%);
+}
+
+.contextPanelHeader {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.contextPanelTitle {
+    color: var(--td-text-color-primary);
+    font: var(--td-font-title-small);
+}
+
+.contextPanelMeta {
+    overflow: hidden;
+    color: var(--td-text-color-secondary);
+    font: var(--td-font-body-small);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.contextPanelProgress {
+    margin: 12px 0 16px;
+}
+
+.contextPanelPercent {
+    color: var(--td-text-color-primary);
+    font: var(--td-font-body-small);
+}
+
+.contextParts {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 16px;
+}
+
+.contextPartRow {
+    display: grid;
+    grid-template-columns: 72px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+}
+
+.contextPartLabel {
+    overflow: hidden;
+    color: var(--td-text-color-secondary);
+    font: var(--td-font-body-small);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.contextPartValue {
+    color: var(--td-text-color-primary);
+    font: var(--td-font-body-small);
+    text-align: right;
+    white-space: nowrap;
+}
+
+.contextPartBar {
+    grid-column: 1 / -1;
+    height: 4px;
+    overflow: hidden;
+    border-radius: 999px;
+    background: var(--td-component-stroke);
+}
+
+.contextPartBar > span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--td-brand-color);
+}
+
+.contextPanelHint {
+    margin: 8px 0 0;
+    color: var(--td-text-color-placeholder);
+    font: var(--td-font-body-extra-small);
+    text-align: center;
+}
+
+.contextSummaryCard {
+    margin: 4px 0;
+}
+
+.contextSummaryCollapse {
+    border: 1px solid var(--td-component-stroke);
+    border-radius: 12px;
+    background: var(--td-bg-color-secondarycontainer);
+}
+
+.contextSummaryHeader {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.contextSummaryTitle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--td-text-color-primary);
+    font: var(--td-font-body-medium);
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.contextSummaryMeta {
+    overflow: hidden;
+    color: var(--td-text-color-secondary);
+    font: var(--td-font-body-small);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.contextSummaryText {
+    margin: 0;
+    color: var(--td-text-color-secondary);
+    font: var(--td-font-body-small);
+    line-height: 1.7;
+    white-space: pre-wrap;
+}
+
 .disclaimer {
     margin: 8px 0 0;
     color: var(--td-text-color-placeholder);
@@ -577,6 +742,11 @@
     align-items: center;
     gap: 2px;
     padding-top: 2px;
+}
+
+.userMessageActions {
+    display: flex;
+    justify-content: flex-end;
 }
 
 .actionTrigger {

@@ -18,6 +18,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { csrfHeaders } from "@/modules/_auth/composables/_auth-login";
 import { createStorageFileDownloadUrl } from "@/modules/_workspace/_console/composables/_storage";
 
+import { readServerSentEvents, serverSentEventErrorDetail, serverSentEventHeaders } from "./_sse";
 import { uploadWorkspaceAssets } from "./_workspace-assets";
 
 const API_ROOT = "/apis/api.pudans.tolim.cn/v1alpha1";
@@ -47,6 +48,24 @@ export type ConversationSessionBatchDeleteResult = {
 
 export type ConversationMessagePage = AgentMessagePage;
 
+type ConversationContextPartKind = "attachments" | "history" | "summary" | "system" | "tools";
+
+type ConversationContextPart = {
+    items: number;
+    kind: ConversationContextPartKind;
+    tokens: number;
+};
+
+export type ConversationContextView = {
+    contextWindow?: number | null;
+    lastRunId?: string | null;
+    modelId?: string | null;
+    modelName?: string | null;
+    parts: ConversationContextPart[];
+    ratio: number;
+    usedTokens: number;
+};
+
 export type ConversationAssetView = {
     asset: Asset;
     ancestors: Asset[];
@@ -66,6 +85,10 @@ export function conversationSessionQueryKey(sessionId: string) {
 
 export function conversationMessagesQueryKey(sessionId: string) {
     return [...CONVERSATION_QUERY_ROOT, "messages", sessionId] as const;
+}
+
+export function conversationContextQueryKey(sessionId: string) {
+    return [...CONVERSATION_QUERY_ROOT, "context", sessionId] as const;
 }
 
 export function conversationAssetQueryKey(assetId: string) {
@@ -277,6 +300,37 @@ export async function listConversationMessages(
     return response.data;
 }
 
+export async function getConversationContext(sessionId: string): Promise<ConversationContextView> {
+    return normalizeConversationContext(
+        (
+            await axiosInstance.get<ConversationContextView>(
+                `${API_ROOT}/agentsessions/${encodeURIComponent(sessionId)}/-/context`,
+            )
+        ).data,
+    );
+}
+
+export async function compactConversationContext(sessionId: string): Promise<ConversationContextView> {
+    return normalizeConversationContext(
+        (
+            await axiosInstance.post<ConversationContextView>(
+                `${API_ROOT}/agentsessions/${encodeURIComponent(sessionId)}/-/compact`,
+                undefined,
+                { headers: csrfHeaders() },
+            )
+        ).data,
+    );
+}
+
+function normalizeConversationContext(value: ConversationContextView): ConversationContextView {
+    return {
+        ...value,
+        parts: value.parts ?? [],
+        ratio: typeof value.ratio === "number" ? value.ratio : 0,
+        usedTokens: value.usedTokens ?? 0,
+    };
+}
+
 export async function startConversationRun(input: AgentRunStartRequest): Promise<AgentRun> {
     const request: AgentRunStartRequest = {
         ...input,
@@ -366,128 +420,27 @@ export class ConversationStreamError extends Error {
 export async function subscribeAgentRunEvents(runId: string, options: AgentRunEventSubscription): Promise<void> {
     const response = await fetch(`${API_ROOT}/agentruns/${encodeURIComponent(runId)}/events`, {
         credentials: "include",
-        headers: streamHeaders(options.lastEventId),
+        headers: serverSentEventHeaders(options.lastEventId),
         signal: options.signal,
     });
 
     if (!response.ok) {
-        const detail = await responseErrorDetail(response);
+        const detail = await serverSentEventErrorDetail(response);
         throw new ConversationStreamError(response.status, detail || `运行事件流连接失败（${response.status}）。`);
     }
-    if (!response.body) {
-        throw new Error("浏览器不支持读取运行事件流。");
-    }
+    await readServerSentEvents(response, async (message) => {
+        const parsed = JSON.parse(message.data) as AgentRunEvent;
+        const event = {
+            ...parsed,
+            type: parsed.type || message.event || undefined,
+        };
+        const eventId = event.eventId || message.id;
 
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-
-    try {
-        while (true) {
-            const { done, value } = await reader.read();
-
-            if (done) {
-                break;
-            }
-
-            buffer += decoder.decode(value, { stream: true });
-            const frames = buffer.split(/\r?\n\r?\n/);
-            buffer = frames.pop() ?? "";
-
-            for (const frame of frames) {
-                if (!(await dispatchFrame(frame, options))) {
-                    return;
-                }
-            }
+        if (eventId) {
+            options.onEventId?.(eventId);
         }
-
-        buffer += decoder.decode();
-        if (buffer.trim()) {
-            await dispatchFrame(buffer, options);
-        }
-    } finally {
-        reader.releaseLock();
-    }
-}
-
-async function responseErrorDetail(response: Response): Promise<string> {
-    const body = await response.text().catch(() => "");
-
-    if (!body.trim()) {
-        return "";
-    }
-
-    try {
-        const parsed = JSON.parse(body) as { detail?: unknown; message?: unknown };
-        const detail = typeof parsed.detail === "string" ? parsed.detail.trim() : "";
-        const message = typeof parsed.message === "string" ? parsed.message.trim() : "";
-
-        return detail || message;
-    } catch {
-        return body.trim();
-    }
-}
-
-function streamHeaders(lastEventId?: string): HeadersInit {
-    const headers: Record<string, string> = {
-        Accept: "text/event-stream",
-        "Cache-Control": "no-cache",
-        "X-Requested-With": "XMLHttpRequest",
-    };
-
-    if (typeof window !== "undefined") {
-        const workspace = window.location.pathname.match(/^\/workspace\/([^/?#]+)/)?.[1];
-
-        if (workspace) {
-            headers["X-Pudans-Workspace"] = decodeURIComponent(workspace);
-        }
-    }
-    if (lastEventId) {
-        headers["Last-Event-ID"] = lastEventId;
-    }
-
-    return headers;
-}
-
-async function dispatchFrame(frame: string, options: AgentRunEventSubscription): Promise<boolean> {
-    let eventName = "";
-    const dataLines: string[] = [];
-
-    for (const line of frame.split(/\r?\n/)) {
-        if (!line || line.startsWith(":")) {
-            continue;
-        }
-        if (line.startsWith("event:")) {
-            eventName = line.slice(6).trim();
-            continue;
-        }
-        if (line.startsWith("data:")) {
-            dataLines.push(line.slice(5).trimStart());
-        }
-    }
-
-    if (dataLines.length === 0) {
-        return true;
-    }
-
-    const payload = dataLines.join("\n");
-
-    if (payload.trim() === "[DONE]") {
-        return false;
-    }
-
-    const parsed = JSON.parse(payload) as AgentRunEvent;
-    const event = {
-        ...parsed,
-        type: parsed.type || eventName || undefined,
-    };
-
-    if (event.eventId) {
-        options.onEventId?.(event.eventId);
-    }
-    await options.onEvent(event);
-
-    return true;
+        await options.onEvent(event);
+    });
 }
 
 function ensureSessions(items: AgentSession[]): ConversationSession[] {

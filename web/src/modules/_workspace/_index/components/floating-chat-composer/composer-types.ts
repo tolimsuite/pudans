@@ -134,6 +134,95 @@ export function preferredComposerModelOption(models: readonly ComposerModelOptio
     return models.find((option) => option.isDefault) ?? models[0];
 }
 
+type ComposerReferenceLimits = {
+    audios?: number;
+    images?: number;
+    total?: number;
+    videos?: number;
+};
+
+export function composerInputHint(
+    model: ComposerModelReference,
+    mediaMode: ComposerMediaMode,
+    toolMode: ComposerToolMode,
+): string | undefined {
+    if (mediaMode !== "video") {
+        if (mediaMode === "image" && toolMode === "default") {
+            const images = modelLimitMax(model, "referenceCount");
+            return images ? `如需参考图，最多 ${images} 张。` : undefined;
+        }
+        return undefined;
+    }
+    if (toolMode === "text") {
+        return "纯文本生成不携带输入素材；上传素材会自动切换到参考模式。";
+    }
+    if (toolMode === "frame") {
+        return "首尾帧生成需要 1 到 2 张图片。";
+    }
+    if (toolMode === "motion") {
+        return "动作模仿需要 1 张角色图片和 1 段动作视频。";
+    }
+    if (toolMode === "continue") {
+        return "视频续写仅支持 1 段输入视频。";
+    }
+    const limits = composerVideoReferenceLimits(model);
+    if (!limits) {
+        return undefined;
+    }
+    if (toolMode === "edit") {
+        return `主视频仅限 1 段。${formatReferenceLimits(model, limits)}`;
+    }
+    if (toolMode === "reference") {
+        return formatReferenceLimits(model, limits);
+    }
+    return undefined;
+}
+
+function composerVideoReferenceLimits(model: ComposerModelReference): ComposerReferenceLimits | undefined {
+    if (!model || typeof model === "string") {
+        return undefined;
+    }
+    const logicalName = model.model?.logicalName?.toLowerCase() ?? "";
+    if (logicalName.includes("happywan")) {
+        return { audios: 10, images: 50, total: 70, videos: 10 };
+    }
+    if (logicalName.includes("minimax-h3")) {
+        return { audios: 3, images: 9, total: 9, videos: 3 };
+    }
+    const total = modelLimitMax(model, "referenceCount");
+    return total ? { total } : undefined;
+}
+
+function formatReferenceLimits(model: ComposerModelReference, limits: ComposerReferenceLimits): string {
+    const label = model && typeof model !== "string" ? model.label?.trim() || "当前模型" : "当前模型";
+    const parts: string[] = [];
+    if (limits.total) {
+        parts.push(`总素材最多 ${limits.total} 个`);
+    }
+    if (limits.images) {
+        parts.push(`图片最多 ${limits.images} 张`);
+    }
+    if (limits.videos) {
+        parts.push(`视频最多 ${limits.videos} 段`);
+    }
+    if (limits.audios) {
+        parts.push(`音频最多 ${limits.audios} 段`);
+    }
+    return parts.length === 0 ? "" : `${label}：${parts.join("、")}。`;
+}
+
+function modelLimitMax(model: ComposerModelReference, key: string): number | undefined {
+    if (!model || typeof model === "string") {
+        return undefined;
+    }
+    const limit = model.model?.limits?.[key];
+    if (!limit || typeof limit !== "object" || !("max" in limit)) {
+        return undefined;
+    }
+    const max = (limit as { max?: unknown }).max;
+    return typeof max === "number" ? max : undefined;
+}
+
 export function getComposerBackgroundLabel(background: ComposerBackground): string {
     return BACKGROUND_LABELS[background] ?? background;
 }

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useRouter, useSearchParams } from "next/navigation";
 
-import type { AgentMessage, AgentRun, AgentRunEvent } from "@pudans-dev/api-client";
+import type { AgentMessage } from "@pudans-dev/api-client";
 import { infiniteQueryOptions, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ActivityContent } from "@tdesign-react/chat";
 import { MessagePlugin } from "tdesign-react";
@@ -44,6 +44,7 @@ import {
     type ConversationSession,
     ConversationStreamError,
     cancelConversationRun,
+    conversationContextQueryKey,
     conversationMessagesQueryKey,
     conversationSessionQueryKey,
     createConversationSession,
@@ -63,7 +64,10 @@ import {
 import {
     type ConversationLiveRun,
     applyConversationApprovalDecision,
+    applyConversationRunCancellation,
     applyConversationRunEvent,
+    applyConversationRunFailure,
+    applyConversationRunStatus,
     createConversationLiveRun,
 } from "./_conversation-run";
 import { startComposerGeneration } from "./_creation-generation";
@@ -203,7 +207,7 @@ export function useConversationController() {
                     return;
                 }
 
-                const liveRun = liveRunFromStatus(createConversationLiveRun(run), run);
+                const liveRun = applyConversationRunStatus(createConversationLiveRun(run), run);
 
                 setLiveRuns((current) => ({
                     ...current,
@@ -548,11 +552,7 @@ export function useConversationController() {
 
             return {
                 ...current,
-                [activeSessionId]: {
-                    ...latest,
-                    contents: latest.contents.map((item) => ({ ...item, status: "stop" })),
-                    status: "stop",
-                },
+                [activeSessionId]: applyConversationRunCancellation(latest),
             };
         });
         void refreshSession(activeSessionId);
@@ -604,15 +604,9 @@ export function useConversationController() {
 
             return {
                 ...current,
-                [sessionId]: {
-                    ...latest,
-                    contents: latest.contents.map((item) => ({ ...item, status: "stop" as const })),
-                    errorMessage: message,
-                    status: "error",
-                },
+                [sessionId]: applyConversationRunFailure(latest, message),
             };
         });
-        void MessagePlugin.error(message);
     };
 
     async function watchRun(run: ConversationLiveRun) {
@@ -632,8 +626,8 @@ export function useConversationController() {
                         if (event.type && TERMINAL_EVENT_TYPES.has(event.type)) {
                             terminal = true;
                         }
-                        if (event.type === "run.failed") {
-                            void MessagePlugin.error(runFailureMessage(event));
+                        if (event.type === "context.compacted") {
+                            void refreshSessionRef.current(sessionId);
                         }
 
                         setLiveRuns((current) => {
@@ -692,12 +686,9 @@ export function useConversationController() {
 
                         return {
                             ...current,
-                            [sessionId]: liveRunFromStatus(latest, status),
+                            [sessionId]: applyConversationRunStatus(latest, status),
                         };
                     });
-                    if (status.status === "failed") {
-                        void MessagePlugin.error(status.errorMessage || "Agent 运行失败。");
-                    }
                     finished = true;
                     break;
                 }
@@ -729,12 +720,9 @@ export function useConversationController() {
 
                 return {
                     ...current,
-                    [sessionId]: liveRunFromStatus(latest, run),
+                    [sessionId]: applyConversationRunStatus(latest, run),
                 };
             });
-            if (run.status === "failed") {
-                void MessagePlugin.error(run.errorMessage || "Agent 运行失败。");
-            }
         } catch {
             const message =
                 error instanceof Error
@@ -749,14 +737,9 @@ export function useConversationController() {
 
                 return {
                     ...current,
-                    [sessionId]: {
-                        ...latest,
-                        errorMessage: message,
-                        status: "error",
-                    },
+                    [sessionId]: applyConversationRunFailure(latest, message),
                 };
             });
-            void MessagePlugin.error(message);
         }
     }
 
@@ -768,6 +751,10 @@ export function useConversationController() {
         void queryClient.invalidateQueries({
             exact: true,
             queryKey: conversationSessionQueryKey(sessionId),
+        });
+        void queryClient.invalidateQueries({
+            exact: true,
+            queryKey: conversationContextQueryKey(sessionId),
         });
         return invalidateSessionLists();
     };
@@ -890,45 +877,6 @@ function isTerminalRunStatus(status: string | undefined): boolean {
 
 function isFatalStreamError(error: unknown): error is ConversationStreamError {
     return error instanceof ConversationStreamError && error.status >= 400 && error.status < 500;
-}
-
-function runFailureMessage(event: AgentRunEvent): string {
-    const data = event.data;
-
-    if (data && typeof data === "object" && !Array.isArray(data)) {
-        const message = (data as { errorMessage?: unknown }).errorMessage;
-
-        if (typeof message === "string" && message.trim()) {
-            return message;
-        }
-    }
-
-    return "Agent 运行失败。";
-}
-
-function liveRunFromStatus(current: ConversationLiveRun, run: AgentRun): ConversationLiveRun {
-    switch (run.status) {
-        case "completed":
-            return {
-                ...current,
-                outputMessageId: run.outputMessageId ?? current.outputMessageId,
-                status: "complete",
-            };
-        case "failed":
-            return {
-                ...current,
-                errorMessage: run.errorMessage || "Agent 运行失败。",
-                status: "error",
-            };
-        case "cancelled":
-            return {
-                ...current,
-                contents: current.contents.map((item) => ({ ...item, status: "stop" })),
-                status: "stop",
-            };
-        default:
-            return { ...current, status: "streaming" };
-    }
 }
 
 function phaseLabel(phase: ConversationSubmissionPhase | undefined): string | undefined {
