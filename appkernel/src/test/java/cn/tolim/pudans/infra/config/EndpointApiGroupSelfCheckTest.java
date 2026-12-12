@@ -66,6 +66,20 @@ class EndpointApiGroupSelfCheckTest {
     }
 
     @Test
+    void acceptsPublicShareEndpointsWithoutRoleCoverage() {
+        var router = RouterFunctions.route()
+                .GET("/publicshares/{token}", request -> ServerResponse.ok().build())
+                .GET("/publicshares/{token}/media", request -> ServerResponse.ok().build())
+                .build();
+        when(applicationContext.getBeansOfType(CustomEndpoint.class))
+                .thenReturn(Map.of("endpoint", endpoint(router)));
+
+        assertThatCode(() -> new EndpointApiGroupSelfCheck(applicationContext, builtinRoleDefinitions)
+                        .run(new DefaultApplicationArguments(new String[0])))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
     void rejectsPathUnderUnknownResource() {
         var router = RouterFunctions.route()
                 .GET("/unknownresource/{name}/action", request -> ServerResponse.ok().build())

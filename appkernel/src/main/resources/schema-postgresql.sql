@@ -1610,3 +1610,27 @@ CREATE INDEX IF NOT EXISTS idx_voice_profiles_provider_voice
     ON voice_profiles (provider_voice_id)
     WHERE provider_voice_id IS NOT NULL;
 @
+CREATE TABLE IF NOT EXISTS content_shares (
+    id UUID NOT NULL PRIMARY KEY,
+    token_hash VARCHAR(64) NOT NULL,
+    resource_type VARCHAR(16) NOT NULL,
+    resource_id UUID NOT NULL,
+    owner_id VARCHAR(255) NOT NULL,
+    workspace_id VARCHAR(255) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    expires_at TIMESTAMPTZ NOT NULL,
+    revoked_at TIMESTAMPTZ,
+    last_accessed_at TIMESTAMPTZ,
+    access_count BIGINT NOT NULL DEFAULT 0,
+    CHECK (btrim(owner_id) <> ''),
+    CHECK (btrim(workspace_id) <> ''),
+    CHECK (resource_type IN ('work', 'generation')),
+    CHECK (expires_at > created_at)
+);
+@
+CREATE UNIQUE INDEX IF NOT EXISTS uq_content_shares_token_hash
+    ON content_shares (token_hash);
+@
+CREATE INDEX IF NOT EXISTS idx_content_shares_owner
+    ON content_shares (owner_id, created_at DESC);
+@

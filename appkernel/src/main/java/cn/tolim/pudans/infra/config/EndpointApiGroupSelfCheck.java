@@ -43,7 +43,8 @@ public class EndpointApiGroupSelfCheck implements ApplicationRunner {
                     "captcha",
                     "auth",
                     "avatars",
-                    "site-assets");
+                    "site-assets",
+                    "publicshares");
 
     private static final String API_GROUP_ALL = "*";
 

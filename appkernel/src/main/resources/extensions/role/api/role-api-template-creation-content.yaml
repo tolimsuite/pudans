@@ -24,6 +24,7 @@ rules:
       - "assets/-"
       - "storagefiles/upload"
       - "storagefiles/download-url"
+      - "storagefiles/download-urls"
     verbs:
       - "create"
   - apiGroups:
@@ -52,6 +53,7 @@ rules:
       - "explore/mine"
       - "works/mine"
       - "works/view"
+      - "works/thumbnail"
       - "works/play"
       - "works/related"
       - "templates/feed"
@@ -61,6 +63,7 @@ rules:
       - "activities/view"
       - "activities/works"
       - "activities/submissions"
+      - "shares/mine"
       - "subjects/mine"
       - "subjects/view"
       - "voices/mine"
@@ -73,6 +76,7 @@ rules:
     resources:
       - "works/-"
       - "works/self-publish"
+      - "shares"
       - "templates"
       - "templates/draft"
       - "templates/submit"
@@ -91,8 +95,17 @@ rules:
   - apiGroups:
       - "api.pudans.tolim.cn"
     resources:
+      - "templates/publish"
+    resourceNames:
+      - "-"
+    verbs:
+      - "create"
+  - apiGroups:
+      - "api.pudans.tolim.cn"
+    resources:
       - "subjects"
       - "voices"
+      - "shares"
     verbs:
       - "update"
       - "delete"
