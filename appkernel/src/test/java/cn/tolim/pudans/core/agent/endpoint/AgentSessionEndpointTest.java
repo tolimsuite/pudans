@@ -3,6 +3,7 @@ package cn.tolim.pudans.core.agent.endpoint;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -11,10 +12,13 @@ import cn.tolim.pudans.contract.agent.dto.AgentSessionBatchDeleteItem;
 import cn.tolim.pudans.contract.agent.dto.AgentSessionBatchDeleteRequest;
 import cn.tolim.pudans.contract.agent.dto.AgentSessionBatchDeleteResult;
 import cn.tolim.pudans.contract.agent.dto.AgentSessionCreateRequest;
+import cn.tolim.pudans.contract.agent.dto.AgentSessionContextPart;
+import cn.tolim.pudans.contract.agent.dto.AgentSessionContextView;
 import cn.tolim.pudans.contract.agent.dto.AgentSessionPage;
 import cn.tolim.pudans.contract.agent.dto.AgentSessionShare;
 import cn.tolim.pudans.contract.agent.dto.AgentSessionSummary;
 import cn.tolim.pudans.core.agent.runtime.AgentRuntimeAudit;
+import cn.tolim.pudans.core.agent.runtime.AgentContexts;
 import cn.tolim.pudans.core.agent.runtime.AgentSessions;
 import cn.tolim.pudans.infra.utils.ReactiveRequestIdentity;
 import cn.tolim.pudans.infra.utils.RequestIdentity;
@@ -39,13 +43,16 @@ class AgentSessionEndpointTest {
     AgentRuntimeAudit audits;
 
     @Mock
+    AgentContexts contexts;
+
+    @Mock
     ReactiveRequestIdentity identity;
 
     private WebTestClient client;
 
     @BeforeEach
     void setUp() {
-        var endpoint = new AgentSessionEndpoint(sessions, audits, identity);
+        var endpoint = new AgentSessionEndpoint(sessions, contexts, audits, identity);
         client = WebTestClient.bindToRouterFunction(endpoint.endpoint()).build();
     }
 
@@ -92,6 +99,54 @@ class AgentSessionEndpointTest {
                 .expectBody()
                 .jsonPath("$.items")
                 .isArray();
+    }
+
+    @Test
+    void readsSessionContext() {
+        var sessionId = UUID.randomUUID();
+        when(identity.resolve(any())).thenReturn(Mono.just(new RequestIdentity("alice", "workspace-a")));
+        when(contexts.view(any(), eq(sessionId))).thenReturn(Mono.just(new AgentSessionContextView(
+                UUID.randomUUID(),
+                "Custom",
+                128_000,
+                123,
+                123d / 128_000d,
+                UUID.randomUUID(),
+                java.util.List.of(new AgentSessionContextPart("history", 123, 1)))));
+
+        client.get()
+                .uri("/agentsessions/{id}/-/context", sessionId)
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .jsonPath("$.usedTokens")
+                .isEqualTo(123)
+                .jsonPath("$.parts[0].kind")
+                .isEqualTo("history");
+    }
+
+    @Test
+    void compactsSessionContext() {
+        var sessionId = UUID.randomUUID();
+        when(identity.resolve(any())).thenReturn(Mono.just(new RequestIdentity("alice", "workspace-a")));
+        when(contexts.compact(any(), eq(sessionId))).thenReturn(Mono.just(new AgentSessionContextView(
+                UUID.randomUUID(),
+                "Custom",
+                128_000,
+                10,
+                10d / 128_000d,
+                UUID.randomUUID(),
+                java.util.List.of(new AgentSessionContextPart("summary", 10, 1)))));
+
+        client.post()
+                .uri("/agentsessions/{id}/-/compact", sessionId)
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .jsonPath("$.parts[0].kind")
+                .isEqualTo("summary");
     }
 
     @Test

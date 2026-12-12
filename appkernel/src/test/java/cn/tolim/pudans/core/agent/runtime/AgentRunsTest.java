@@ -471,6 +471,34 @@ class AgentRunsTest {
         verify(records, never()).updateApproval(any(AgentApprovalEntity.class));
     }
 
+    @Test
+    void statusHidesStoredRawProviderErrors() {
+        var session = session();
+        var run = AgentRunEntity.queued(
+                session.getId(),
+                UUID.randomUUID(),
+                null,
+                "chat",
+                null,
+                List.of(),
+                OffsetDateTime.now(ZoneOffset.UTC));
+        run.setStatus("failed");
+        run.setErrorCode("agent-runtime-failed");
+        run.setErrorMessage(
+                """
+                {"error":{"message":"input new_sensitive (1026)","type":"invalid_request_error"},"request_id":"request-sensitive-1","type":"error"}
+                """);
+        when(runs.findById(run.getId())).thenReturn(Mono.just(run));
+        when(sessions.require(OWNER, session.getId())).thenReturn(Mono.just(session));
+
+        var result = service.status(OWNER, run.getId()).block();
+
+        assertThat(result).isNotNull();
+        assertThat(result.errorCode()).isEqualTo("agent-input-sensitive");
+        assertThat(result.errorMessage()).isEqualTo(AgentRunFailures.SENSITIVE_INPUT_MESSAGE);
+        assertThat(result.errorMessage()).doesNotContain("invalid_request_error", "request_id", "new_sensitive");
+    }
+
     private static AgentSessionEntity session() {
         return AgentSessionEntity.create(
                 "alice",

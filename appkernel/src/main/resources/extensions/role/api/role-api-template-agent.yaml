@@ -17,6 +17,7 @@ rules:
       - "agentsessions/summary"
       - "agentsessions/view"
       - "agentsessions/messages"
+      - "agentsessions/context"
       - "agentprojects/mine"
       - "agentprojects/view"
       - "agenttemplates/mine"
@@ -52,6 +53,7 @@ rules:
     resources:
       - "agentsessions"
       - "agentsessions/create"
+      - "agentsessions/compact"
     verbs:
       - "create"
       - "delete"

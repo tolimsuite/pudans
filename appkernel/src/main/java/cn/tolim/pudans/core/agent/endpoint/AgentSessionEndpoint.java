@@ -10,11 +10,13 @@ import cn.tolim.pudans.contract.agent.dto.AgentSessionBatchDeleteRequest;
 import cn.tolim.pudans.contract.agent.dto.AgentSessionBatchDeleteResult;
 import cn.tolim.pudans.contract.agent.dto.AgentMessagePage;
 import cn.tolim.pudans.contract.agent.dto.AgentSessionCreateRequest;
+import cn.tolim.pudans.contract.agent.dto.AgentSessionContextView;
 import cn.tolim.pudans.contract.agent.dto.AgentSessionPage;
 import cn.tolim.pudans.contract.agent.dto.AgentSessionShare;
 import cn.tolim.pudans.contract.agent.dto.AgentSessionSummary;
 import cn.tolim.pudans.contract.agent.dto.AgentSessionUpdateRequest;
 import cn.tolim.pudans.core.agent.runtime.AgentRuntimeAudit;
+import cn.tolim.pudans.core.agent.runtime.AgentContexts;
 import cn.tolim.pudans.core.agent.runtime.AgentSessions;
 import cn.tolim.pudans.extension.contract.endpoint.CustomEndpoint;
 import cn.tolim.pudans.infra.exception.ApiException;
@@ -38,6 +40,8 @@ public class AgentSessionEndpoint implements CustomEndpoint {
     private static final String TAG = "AgentSessionV1alpha1";
 
     private final AgentSessions sessions;
+
+    private final AgentContexts contexts;
 
     private final AgentRuntimeAudit audits;
 
@@ -112,6 +116,16 @@ public class AgentSessionEndpoint implements CustomEndpoint {
                         .description("List messages in reverse chronological order with a time cursor.")
                         .tag(TAG)
                         .response(responseBuilder().implementation(AgentMessagePage.class)))
+                .GET("/agentsessions/{name}/-/context", this::context, builder -> builder
+                        .operationId("getAgentSessionContext")
+                        .description("Read the current token budget and context parts for a conversation session.")
+                        .tag(TAG)
+                        .response(responseBuilder().implementation(AgentSessionContextView.class)))
+                .POST("/agentsessions/{name}/-/compact", this::compact, builder -> builder
+                        .operationId("compactAgentSessionContext")
+                        .description("Summarize older messages into a reusable context summary.")
+                        .tag(TAG)
+                        .response(responseBuilder().implementation(AgentSessionContextView.class)))
                 .DELETE("/agentsessions/{name}/messages/{messageId}", this::deleteMessage, builder -> builder
                         .operationId("deleteAgentSessionMessage")
                         .description("Delete one message from an owned conversation session.")
@@ -227,6 +241,24 @@ public class AgentSessionEndpoint implements CustomEndpoint {
                 .resolve(request)
                 .flatMap(owner -> sessions.messages(owner, sessionId, before, limit(request)))
                 .flatMap(page -> ServerResponse.ok().bodyValue(page));
+    }
+
+    // 上下文视图只暴露用量与分区，不返回消息正文。
+    private Mono<ServerResponse> context(ServerRequest request) {
+        var sessionId = uuid(request.pathVariable("name"), "agent-session-id-invalid");
+        return identity
+                .resolve(request)
+                .flatMap(owner -> contexts.view(owner, sessionId))
+                .flatMap(view -> ServerResponse.ok().bodyValue(view));
+    }
+
+    // 压缩由服务层执行，端点返回刷新后的上下文视图。
+    private Mono<ServerResponse> compact(ServerRequest request) {
+        var sessionId = uuid(request.pathVariable("name"), "agent-session-id-invalid");
+        return identity
+                .resolve(request)
+                .flatMap(owner -> contexts.compact(owner, sessionId))
+                .flatMap(view -> ServerResponse.ok().bodyValue(view));
     }
 
     // 删除归属会话内的单条消息，用于消息操作菜单。
