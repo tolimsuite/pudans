@@ -9,9 +9,9 @@ import { useCopyToClipboard } from "@/hooks/ui/use-copy-to-clipboard";
 import styles from "./conversation.module.css";
 
 type ConversationMessageActionsProps = {
-    canReplay: boolean;
-    onDelete: () => void;
-    onReplay: () => void;
+    canReplay?: boolean;
+    onDelete?: () => void;
+    onReplay?: () => void;
     text: string;
 };
 
@@ -40,7 +40,7 @@ export function ConversationMessageActions({ canReplay, onDelete, onReplay, text
                     variant="text"
                 />
             </Tooltip>
-            {canReplay ? (
+            {canReplay && onReplay ? (
                 <Tooltip content="重新生成" placement="bottom">
                     <Button
                         aria-label="重新生成"
@@ -52,31 +52,33 @@ export function ConversationMessageActions({ canReplay, onDelete, onReplay, text
                     />
                 </Tooltip>
             ) : null}
-            <Tooltip content="更多操作" placement="bottom">
-                <span className={styles.actionTrigger}>
-                    <Dropdown
-                        maxColumnWidth={160}
-                        minColumnWidth={140}
-                        onClick={(item) => {
-                            if (item.value === "delete") {
-                                onDelete();
-                            }
-                        }}
-                        options={[...MORE_OPTIONS]}
-                        placement="bottom-left"
-                        popupProps={{ attach: "body" }}
-                        trigger="click"
-                    >
-                        <Button
-                            aria-label="更多操作"
-                            icon={<Ellipsis size={16} strokeWidth={1.8} />}
-                            shape="square"
-                            size="small"
-                            variant="text"
-                        />
-                    </Dropdown>
-                </span>
-            </Tooltip>
+            {onDelete ? (
+                <Tooltip content="更多操作" placement="bottom">
+                    <span className={styles.actionTrigger}>
+                        <Dropdown
+                            maxColumnWidth={160}
+                            minColumnWidth={140}
+                            onClick={(item) => {
+                                if (item.value === "delete") {
+                                    onDelete();
+                                }
+                            }}
+                            options={[...MORE_OPTIONS]}
+                            placement="bottom-left"
+                            popupProps={{ attach: "body" }}
+                            trigger="click"
+                        >
+                            <Button
+                                aria-label="更多操作"
+                                icon={<Ellipsis size={16} strokeWidth={1.8} />}
+                                shape="square"
+                                size="small"
+                                variant="text"
+                            />
+                        </Dropdown>
+                    </span>
+                </Tooltip>
+            ) : null}
         </div>
     );
 }

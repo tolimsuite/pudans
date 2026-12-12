@@ -31,6 +31,7 @@ import {
     DEFAULT_COMPOSER_AUDIO_SETTINGS,
     DEFAULT_COMPOSER_MEDIA_MODE,
     composerDefaultSettings,
+    composerInputHint,
     composerModelsForToolMode,
     composerRemixSettings,
     getComposerToolModes,
@@ -513,7 +514,7 @@ export function FloatingChatComposer({
         !isFrameMode &&
         !isSingleVideoMode &&
         !isMotionMode;
-    const resolvedPlaceholder =
+    const basePlaceholder =
         placeholderOverride ??
         (isAudioMode
             ? AUDIO_PLACEHOLDER
@@ -532,6 +533,8 @@ export function FloatingChatComposer({
                         : isReferenceMode
                           ? REFERENCE_PLACEHOLDER
                           : placeholder);
+    const inputHint = placeholderOverride ? undefined : composerInputHint(selectedModelOption, mediaMode, toolMode);
+    const resolvedPlaceholder = inputHint ? `${basePlaceholder} ${inputHint}` : basePlaceholder;
 
     const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
         const files = Array.from(event.currentTarget.files ?? []);
@@ -626,21 +629,36 @@ export function FloatingChatComposer({
 
     const submitPrompt = async (promptValue: string, promptAttachments?: ChatAttachment[]) => {
         const prompt = promptValue.trim();
-        const files = (promptAttachments ?? resolvePromptAttachments()).flatMap((attachment) =>
-            attachment.raw ? [attachment.raw] : [],
-        );
+        const resolvedAttachments = promptAttachments ?? resolvePromptAttachments();
+        const files = resolvedAttachments.flatMap((attachment) => (attachment.raw ? [attachment.raw] : []));
 
-        if (
-            !prompt ||
-            !onSend ||
-            !selectedModel ||
-            submittingRef.current ||
-            (isSingleVideoMode && !singleVideo) ||
-            (isMotionMode && (!motionImage || !motionVideo))
-        ) {
+        if (submittingRef.current || !onSend) {
             return;
         }
-
+        if (!prompt) {
+            messagePrompt.warning("请先输入生成提示词。");
+            return;
+        }
+        if (!selectedModel) {
+            messagePrompt.warning("请选择可用的生成模型。");
+            return;
+        }
+        if (isSingleVideoMode && !singleVideo) {
+            messagePrompt.warning("请先上传视频素材。");
+            return;
+        }
+        if (isMotionMode && (!motionImage || !motionVideo)) {
+            messagePrompt.warning("请同时上传运动参考图片和视频。");
+            return;
+        }
+        if (isFrameMode && (!firstFrame || !lastFrame)) {
+            messagePrompt.warning("首尾帧模式需要同时上传首帧和尾帧。");
+            return;
+        }
+        if (isReferenceMode && resolvedAttachments.length === 0) {
+            messagePrompt.warning("参考模式需要至少上传一个参考素材。");
+            return;
+        }
         const effectiveSettings = normalizeComposerSettings(mediaMode, selectedModelOption, settings, toolMode);
         const effectiveQuantity = normalizeComposerQuantity(selectedModelOption, mediaMode, quantity);
 

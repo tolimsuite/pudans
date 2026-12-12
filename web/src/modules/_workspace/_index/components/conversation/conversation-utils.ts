@@ -2,16 +2,18 @@ import type { AgentMessage } from "@pudans-dev/api-client";
 import type { AIMessageContent, ToolCall } from "@tdesign-react/chat";
 
 import type { ConversationLiveRun } from "../../composables/_conversation-run";
-import type { ConversationTimelineMessage } from "./conversation-types";
+import type { ConversationContextSummary, ConversationTimelineMessage } from "./conversation-types";
 
 export function conversationMessageFromAgent(message: AgentMessage): ConversationTimelineMessage {
     const role = normalizeRole(message.role);
-    const contents = contentMapToContents(message.content, role);
+    const contextSummary = summaryContent(message.content);
+    const contents = contextSummary ? [] : contentMapToContents(message.content, role);
     const toolCalls = toolCallsToContents(message.toolCalls);
     const assetIds = (message.assetIds ?? []).filter(Boolean);
 
     return {
         assetIds,
+        contextSummary,
         contents: [...contents, ...toolCalls],
         createdAt: message.createdAt,
         id: message.id ?? crypto.randomUUID(),
@@ -108,6 +110,20 @@ export function messageText(message: ConversationTimelineMessage): string {
         .trim();
 }
 
+export function formatConversationTokens(value?: number | null): string {
+    if (!value || value <= 0) {
+        return "0";
+    }
+    if (value < 1_000) {
+        return String(Math.round(value));
+    }
+    if (value < 1_000_000) {
+        return `${(value / 1_000).toFixed(value < 10_000 ? 1 : 0)}K`;
+    }
+
+    return `${(value / 1_000_000).toFixed(1)}M`;
+}
+
 function contentMapToContents(
     content: { [key: string]: object } | undefined,
     role: ConversationTimelineMessage["role"],
@@ -135,7 +151,7 @@ function blockToContent(value: unknown, role: ConversationTimelineMessage["role"
         contents.push({
             data: {
                 text: textValue(thinking.text),
-                title: textValue(thinking.title) || "已完成思考",
+                title: historyThinkingTitle(thinking.title),
             },
             status: "complete",
             type: "thinking",
@@ -146,7 +162,7 @@ function blockToContent(value: unknown, role: ConversationTimelineMessage["role"
         contents.push({
             data: {
                 text: textValue(block.text),
-                title: textValue(block.title) || "思考过程",
+                title: historyThinkingTitle(block.title, "思考过程"),
             },
             status: "complete",
             type: "thinking",
@@ -213,7 +229,7 @@ function blockToContent(value: unknown, role: ConversationTimelineMessage["role"
         if (toolCall) {
             contents.push({
                 data: toolCall,
-                ext: objectValue(block.ext),
+                ext: toolCallExt(block),
                 id: toolCall.toolCallId,
                 status: "complete",
                 type: "toolcall",
@@ -260,7 +276,7 @@ function toolCallsToContents(toolCalls: Array<{ [key: string]: object }> | undef
             ? [
                   {
                       data: toolCall,
-                      ext: objectValue(value.ext),
+                      ext: toolCallExt(value),
                       id: toolCall.toolCallId,
                       status: "complete" as const,
                       type: "toolcall" as const,
@@ -284,6 +300,42 @@ function toolCallValue(value: unknown): ToolCall | null {
         result: jsonText(toolCall.result),
         toolCallId,
         toolCallName,
+    };
+}
+
+function toolCallExt(value: unknown): Record<string, unknown> {
+    const toolCall = objectValue(value);
+    const ext = { ...objectValue(toolCall.ext) };
+
+    for (const key of ["durationMs", "error", "startedAt"]) {
+        if (toolCall[key] !== undefined) {
+            ext[key] = toolCall[key];
+        }
+    }
+
+    return ext;
+}
+
+function summaryContent(value: unknown): ConversationContextSummary | undefined {
+    const content = objectValue(value);
+    const blocks = Array.isArray(content.blocks) ? content.blocks : null;
+    const block = blocks
+        ? blocks.map((item) => objectValue(item)).find((item) => textValue(item.type) === "summary")
+        : content;
+    if (!block || textValue(block.type) !== "summary") {
+        return undefined;
+    }
+
+    const compaction = objectValue(block.compaction);
+    const messageIds = arrayValue(compaction.messageIds).flatMap((item) => (typeof item === "string" ? [item] : []));
+
+    return {
+        createdAt: textValue(compaction.createdAt) || undefined,
+        messageIds,
+        modelId: textValue(compaction.modelId) || undefined,
+        text: textValue(block.text),
+        tokensAfter: numberValue(compaction.tokensAfter) ?? 0,
+        tokensBefore: numberValue(compaction.tokensBefore) ?? 0,
     };
 }
 
@@ -349,6 +401,11 @@ function objectValue(value: unknown): Record<string, unknown> {
 
 function textValue(value: unknown): string {
     return typeof value === "string" ? value : "";
+}
+
+function historyThinkingTitle(value: unknown, fallback = "已完成思考"): string {
+    const title = textValue(value).trim();
+    return !title || title === "正在思考" ? fallback : title;
 }
 
 function numberValue(value: unknown): number | undefined {

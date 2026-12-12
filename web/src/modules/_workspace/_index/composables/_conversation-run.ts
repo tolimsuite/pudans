@@ -55,6 +55,10 @@ export function applyConversationRunEvent(current: ConversationLiveRun, event: A
             return {
                 ...current,
                 contents: upsertToolCall(current.contents, {
+                    args: text(data.input) || undefined,
+                    ext: {
+                        startedAt: text(data.startedAt) || undefined,
+                    },
                     state: "started",
                     toolCallId: text(data.toolCallId),
                     toolCallName: text(data.toolName),
@@ -71,12 +75,18 @@ export function applyConversationRunEvent(current: ConversationLiveRun, event: A
             return {
                 ...current,
                 contents: updateToolCall(current.contents, text(data.toolCallId), {
-                    result: text(data.state),
+                    ext: {
+                        error: text(data.error) || undefined,
+                        durationMs: numberValue(data.durationMs),
+                    },
+                    result: text(data.result) || text(data.state),
                     toolCallName: text(data.toolName),
                     state: text(data.state),
                 }),
                 status: "streaming",
             };
+        case "context.compacted":
+            return current;
         case "run.completed":
             return {
                 ...current,
@@ -85,19 +95,46 @@ export function applyConversationRunEvent(current: ConversationLiveRun, event: A
                 status: "complete",
             };
         case "run.failed":
-            return {
-                ...current,
-                errorMessage: text(data.errorMessage) || "Agent 运行失败。",
-                status: "error",
-            };
+            return applyConversationRunFailure(current, text(data.errorMessage) || "Agent 运行失败。");
         case "run.cancelled":
-            return {
-                ...current,
-                contents: stopContents(current.contents),
-                status: "stop",
-            };
+            return applyConversationRunCancellation(current);
         default:
             return current;
+    }
+}
+
+export function applyConversationRunFailure(current: ConversationLiveRun, errorMessage: string): ConversationLiveRun {
+    return {
+        ...current,
+        contents: interruptedContents(current.contents, "Agent 运行失败，工具调用已终止。"),
+        errorMessage,
+        status: "error",
+    };
+}
+
+export function applyConversationRunCancellation(current: ConversationLiveRun): ConversationLiveRun {
+    return {
+        ...current,
+        contents: stopContents(current.contents),
+        status: "stop",
+    };
+}
+
+export function applyConversationRunStatus(current: ConversationLiveRun, run: AgentRun): ConversationLiveRun {
+    switch (run.status) {
+        case "completed":
+            return {
+                ...current,
+                contents: completeContents(current.contents),
+                outputMessageId: run.outputMessageId ?? current.outputMessageId,
+                status: "complete",
+            };
+        case "failed":
+            return applyConversationRunFailure(current, run.errorMessage || "Agent 运行失败。");
+        case "cancelled":
+            return applyConversationRunCancellation(current);
+        default:
+            return { ...current, status: "streaming" };
     }
 }
 
@@ -192,7 +229,13 @@ function appendThinking(contents: AIMessageContent[], blockId: string, delta: st
     );
 }
 
-type ToolCallInput = Partial<ToolCall> & { approvalId?: string; state?: string };
+type ToolCallExtPatch = Record<string, string | number | undefined>;
+
+type ToolCallInput = Partial<ToolCall> & {
+    approvalId?: string;
+    ext?: ToolCallExtPatch;
+    state?: string;
+};
 
 function upsertToolCall(contents: AIMessageContent[], input: ToolCallInput): AIMessageContent[] {
     const toolCallId = input.toolCallId ?? "";
@@ -204,7 +247,7 @@ function upsertToolCall(contents: AIMessageContent[], input: ToolCallInput): AIM
     const index = contents.findIndex(
         (content) => content.type === "toolcall" && content.data.toolCallId === toolCallId,
     );
-    const { approvalId, state, ...toolCallInput } = input;
+    const { approvalId, ext, state, ...toolCallInput } = input;
     const toolCall: ToolCall = {
         toolCallId,
         toolCallName: input.toolCallName ?? "",
@@ -216,7 +259,10 @@ function upsertToolCall(contents: AIMessageContent[], input: ToolCallInput): AIM
             ...contents,
             {
                 data: toolCall,
-                ext: toolCallExt(approvalId, state),
+                ext: {
+                    ...toolCallExt(approvalId, state),
+                    ...ext,
+                },
                 id: `tool-${toolCallId}`,
                 status: "streaming",
                 type: "toolcall",
@@ -232,6 +278,7 @@ function upsertToolCall(contents: AIMessageContent[], input: ToolCallInput): AIM
                   ext: {
                       ...content.ext,
                       ...toolCallExt(approvalId, state),
+                      ...ext,
                   },
                   status: "streaming",
               }
@@ -242,13 +289,13 @@ function upsertToolCall(contents: AIMessageContent[], input: ToolCallInput): AIM
 function updateToolCall(
     contents: AIMessageContent[],
     toolCallId: string,
-    patch: Partial<ToolCall> & { state?: string },
+    patch: Partial<ToolCall> & { ext?: ToolCallExtPatch; state?: string },
 ): AIMessageContent[] {
     if (!toolCallId) {
         return contents;
     }
 
-    const { state, ...toolPatch } = patch;
+    const { ext, state, ...toolPatch } = patch;
 
     return contents.map((content) =>
         content.type === "toolcall" && content.data.toolCallId === toolCallId
@@ -258,6 +305,7 @@ function updateToolCall(
                   ext: {
                       ...content.ext,
                       ...(state ? { state } : {}),
+                      ...ext,
                   },
                   status: "complete",
               }
@@ -325,7 +373,46 @@ function completeContents(contents: AIMessageContent[]): AIMessageContent[] {
 }
 
 function stopContents(contents: AIMessageContent[]): AIMessageContent[] {
-    return contents.map((content) => ({ ...content, status: "stop" as const }));
+    return interruptedContents(contents, "Agent 运行已取消，工具调用已停止。");
+}
+
+function interruptedContents(contents: AIMessageContent[], toolError: string): AIMessageContent[] {
+    return contents.map((content) => {
+        if (content.type === "thinking") {
+            return {
+                ...content,
+                data: { ...content.data, title: "思考已停止" },
+                status: "stop" as const,
+            };
+        }
+        if (content.type === "toolcall") {
+            const ext = objectValue(content.ext);
+            const state = text(ext.state);
+            if (
+                content.status === "complete" ||
+                state === "complete" ||
+                state === "denied" ||
+                state === "failed" ||
+                state === "rejected" ||
+                state === "succeeded"
+            ) {
+                return content;
+            }
+            return {
+                ...content,
+                ext: {
+                    ...content.ext,
+                    error: text(ext.error) || toolError,
+                    state: "failed",
+                },
+                status: "stop" as const,
+            };
+        }
+        if (content.status === "streaming" || content.status === "pending") {
+            return { ...content, status: "stop" as const };
+        }
+        return content;
+    });
 }
 
 function eventData(event: AgentRunEvent): Record<string, unknown> {
@@ -338,6 +425,10 @@ function objectValue(value: unknown): Record<string, unknown> {
 
 function text(value: unknown): string {
     return typeof value === "string" ? value : "";
+}
+
+function numberValue(value: unknown): number | undefined {
+    return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
 function jsonValue(value: unknown): string | undefined {

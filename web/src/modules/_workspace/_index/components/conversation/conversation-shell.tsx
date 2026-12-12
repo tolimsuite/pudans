@@ -15,6 +15,7 @@ import { useConversationShare } from "../../composables/_conversation-share";
 import { AiChatComposer } from "../ai-chat-composer";
 import type { AiChatComposerRequest } from "../ai-chat-composer/chat-input-types";
 import { ConversationActivityPanel } from "./conversation-activity-panel";
+import { ConversationContextIndicator } from "./conversation-context-indicator";
 import { ConversationHistoryMenu } from "./conversation-history-menu";
 import { ConversationThread } from "./conversation-thread";
 import styles from "./conversation.module.css";
@@ -124,6 +125,13 @@ export function ConversationShell({ controller }: ConversationShellProps) {
                     />
                 </div>
                 <div className={styles.headerActions}>
+                    <ConversationContextIndicator
+                        onCompacted={() => {
+                            void controller.reloadMessages();
+                        }}
+                        running={controller.running}
+                        sessionId={controller.activeSessionId}
+                    />
                     <Button
                         aria-label="分享会话"
                         className={styles.shareButton}

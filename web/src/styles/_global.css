@@ -814,6 +814,14 @@
     outline-offset: 2px;
 }
 
+.t-notification .t-notification__content {
+    display: block;
+    max-height: min(320px, 40dvh);
+    overflow-y: auto;
+    text-overflow: clip;
+    -webkit-line-clamp: unset;
+}
+
 .global-dialog {
     display: flex;
     max-width: calc(100vw - 32px);
