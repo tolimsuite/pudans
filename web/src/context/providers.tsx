@@ -8,6 +8,16 @@ import { ThemeProvider, useTheme } from "next-themes";
 import { ConfigProvider, MessagePlugin, NotificationPlugin } from "tdesign-react";
 import "tdesign-react/es/_util/react-19-adapter";
 
+import { installSessionExpiryHandler } from "@/stores/_auth/session-expiry";
+
+function SessionExpiryGuard() {
+    useEffect(() => {
+        installSessionExpiryHandler();
+    }, []);
+
+    return null;
+}
+
 function PromptPluginConfig() {
     useEffect(() => {
         MessagePlugin.config({ attach: "body", placement: "top" });
@@ -47,6 +57,7 @@ function TDesignTheme({ children }: { children: ReactNode }) {
             }}
         >
             <PromptPluginConfig />
+            <SessionExpiryGuard />
             {children}
         </ConfigProvider>
     );
