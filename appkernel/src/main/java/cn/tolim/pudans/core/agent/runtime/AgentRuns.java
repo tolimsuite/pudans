@@ -215,7 +215,7 @@ public class AgentRuns {
 
     // 按归属读取运行状态。
     public Mono<AgentRun> status(RequestIdentity identity, UUID runId) {
-        return require(identity, runId).map(AgentRunEntity::toContract);
+        return require(identity, runId).map(AgentRunEntity::toContract).map(AgentRunFailures::sanitize);
     }
 
     // 请求取消运行，渠道受理前直接终止并保留取消标记。
@@ -402,7 +402,13 @@ public class AgentRuns {
 
     // 运行启动失败时保存稳定错误状态。
     private Mono<Void> markFailed(AgentRunEntity run, Throwable error) {
-        var code = error instanceof ApiException api ? api.getCode() : "agent-runtime-failed";
+        var failure = AgentRunFailures.from(error);
+        log.error(
+                "Agent 运行启动失败：run={} code={} providerRequestId={}",
+                run.getId(),
+                failure.code(),
+                failure.requestId() == null ? "-" : failure.requestId(),
+                error);
         return runs.findById(run.getId())
                 .defaultIfEmpty(run)
                 .flatMap(current -> {
@@ -410,14 +416,12 @@ public class AgentRuns {
                         return Mono.empty();
                     }
                     current.setStatus(FAILED);
-                    current.setErrorCode(code);
-                    current.setErrorMessage(StringUtils.hasText(error.getMessage())
-                            ? error.getMessage()
-                            : "Agent 运行时失败。");
+                    current.setErrorCode(failure.code());
+                    current.setErrorMessage(failure.message());
                     current.setFinishedAt(now());
                     var data = new LinkedHashMap<String, Object>();
                     data.put("status", FAILED);
-                    data.put("errorCode", code);
+                    data.put("errorCode", failure.code());
                     data.put("errorMessage", current.getErrorMessage());
                     return records
                             .updateRun(current)

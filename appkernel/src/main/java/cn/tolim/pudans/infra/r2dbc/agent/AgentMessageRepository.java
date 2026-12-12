@@ -14,4 +14,6 @@ public interface AgentMessageRepository extends ReactiveCrudRepository<AgentMess
 
     Flux<AgentMessageEntity> findBySessionIdAndCreatedAtLessThanOrderByCreatedAtDesc(
             UUID sessionId, OffsetDateTime cursor, Pageable pageable);
+
+    Flux<AgentMessageEntity> findBySessionIdAndRoleOrderByCreatedAtDesc(UUID sessionId, String role);
 }

@@ -41,6 +41,8 @@ public class AgentRunEvents {
 
     public static final String TOOL_APPROVAL_REQUIRED = "tool.approval_required";
 
+    public static final String CONTEXT_COMPACTED = "context.compacted";
+
     public static final String RUN_COMPLETED = "run.completed";
 
     public static final String RUN_FAILED = "run.failed";
@@ -137,6 +139,7 @@ public class AgentRunEvents {
     }
 
     private AgentRunEvent fallback(AgentRun run) {
+        run = AgentRunFailures.sanitize(run);
         var data = new LinkedHashMap<String, Object>();
         data.put("runId", run.id());
         data.put("sessionId", run.sessionId());
@@ -180,14 +183,14 @@ public class AgentRunEvents {
     }
 
     private static AgentRunEvent toEvent(String eventId, EventPayload payload) {
-        return new AgentRunEvent(
+        return AgentRunFailures.sanitize(new AgentRunEvent(
                 eventId,
                 payload.seq(),
                 payload.runId(),
                 payload.sessionId(),
                 payload.type(),
                 payload.data(),
-                Instant.parse(payload.createdAt()));
+                Instant.parse(payload.createdAt())));
     }
 
     private static EventPayload parsePayload(String json) {

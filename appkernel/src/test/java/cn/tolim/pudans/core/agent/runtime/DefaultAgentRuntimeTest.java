@@ -30,6 +30,9 @@ import cn.tolim.pudans.infra.r2dbc.agent.AgentRunRepository;
 import cn.tolim.pudans.infra.r2dbc.agent.AgentRuntimeStore;
 import cn.tolim.pudans.infra.r2dbc.agent.AgentToolCallEntity;
 import cn.tolim.pudans.infra.r2dbc.agent.AgentToolCallRepository;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.core.type.TypeReference;
 import dev.langchain4j.agent.tool.ToolExecutionRequest;
 import dev.langchain4j.agent.tool.ToolSpecification;
@@ -38,6 +41,8 @@ import dev.langchain4j.data.message.ImageContent;
 import dev.langchain4j.data.message.SystemMessage;
 import dev.langchain4j.data.message.TextContent;
 import dev.langchain4j.data.message.UserMessage;
+import dev.langchain4j.exception.HttpException;
+import dev.langchain4j.exception.InvalidRequestException;
 import dev.langchain4j.model.chat.StreamingChatModel;
 import dev.langchain4j.model.chat.request.ChatRequest;
 import dev.langchain4j.model.chat.request.json.JsonObjectSchema;
@@ -69,12 +74,21 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.ArgumentCaptor;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 
 @ExtendWith(MockitoExtension.class)
 class DefaultAgentRuntimeTest {
+
+    private static final String SENSITIVE_PROVIDER_PAYLOAD = """
+            {"error":{"code":1026,"message":"input new_sensitive","type":"invalid_request_error","request_id":"request-sensitive-1"}}
+            """;
+
+    private static final String INVALID_PROVIDER_PAYLOAD = """
+            {"error":{"code":2000,"message":"unsupported request","type":"invalid_request_error","request_id":"request-invalid-1"}}
+            """;
 
     @Mock
     AgentModelRouteResolver routes;
@@ -90,6 +104,9 @@ class DefaultAgentRuntimeTest {
 
     @Mock
     AgentRunEvents events;
+
+    @Mock
+    AgentContexts contexts;
 
     @Mock
     AgentRunRepository runs;
@@ -134,6 +151,7 @@ class DefaultAgentRuntimeTest {
                 webTools,
                 capabilities,
                 events,
+                contexts,
                 runs,
                 messages,
                 toolCalls,
@@ -148,6 +166,7 @@ class DefaultAgentRuntimeTest {
         lenient().when(capabilities.isEnabled(GenerateMediaTool.NAME)).thenReturn(Mono.just(true));
         lenient().when(capabilities.isEnabled(WebTools.SEARCH)).thenReturn(Mono.just(false));
         lenient().when(capabilities.isEnabled(WebTools.FETCH)).thenReturn(Mono.just(false));
+        lenient().when(contexts.compactIfNeeded(any(), any())).thenReturn(Mono.empty());
     }
 
     @Test
@@ -380,6 +399,82 @@ class DefaultAgentRuntimeTest {
         assertThat(failedData.get())
                 .containsEntry("errorCode", "agent-run-timeout")
                 .containsEntry("errorMessage", "Agent 执行超过 90 秒，已中止任务。");
+    }
+
+    @Test
+    void mapsSensitiveProviderRejectionToStableChineseError() throws Exception {
+        var context = context();
+        var run = givenBackend(context);
+        when(modelFactory.create(any(), any(), any(), any()))
+                .thenReturn(new FailingModel(new InvalidRequestException(
+                        new HttpException(400, SENSITIVE_PROVIDER_PAYLOAD))));
+        var failed = new CountDownLatch(1);
+        var failedData = new AtomicReference<Map<String, Object>>();
+        when(events.publish(any(), any(), anyString(), any())).thenAnswer(invocation -> {
+            var type = invocation.getArgument(2, String.class);
+            @SuppressWarnings("unchecked")
+            var data = (Map<String, Object>) invocation.getArgument(3);
+            return Mono.fromRunnable(() -> {
+                if (AgentRunEvents.RUN_FAILED.equals(type)) {
+                    failedData.set(data);
+                    failed.countDown();
+                }
+            });
+        });
+        var logger = (Logger) LoggerFactory.getLogger(DefaultAgentRuntime.class);
+        var appender = new ListAppender<ILoggingEvent>();
+        appender.start();
+        logger.addAppender(appender);
+
+        try {
+            runtime.start(context).block();
+
+            assertThat(failed.await(5, TimeUnit.SECONDS)).isTrue();
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
+
+        assertThat(run.getStatus()).isEqualTo("failed");
+        assertThat(run.getErrorCode()).isEqualTo("agent-input-sensitive");
+        assertThat(run.getErrorMessage()).isEqualTo(AgentRunFailures.SENSITIVE_INPUT_MESSAGE);
+        assertThat(run.getErrorMessage()).doesNotContain("invalid_request_error", "request_id", "new_sensitive");
+        assertThat(failedData.get())
+                .containsEntry("errorCode", "agent-input-sensitive")
+                .containsEntry("errorMessage", AgentRunFailures.SENSITIVE_INPUT_MESSAGE)
+                .doesNotContainValue(SENSITIVE_PROVIDER_PAYLOAD);
+        assertThat(appender.list)
+                .anySatisfy(log -> assertThat(log.getFormattedMessage()).contains("request-sensitive-1"));
+        assertThat(appender.list).anySatisfy(log -> {
+            assertThat(log.getThrowableProxy()).isNotNull();
+            assertThat(log.getThrowableProxy().getMessage()).contains("input new_sensitive");
+        });
+    }
+
+    @Test
+    void mapsOtherProviderInvalidRequestsWithoutExposingProviderJson() throws Exception {
+        var context = context();
+        var run = givenBackend(context);
+        when(modelFactory.create(any(), any(), any(), any()))
+                .thenReturn(new FailingModel(new InvalidRequestException(
+                        new HttpException(400, INVALID_PROVIDER_PAYLOAD))));
+        var failed = new CountDownLatch(1);
+        when(events.publish(any(), any(), anyString(), any())).thenAnswer(invocation -> {
+            var type = invocation.getArgument(2, String.class);
+            return Mono.fromRunnable(() -> {
+                if (AgentRunEvents.RUN_FAILED.equals(type)) {
+                    failed.countDown();
+                }
+            });
+        });
+
+        runtime.start(context).block();
+
+        assertThat(failed.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(run.getStatus()).isEqualTo("failed");
+        assertThat(run.getErrorCode()).isEqualTo("agent-provider-request-invalid");
+        assertThat(run.getErrorMessage()).isEqualTo("模型服务拒绝了本轮请求，请调整输入后重试。");
+        assertThat(run.getErrorMessage()).doesNotContain("invalid_request_error", "request_id");
     }
 
     @Test
@@ -869,12 +964,22 @@ class DefaultAgentRuntimeTest {
         when(toolCalls.save(any()))
                 .thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
         var approvalRequested = new AtomicBoolean();
+        var toolStart = new AtomicReference<Map<String, Object>>();
+        var toolResult = new AtomicReference<Map<String, Object>>();
         var completed = new CountDownLatch(1);
         when(events.publish(any(), any(), anyString(), any())).thenAnswer(invocation -> {
             var type = invocation.getArgument(2, String.class);
+            @SuppressWarnings("unchecked")
+            var data = (Map<String, Object>) invocation.getArgument(3);
             return Mono.fromRunnable(() -> {
                 if (AgentRunEvents.TOOL_APPROVAL_REQUIRED.equals(type)) {
                     approvalRequested.set(true);
+                }
+                if (AgentRunEvents.TOOL_START.equals(type)) {
+                    toolStart.set(data);
+                }
+                if (AgentRunEvents.TOOL_RESULT.equals(type)) {
+                    toolResult.set(data);
                 }
                 if (AgentRunEvents.RUN_COMPLETED.equals(type)) {
                     completed.countDown();
@@ -888,6 +993,14 @@ class DefaultAgentRuntimeTest {
         verify(webTools).search(any(), any());
         assertThat(approvalRequested).isFalse();
         assertThat(run.getStatus()).isEqualTo("completed");
+        assertThat(toolStart.get())
+                .containsEntry("input", "{\"query\":\"Pudans\",\"count\":3}")
+                .containsKey("startedAt");
+        assertThat(toolResult.get())
+                .containsEntry(
+                        "result",
+                        JsonUtils.objectToJson(Map.of("query", "Pudans", "results", List.of())))
+                .containsKey("durationMs");
 
         var assistantMessage = ArgumentCaptor.forClass(AgentMessageEntity.class);
         verify(records).insertMessage(assistantMessage.capture());
@@ -1405,6 +1518,24 @@ class DefaultAgentRuntimeTest {
         @Override
         public Flow.Publisher<ChatModelStreamingEvent> doChat(ChatRequest request) {
             return subscriber -> {};
+        }
+    }
+
+    private static final class FailingModel implements StreamingChatModel {
+
+        private final Throwable error;
+
+        private FailingModel(Throwable error) {
+            this.error = error;
+        }
+
+        @Override
+        public Flow.Publisher<ChatModelStreamingEvent> doChat(ChatRequest request) {
+            return subscriber -> {
+                var publisher = new SubmissionPublisher<ChatModelStreamingEvent>();
+                publisher.subscribe(subscriber);
+                publisher.closeExceptionally(error);
+            };
         }
     }
 

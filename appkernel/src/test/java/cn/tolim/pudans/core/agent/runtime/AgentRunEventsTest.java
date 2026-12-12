@@ -105,6 +105,60 @@ class AgentRunEventsTest {
     }
 
     @Test
+    void emitsSanitizedDurableFailureWhenReplayExpired() {
+        var run = run(
+                "failed",
+                "agent-runtime-failed",
+                """
+                {"error":{"message":"input new_sensitive (1026)","type":"invalid_request_error"},"request_id":"request-sensitive-1","type":"error"}
+                """);
+        when(streams.replay(run.id().toString(), null)).thenReturn(Flux.empty());
+        when(streams.live()).thenReturn(Flux.empty());
+
+        StepVerifier.create(events.stream(run, null))
+                .assertNext(event -> {
+                    assertThat(event.type()).isEqualTo(AgentRunEvents.RUN_FAILED);
+                    assertThat(event.data())
+                            .containsEntry("status", "failed")
+                            .containsEntry("errorCode", "agent-input-sensitive")
+                            .containsEntry("errorMessage", AgentRunFailures.SENSITIVE_INPUT_MESSAGE)
+                            .doesNotContainValue(run.errorMessage());
+                })
+                .verifyComplete();
+    }
+
+    @Test
+    void sanitizesStoredFailureEventsBeforeReplay() {
+        var run = run("failed");
+        var rawMessage =
+                """
+                {"error":{"message":"input new_sensitive (1026)","type":"invalid_request_error"},"request_id":"request-sensitive-1","type":"error"}
+                """;
+        when(streams.replay(run.id().toString(), "0-9"))
+                .thenReturn(Flux.just(new AiEventStreams.StoredEvent(
+                        "1-0",
+                        payload(
+                                run,
+                                1,
+                                AgentRunEvents.RUN_FAILED,
+                                Map.of(
+                                        "status",
+                                        "failed",
+                                        "errorCode",
+                                        "agent-runtime-failed",
+                                        "errorMessage",
+                                        rawMessage)))));
+        when(streams.live()).thenReturn(Flux.empty());
+
+        StepVerifier.create(events.stream(run, "0-9").take(1))
+                .assertNext(event -> assertThat(event.data())
+                        .containsEntry("errorCode", "agent-input-sensitive")
+                        .containsEntry("errorMessage", AgentRunFailures.SENSITIVE_INPUT_MESSAGE)
+                        .doesNotContainValue(rawMessage))
+                .verifyComplete();
+    }
+
+    @Test
     void rejectsMalformedLastEventIdsBeforeReadingRedis() {
         StepVerifier.create(events.stream(run("running"), "not-a-stream-id"))
                 .expectErrorSatisfies(error -> assertThat(error)
@@ -135,17 +189,25 @@ class AgentRunEventsTest {
     }
 
     private static String payload(AgentRun run, long seq, String type) {
+        return payload(run, seq, type, Map.of("status", run.status()));
+    }
+
+    private static String payload(AgentRun run, long seq, String type, Map<String, Object> data) {
         var payload = new LinkedHashMap<String, Object>();
         payload.put("seq", seq);
         payload.put("runId", run.id());
         payload.put("sessionId", run.sessionId());
         payload.put("type", type);
-        payload.put("data", Map.of("status", run.status()));
+        payload.put("data", data);
         payload.put("createdAt", NOW.toString());
         return JSON.writeValueAsString(payload);
     }
 
     private static AgentRun run(String status) {
+        return run(status, null, null);
+    }
+
+    private static AgentRun run(String status, String errorCode, String errorMessage) {
         var terminal = status.equals("completed") || status.equals("failed") || status.equals("cancelled");
         return new AgentRun(
                 UUID.randomUUID(),
@@ -160,8 +222,8 @@ class AgentRunEventsTest {
                 null,
                 status.equals("running"),
                 false,
-                null,
-                null,
+                errorCode,
+                errorMessage,
                 NOW,
                 status.equals("queued") ? null : NOW,
                 terminal ? NOW : null);

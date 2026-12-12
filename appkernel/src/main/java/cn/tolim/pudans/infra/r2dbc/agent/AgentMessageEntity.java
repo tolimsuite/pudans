@@ -105,4 +105,24 @@ public class AgentMessageEntity {
         entity.setCreatedAt(now);
         return entity;
     }
+
+    // 创建上下文压缩摘要消息，内容保留压缩区间与估算信息。
+    public static AgentMessageEntity systemSummary(
+            UUID sessionId,
+            UUID runId,
+            Map<String, Object> content,
+            Map<String, Object> usage,
+            OffsetDateTime now) {
+        var entity = new AgentMessageEntity();
+        entity.setId(UUID.randomUUID());
+        entity.setSessionId(sessionId);
+        entity.setRunId(runId);
+        entity.setRole("system");
+        entity.setContentJson(JsonUtils.objectToJson(content == null ? Map.of() : content));
+        entity.setAssetIdsJson("[]");
+        entity.setToolCallsJson("[]");
+        entity.setUsageJson(JsonUtils.objectToJson(usage == null ? Map.of() : usage));
+        entity.setCreatedAt(now);
+        return entity;
+    }
 }

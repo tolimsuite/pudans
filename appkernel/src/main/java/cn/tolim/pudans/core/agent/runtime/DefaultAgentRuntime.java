@@ -110,7 +110,7 @@ public class DefaultAgentRuntime implements AgentRuntime {
 
     private static final int DEFAULT_STREAM_TIMEOUT_MS = 60_000;
 
-    private static final String SYSTEM_PROMPT =
+    static final String SYSTEM_PROMPT =
             "你是 Pudans 工作区助手。可用工具以本轮请求中的工具定义为准；"
                     + "调用 web_search、web_fetch 时必须返回真实检索与抓取结果，"
                     + "调用 generate_media 时必须使用真实模型并返回真实任务标识，不得伪造任何工具结果。";
@@ -126,6 +126,8 @@ public class DefaultAgentRuntime implements AgentRuntime {
     private final AiCapabilities capabilities;
 
     private final AgentRunEvents events;
+
+    private final AgentContexts contexts;
 
     private final AgentRunRepository runs;
 
@@ -255,7 +257,10 @@ public class DefaultAgentRuntime implements AgentRuntime {
     private Mono<ActiveExecution> prepare(AgentRunContext context) {
         return routes.resolve(context.workspaceId(), context.modelId()).flatMap(route -> memoryContext
                 .recall(context.ownerId(), context.workspaceId(), context.prompt())
-                .flatMap(remembered -> history(context, historyTokenBudget(route)).flatMap(history -> {
+                .flatMap(remembered -> contexts
+                        .compactIfNeeded(context, route)
+                        .switchIfEmpty(history(context, historyTokenBudget(route)))
+                        .flatMap(history -> {
                     var imagesAllowed = AgentChatModelFactory.allowsImages(route.model());
                     return images(context, imagesAllowed).flatMap(images -> {
                         var outputTokens = context.effectiveMaxOutputTokens(route.model().maxOutputTokens());
@@ -817,7 +822,9 @@ public class DefaultAgentRuntime implements AgentRuntime {
 
     private Mono<UUID> startToolCall(
             ActiveExecution active, String replyId, ToolExecutionRequest request) {
-        rememberToolCall(active, request, "started", null);
+        var startedAt = now();
+        active.toolStartedAtNanos.put(request.id(), System.nanoTime());
+        rememberToolCall(active, request, "started", null, null, null, startedAt);
         return ensureToolCall(active, request.id(), request.name())
                 .flatMap(toolCallId -> events
                         .publish(
@@ -827,7 +834,9 @@ public class DefaultAgentRuntime implements AgentRuntime {
                                 map(
                                         "replyId", replyId,
                                         "toolCallId", request.id(),
-                                        "toolName", request.name()))
+                                        "toolName", request.name(),
+                                        "input", truncate(request.arguments(), 4_000),
+                                        "startedAt", startedAt.toInstant().toString()))
                         .thenReturn(toolCallId));
     }
 
@@ -859,7 +868,15 @@ public class DefaultAgentRuntime implements AgentRuntime {
                 .text(outcome.text())
                 .isError(outcome.error())
                 .build());
-        rememberToolCall(active, request, outcome.state(), outcome.text());
+        var durationMs = durationMs(active, request.id());
+        rememberToolCall(
+                active,
+                request,
+                outcome.state(),
+                outcome.text(),
+                durationMs,
+                outcome.error() ? outcome.text() : null,
+                null);
         return finishToolCall(active, request.id(), outcome.state())
                 .then(events.publish(
                         active.context.runId(),
@@ -869,7 +886,10 @@ public class DefaultAgentRuntime implements AgentRuntime {
                                 "replyId", replyId,
                                 "toolCallId", request.id(),
                                 "toolName", request.name(),
-                                "state", outcome.state())));
+                                "state", outcome.state(),
+                                "result", truncate(outcome.text(), 20_000),
+                                "error", outcome.error() ? truncate(outcome.text(), 20_000) : null,
+                                "durationMs", durationMs)));
     }
 
     // 按工具名分发到真实实现，能力停用时拒绝执行。
@@ -908,7 +928,15 @@ public class DefaultAgentRuntime implements AgentRuntime {
                 .text("工具调用被拒绝。")
                 .isError(true)
                 .build());
-        rememberToolCall(active, request, "denied", "工具调用被拒绝。");
+        var durationMs = durationMs(active, request.id());
+        rememberToolCall(
+                active,
+                request,
+                "denied",
+                "工具调用被拒绝。",
+                durationMs,
+                "工具调用被拒绝。",
+                null);
         return finishToolCall(active, request.id(), "denied")
                 .then(events.publish(
                         active.context.runId(),
@@ -918,7 +946,10 @@ public class DefaultAgentRuntime implements AgentRuntime {
                                 "replyId", pending.replyId(),
                                 "toolCallId", request.id(),
                                 "toolName", request.name(),
-                                "state", "denied")));
+                                "state", "denied",
+                                "result", "工具调用被拒绝。",
+                                "error", "工具调用被拒绝。",
+                                "durationMs", durationMs)));
     }
 
     // 把真实路由身份写入系统提示，避免模型自称其他厂商。
@@ -1156,16 +1187,26 @@ public class DefaultAgentRuntime implements AgentRuntime {
     }
 
     private Mono<Void> fail(ActiveExecution active, Throwable error) {
-        var code = error instanceof ApiException api ? api.getCode() : "agent-runtime-failed";
-        var message = error instanceof ApiException api && StringUtils.hasText(api.getReason())
-                ? api.getReason()
-                : StringUtils.hasText(error.getMessage()) ? error.getMessage() : "Agent 运行时失败。";
+        if (active.terminal.get()) {
+            return Mono.empty();
+        }
+        var failure = AgentRunFailures.from(error);
+        if (error instanceof ApiException) {
+            log.warn("Agent 运行失败：run={} code={}", active.context.runId(), failure.code());
+        } else {
+            log.error(
+                    "Agent 运行失败：run={} code={} providerRequestId={}",
+                    active.context.runId(),
+                    failure.code(),
+                    failure.requestId() == null ? "-" : failure.requestId(),
+                    error);
+        }
         return finish(
                 active,
                 AgentRunEvents.RUN_FAILED,
                 FAILED,
-                code,
-                message,
+                failure.code(),
+                failure.message(),
                 Map.of());
     }
 
@@ -1315,11 +1356,23 @@ public class DefaultAgentRuntime implements AgentRuntime {
             ActiveExecution active,
             ToolExecutionRequest request,
             String state,
-            String result) {
+            String result,
+            Long durationMs,
+            String error,
+            OffsetDateTime startedAt) {
         var record = new LinkedHashMap<>(toolCall(request));
         record.put("state", state);
         if (StringUtils.hasText(result)) {
             record.put("result", result);
+        }
+        if (durationMs != null) {
+            record.put("durationMs", durationMs);
+        }
+        if (StringUtils.hasText(error)) {
+            record.put("error", error);
+        }
+        if (startedAt != null) {
+            record.put("startedAt", startedAt.toInstant().toString());
         }
         record.put("ext", Map.of("state", state));
         var persisted = Collections.unmodifiableMap(record);
@@ -1330,6 +1383,18 @@ public class DefaultAgentRuntime implements AgentRuntime {
             }
         }
         active.toolCallRecords.add(persisted);
+    }
+
+    private static long durationMs(ActiveExecution active, String toolCallId) {
+        var started = active.toolStartedAtNanos.remove(toolCallId);
+        return started == null ? 0L : Math.max(0L, (System.nanoTime() - started) / 1_000_000L);
+    }
+
+    private static String truncate(String value, int maxLength) {
+        if (value == null || value.length() <= maxLength) {
+            return value;
+        }
+        return value.substring(0, maxLength) + "（内容已截断）";
     }
 
     private static Map<String, Object> assistantContent(AgentRunContext context, AiMessage message) {
@@ -1515,6 +1580,8 @@ public class DefaultAgentRuntime implements AgentRuntime {
         private final AtomicBoolean launchPending = new AtomicBoolean();
 
         private final Map<String, UUID> toolCallIds = new ConcurrentHashMap<>();
+
+        private final Map<String, Long> toolStartedAtNanos = new ConcurrentHashMap<>();
 
         private final List<Map<String, Object>> toolCallRecords = new CopyOnWriteArrayList<>();
 
