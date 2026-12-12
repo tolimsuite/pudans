@@ -29,6 +29,9 @@ import cn.tolim.pudans.infra.r2dbc.ai.AiChannelEntity;
 import cn.tolim.pudans.infra.r2dbc.ai.AiChannelRepository;
 import cn.tolim.pudans.infra.r2dbc.creation.AssetRepository;
 import cn.tolim.pudans.infra.utils.RequestIdentity;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -37,6 +40,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.IntStream;
+import javax.imageio.ImageIO;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -264,6 +268,42 @@ class MiniMaxMediaGenerationGatewayTest {
         assertThat(body.getValue().images().getFirst().imageUrl())
                 .startsWith("data:image/jpeg;base64,");
         verify(gateway, never()).imageGenerations(any(), any(), any());
+    }
+
+    @Test
+    void submitsImageEditWithAnInputNormalizedToTheProviderMinimum() throws Exception {
+        var assetId = UUID.randomUUID();
+        var inputBytes = png(216, 384);
+        when(channels.findById(CHANNEL_ID)).thenReturn(Mono.just(channel));
+        when(secrets.resolve(channel)).thenReturn(Mono.just(CREDENTIALS));
+        when(assets.findOwned(assetId, identity()))
+                .thenReturn(Mono.just(asset(assetId, "storage-1", "image/png")));
+        when(storageTransfer.readBytes("storage-1", 100 * 1024 * 1024))
+                .thenReturn(Mono.just(inputBytes));
+        when(gateway.imageEdits(eq(channel), eq(CREDENTIALS), any()))
+                .thenReturn(Mono.just(new AiImageGenerationResult(
+                        1L,
+                        List.of(new AiImage(null, "b3V0cHV0", null, null, null)),
+                        "png",
+                        null,
+                        "request-normalized")));
+
+        StepVerifier.create(mediaGateway.submit(request(
+                        GenerationTask.MediaType.IMAGE,
+                        GenerationTask.Operation.REFERENCE,
+                        List.of(assetId.toString()),
+                        Map.of())))
+                .expectNextCount(1)
+                .verifyComplete();
+
+        var body = ArgumentCaptor.forClass(AiImageGenerationRequest.class);
+        verify(gateway).imageEdits(eq(channel), eq(CREDENTIALS), body.capture());
+        var dataUrl = body.getValue().images().getFirst().imageUrl();
+        assertThat(dataUrl).startsWith("data:image/png;base64,");
+        var image = ImageIO.read(new ByteArrayInputStream(
+                Base64.getDecoder().decode(dataUrl.substring(dataUrl.indexOf(',') + 1))));
+        assertThat(image.getWidth()).isEqualTo(256);
+        assertThat(image.getHeight()).isEqualTo(455);
     }
 
     @Test
@@ -574,6 +614,54 @@ class MiniMaxMediaGenerationGatewayTest {
     }
 
     @Test
+    void submitsVideoEditWithReferenceImageAndAudio() {
+        var videoId = UUID.randomUUID();
+        var imageId = UUID.randomUUID();
+        var audioId = UUID.randomUUID();
+        when(channels.findById(CHANNEL_ID)).thenReturn(Mono.just(channel));
+        when(secrets.resolve(channel)).thenReturn(Mono.just(CREDENTIALS));
+        when(assets.findOwned(videoId, identity())).thenReturn(Mono.just(
+                asset(videoId, "video", "storage-edit-video", "video/mp4", "edit.mp4")));
+        when(assets.findOwned(imageId, identity())).thenReturn(Mono.just(
+                asset(imageId, "image", "storage-edit-image", "image/png", "reference.png")));
+        when(assets.findOwned(audioId, identity())).thenReturn(Mono.just(
+                asset(audioId, "audio", "storage-edit-audio", "audio/mpeg", "reference.mp3")));
+        when(storageTransfer.readBytes("storage-edit-image", 100 * 1024 * 1024))
+                .thenReturn(Mono.just("edit-image".getBytes(StandardCharsets.UTF_8)));
+        when(storageTransfer.providerSourceUrl(
+                        eq("storage-edit-video"), any(StorageSourceOptions.class)))
+                .thenReturn(Mono.just(new StorageSource(
+                        URI.create("https://cdn.example/edit.mp4"), null, false)));
+        when(storageTransfer.providerSourceUrl(
+                        eq("storage-edit-audio"), any(StorageSourceOptions.class)))
+                .thenReturn(Mono.just(new StorageSource(
+                        URI.create("https://cdn.example/reference.mp3"), null, false)));
+        when(gateway.videoGeneration(eq(channel), eq(CREDENTIALS), any()))
+                .thenReturn(Mono.just(new AiVideoTaskSubmitted("task-edit-reference")));
+
+        StepVerifier.create(mediaGateway.submit(request(
+                        GenerationTask.MediaType.VIDEO,
+                        GenerationTask.Operation.EDIT,
+                        List.of(videoId.toString(), imageId.toString(), audioId.toString()),
+                        Map.of())))
+                .assertNext(submission -> assertThat(submission.providerTaskId())
+                        .isEqualTo("task-edit-reference"))
+                .verifyComplete();
+
+        var body = ArgumentCaptor.forClass(AiVideoGenerationRequest.class);
+        verify(gateway).videoGeneration(eq(channel), eq(CREDENTIALS), body.capture());
+        var content = body.getValue().content();
+        assertThat(content).extracting(AiVideoContent::type)
+                .containsExactly("text", "video_url", "image_url", "audio_url");
+        assertThat(content.get(1).role()).isEqualTo("reference_video");
+        assertThat(content.get(1).videoUrl().url()).isEqualTo("https://cdn.example/edit.mp4");
+        assertThat(content.get(2).role()).isEqualTo("reference_image");
+        assertThat(content.get(2).imageUrl().url()).startsWith("data:image/png;base64,");
+        assertThat(content.get(3).role()).isEqualTo("reference_audio");
+        assertThat(content.get(3).audioUrl().url()).isEqualTo("https://cdn.example/reference.mp3");
+    }
+
+    @Test
     void rejectsVideoEditWithoutExactlyOneInputVideo() {
         when(channels.findById(CHANNEL_ID)).thenReturn(Mono.just(channel));
         when(secrets.resolve(channel)).thenReturn(Mono.just(CREDENTIALS));
@@ -603,12 +691,14 @@ class MiniMaxMediaGenerationGatewayTest {
     }
 
     @Test
-    void rejectsVideoEditWithANonVideoInput() {
+    void rejectsVideoEditWithANonVideoInput() throws Exception {
         var assetId = UUID.randomUUID();
         when(channels.findById(CHANNEL_ID)).thenReturn(Mono.just(channel));
         when(secrets.resolve(channel)).thenReturn(Mono.just(CREDENTIALS));
         when(assets.findOwned(assetId, identity())).thenReturn(Mono.just(
                 asset(assetId, "image", "storage-image", "image/png", "frame.png")));
+        when(storageTransfer.readBytes("storage-image", 100 * 1024 * 1024))
+                .thenReturn(Mono.just(png(216, 384)));
 
         StepVerifier.create(mediaGateway.submit(request(
                         GenerationTask.MediaType.VIDEO,
@@ -616,7 +706,7 @@ class MiniMaxMediaGenerationGatewayTest {
                         List.of(assetId.toString()),
                         Map.of())))
                 .expectErrorSatisfies(error -> assertFailure(
-                        error, "generation-input-asset-invalid", "只支持视频输入"))
+                        error, "generation-reference-count-invalid", "一段输入视频"))
                 .verify();
 
         verifyNoInteractions(gateway);
@@ -1096,6 +1186,14 @@ class MiniMaxMediaGenerationGatewayTest {
 
     private static DataBuffer buffer(byte[] bytes) {
         return DefaultDataBufferFactory.sharedInstance.wrap(bytes);
+    }
+
+    private static byte[] png(int width, int height) throws Exception {
+        var image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        try (var output = new ByteArrayOutputStream()) {
+            ImageIO.write(image, "png", output);
+            return output.toByteArray();
+        }
     }
 
     private static byte[] readBytes(Flux<DataBuffer> body) {
