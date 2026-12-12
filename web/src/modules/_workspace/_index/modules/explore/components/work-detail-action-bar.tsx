@@ -65,7 +65,7 @@ export function WorkDetailActionBar({
     return (
         <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-3">
             <Space align="center" size="small">
-                {manage || !onLike ? (
+                {isOwner || !onLike ? (
                     <span className="inline-flex items-center gap-1 text-sm text-[var(--td-text-color-secondary)]">
                         <HeartIcon size={16} />
                         {formatCount(likeCount)} 点赞
@@ -74,6 +74,7 @@ export function WorkDetailActionBar({
                     <Button
                         aria-label={liked ? "取消点赞" : "点赞"}
                         aria-pressed={liked}
+                        disabled={liking}
                         icon={<HeartIcon size={16} />}
                         loading={liking}
                         onClick={onLike}

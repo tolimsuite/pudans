@@ -65,6 +65,8 @@ public final class CreationValues {
 
     public static final String INTERACTION_LIKE = "like";
 
+    public static final String INTERACTION_VIEW = "view";
+
     public static final String INTERACTION_FAVORITE = "favorite";
 
     public static final String INTERACTION_SHARE = "share";

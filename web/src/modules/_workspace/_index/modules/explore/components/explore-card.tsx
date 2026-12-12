@@ -18,6 +18,7 @@ import {
 } from "tdesign-icons-react";
 import { Button, Loading, Progress, Tag } from "tdesign-react";
 
+import { useIntersectionObserver } from "@/hooks/utils/use-intersection-observer";
 import { formatCount, formatCountOrDash } from "@/modules/_workspace/_console/composables/_format";
 
 import {
@@ -37,9 +38,11 @@ type ExploreCardProps = {
     coverAspectRatio?: string;
     errorMessage?: string;
     favoriteCount?: number | null;
+    favoriting?: boolean;
     favorited?: boolean;
     item: ExploreItem;
     liked?: boolean;
+    liking?: boolean;
     onFavorite?: () => void;
     onDismiss?: () => void;
     onLike?: () => void;
@@ -82,9 +85,11 @@ export function ExploreCard({
     coverAspectRatio,
     errorMessage,
     favoriteCount,
+    favoriting = false,
     favorited = false,
     item,
     liked = false,
+    liking = false,
     onDismiss,
     onFavorite,
     onLike,
@@ -101,6 +106,11 @@ export function ExploreCard({
     const coverUrl = exploreItemCoverUrl(item);
     const videoPreviewUrl = !coverUrl && item.kind === "video" ? item.playbackUrl?.trim() || undefined : undefined;
     const [videoReady, setVideoReady] = useState(false);
+    const { ref: coverRef, isIntersecting } = useIntersectionObserver<HTMLDivElement>({
+        freezeOnceVisible: true,
+        rootMargin: "240px",
+    });
+    const shouldLoadVideoPreview = Boolean(videoPreviewUrl) && isIntersecting;
     const duration = formatExploreMediaDuration(item.durationMs);
     const authorName = item.authorName?.trim() || "创作者信息不可用";
     const kindLabel = exploreKindLabel(item.kind);
@@ -148,9 +158,10 @@ export function ExploreCard({
             ) : null}
             <div
                 className={`${styles.cover} ${resolvedStatus ? COVER_CLASSES[resolvedStatus] : ""}`}
+                ref={coverRef}
                 style={{ aspectRatio: coverAspectRatio }}
             >
-                {videoPreviewUrl ? (
+                {shouldLoadVideoPreview && videoPreviewUrl ? (
                     <>
                         <video
                             aria-hidden
@@ -164,7 +175,7 @@ export function ExploreCard({
                                 element.currentTime = Math.min(VIDEO_COVER_SEEK_SECONDS, duration);
                             }}
                             playsInline
-                            preload="auto"
+                            preload="metadata"
                             src={`${videoPreviewUrl}#t=${VIDEO_COVER_SEEK_SECONDS}`}
                         />
                         {videoReady ? null : (
@@ -287,6 +298,7 @@ export function ExploreCard({
                                 <Button
                                     aria-label={liked ? "取消点赞" : "点赞"}
                                     className={`${styles.cardInteraction} ${liked ? styles.cardInteractionLiked : ""}`}
+                                    disabled={liking}
                                     icon={liked ? <HeartFilledIcon size={14} /> : <HeartIcon size={14} />}
                                     onClick={onLike}
                                     size="small"
@@ -306,6 +318,7 @@ export function ExploreCard({
                                     className={`${styles.cardInteraction} ${styles.cardInteractionFavorite} ${
                                         favorited ? styles.cardInteractionFavorited : ""
                                     }`}
+                                    disabled={favoriting}
                                     icon={favorited ? <StarFilledIcon size={14} /> : <StarIcon size={14} />}
                                     onClick={onFavorite}
                                     size="small"

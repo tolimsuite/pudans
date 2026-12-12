@@ -2,6 +2,7 @@ import { axiosInstance } from "@pudans-dev/api-client";
 
 const EXPLORE_API_ROOT = "/apis/api.pudans.tolim.cn/v1alpha1";
 const EXPLORE_PAGE_SIZE = 24;
+const EXPLORE_THUMBNAIL_WIDTH = 480;
 
 export const EXPLORE_FEED_QUERY_KEY = ["index", "explore", "feed"] as const;
 
@@ -70,9 +71,11 @@ export type ExploreItem = {
     createdAt?: string | null;
     durationMs?: number | null;
     favoriteCount?: number | null;
+    favorited?: boolean | null;
     height?: number | null;
     kind?: string | null;
     likeCount?: number | null;
+    liked?: boolean | null;
     model?: string | null;
     modelId?: string | null;
     ownerId?: string | null;
@@ -104,9 +107,15 @@ export function exploreItemTitle(item: ExploreItem): string {
     return item.title?.trim() || "未命名作品";
 }
 
+// 列表图片优先走后端缩略图，详情仍优先使用 playbackUrl 原图。
 export function exploreItemCoverUrl(item: ExploreItem): string | undefined {
     if (item.kind === "video") {
         return undefined;
+    }
+
+    const workId = item.workId?.trim();
+    if (item.kind === "image" && workId) {
+        return `${EXPLORE_API_ROOT}/works/${encodeURIComponent(workId)}/thumbnail?w=${EXPLORE_THUMBNAIL_WIDTH}`;
     }
 
     const cover = item.thumbnailUrl?.trim();

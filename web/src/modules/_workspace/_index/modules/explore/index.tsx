@@ -12,7 +12,7 @@ import { useEffectiveUserRole } from "@/hooks/utils/use-effective-user-role";
 import { consoleErrorMessage } from "@/modules/_workspace/_console/composables/_errors";
 import { formatCount } from "@/modules/_workspace/_console/composables/_format";
 import { useConsoleSession } from "@/modules/_workspace/_console/composables/_session";
-import { setWorkLike, takedownWork } from "@/modules/_workspace/_index/composables/_work";
+import { setWorkFavorite, setWorkLike, takedownWork } from "@/modules/_workspace/_index/composables/_work";
 
 import { ExploreCard } from "./components/explore-card";
 import { ExploreDetailModal } from "./components/explore-detail-modal";
@@ -28,6 +28,11 @@ import { useWorkRemix } from "./composables/_remix";
 import styles from "./styles/explore-view.module.css";
 
 const SKELETON_CARDS = 6;
+
+type WorkInteractionState = {
+    active: boolean;
+    count: number;
+};
 
 type ExploreStatePanelProps = {
     action?: ReactNode;
@@ -130,12 +135,23 @@ export function ExploreView() {
     const remix = useWorkRemix();
     const { ready, userRole } = useEffectiveUserRole();
     const isAdmin = ready && userRole === "admin";
-    const [likeStates, setLikeStates] = useState<Record<string, { active: boolean; count: number }>>({});
+    const [likeStates, setLikeStates] = useState<Record<string, WorkInteractionState>>({});
+    const [favoriteStates, setFavoriteStates] = useState<Record<string, WorkInteractionState>>({});
     const likeMutation = useMutation({
         mutationFn: (input: { active: boolean; workId: string }) => setWorkLike(input.workId, input.active),
         onError: (error) => prompt.error({ content: consoleErrorMessage(error, "点赞失败，请稍后重试。") }),
         onSuccess: (result, variables) => {
             setLikeStates((current) => ({
+                ...current,
+                [variables.workId]: { active: result.active, count: result.count },
+            }));
+        },
+    });
+    const favoriteMutation = useMutation({
+        mutationFn: (input: { active: boolean; workId: string }) => setWorkFavorite(input.workId, input.active),
+        onError: (error) => prompt.error({ content: consoleErrorMessage(error, "收藏失败，请稍后重试。") }),
+        onSuccess: (result, variables) => {
+            setFavoriteStates((current) => ({
                 ...current,
                 [variables.workId]: { active: result.active, count: result.count },
             }));
@@ -165,6 +181,14 @@ export function ExploreView() {
         });
     };
     const selectedLike = selectedWorkId ? likeStates[selectedWorkId] : undefined;
+    const selectedLiked = selectedLike?.active ?? selectedItem?.liked ?? false;
+    const selectedLikeCount = selectedLike?.count ?? selectedItem?.likeCount ?? 0;
+    const currentUsername = sessionQuery.data?.username;
+    const selectedOwner = Boolean(selectedItem?.ownerId && selectedItem.ownerId === currentUsername);
+    const selectedCanInteract = Boolean(selectedWorkId && currentUsername && !selectedOwner);
+    const selectedLiking = Boolean(
+        selectedWorkId && likeMutation.isPending && likeMutation.variables?.workId === selectedWorkId,
+    );
 
     return (
         <section aria-labelledby="explore-page-title" className={styles.page}>
@@ -261,11 +285,51 @@ export function ExploreView() {
                             <div aria-live="polite" className={styles.workGrid}>
                                 {items.map((item, index) => {
                                     const likeState = item.workId ? likeStates[item.workId] : undefined;
+                                    const favoriteState = item.workId ? favoriteStates[item.workId] : undefined;
+                                    const owner = Boolean(item.ownerId && item.ownerId === currentUsername);
+                                    const canInteract = Boolean(item.workId && currentUsername && !owner);
+                                    const liked = likeState?.active ?? item.liked ?? false;
+                                    const favorited = favoriteState?.active ?? item.favorited ?? false;
+                                    const likeCount = likeState?.count ?? item.likeCount;
+                                    const favoriteCount = favoriteState?.count ?? item.favoriteCount;
+                                    const liking = Boolean(
+                                        item.workId &&
+                                        likeMutation.isPending &&
+                                        likeMutation.variables?.workId === item.workId,
+                                    );
+                                    const favoriting = Boolean(
+                                        item.workId &&
+                                        favoriteMutation.isPending &&
+                                        favoriteMutation.variables?.workId === item.workId,
+                                    );
 
                                     return (
                                         <ExploreCard
-                                            item={likeState ? { ...item, likeCount: likeState.count } : item}
+                                            favoriteCount={favoriteCount}
+                                            favorited={favorited}
+                                            favoriting={favoriting}
+                                            item={{ ...item, likeCount }}
                                             key={item.assetId}
+                                            liked={liked}
+                                            liking={liking}
+                                            onFavorite={
+                                                canInteract && item.workId
+                                                    ? () =>
+                                                          favoriteMutation.mutate({
+                                                              active: !favorited,
+                                                              workId: item.workId as string,
+                                                          })
+                                                    : undefined
+                                            }
+                                            onLike={
+                                                canInteract && item.workId
+                                                    ? () =>
+                                                          likeMutation.mutate({
+                                                              active: !liked,
+                                                              workId: item.workId as string,
+                                                          })
+                                                    : undefined
+                                            }
                                             onOpen={openDetail}
                                             priority={index < 3}
                                         />
@@ -295,15 +359,15 @@ export function ExploreView() {
                 <ExploreDetailModal
                     context="explore"
                     isAdmin={isAdmin}
-                    isOwner={Boolean(selectedItem.ownerId && selectedItem.ownerId === sessionQuery.data?.username)}
+                    isOwner={selectedOwner}
                     item={selectedItem}
-                    liked={selectedLike?.active ?? false}
-                    likeCount={selectedLike?.count}
-                    liking={likeMutation.isPending}
+                    liked={selectedLiked}
+                    likeCount={selectedLikeCount}
+                    liking={selectedLiking}
                     onClose={closeDetail}
                     onLike={
-                        selectedWorkId
-                            ? () => likeMutation.mutate({ active: !selectedLike?.active, workId: selectedWorkId })
+                        selectedCanInteract && selectedWorkId
+                            ? () => likeMutation.mutate({ active: !selectedLiked, workId: selectedWorkId })
                             : undefined
                     }
                     onRemix={() => remix(selectedItem)}
