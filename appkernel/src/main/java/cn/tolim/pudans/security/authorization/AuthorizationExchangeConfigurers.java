@@ -41,6 +41,7 @@ class AuthorizationExchangeConfigurers {
                         ApiGroups.API_PREFIX + "/auth/**",
                         ApiGroups.API_PREFIX + "/avatars/**",
                         ApiGroups.API_PREFIX + "/site-assets/**",
+                        ApiGroups.API_PREFIX + "/publicshares/**",
                         "/avatars/**")
                 .permitAll()
                 .pathMatchers(
